@@ -44,7 +44,7 @@
 - GET /api/sessions?kind=chat|interview → `{sessions:Session[]}`。
 - GET /api/sessions/:id → `Session`（含 messages）。
 - POST /api/ai/tasks `{kind:'chat'|'rewrite'|'interview'|'review',message,documentIds:string[],sessionId?:string,idempotencyKey,expectedPreferencesRevision,expectedProviderRevision}` → `Task`。
-- GET /api/ai/tasks/:id → `Task`，进行中可 800ms 轮询，输出为已收到的真实文本。
+- GET /api/ai/tasks/:id → `Task`（含任务绑定的 documentIds），进行中可 800ms 轮询，输出为已收到的真实文本。
 - POST /api/ai/tasks/:id/cancel → `Task`。
 
 任务状态 queued/running/succeeded/failed/cancelled/interrupted；页面离开不伪造取消。结果含真实来源引用和 token 使用量（没有价格时不伪造金额）。任务前应显示所选资料、供应商与单次发送确认；API 本身是这次明确发送动作。新任务必须携带页面确认时的偏好修订与连接修订；变更后返回 409，页面需重新读取并确认。历史任务仍可读取，旧版任务的幂等重放仍兼容。
@@ -53,7 +53,8 @@
 
 - GET /api/approved?resumeId=... → `{versions:ApprovedVersion[]}`。
 - POST /api/approved `{resumeId,taskId,title,content}` → `ApprovedVersion`，由用户明确确认，可编辑后保存。
-- GET /api/approved/:id/export?format=pdf|docx|md → 附件。
+- GET /api/approved/:id/export?format=pdf|docx|md&templateId=... → 附件；templateId 可选，未指定保持原默认排版。
+- POST /api/resume/export `{title,content,templateId,format}` → 附件。登录后直接导出用户当前编辑内容，不新建批准稿、不改原件、不调用模型；PDF/DOCX 应用明确版式，MD 保留内容字节。非法模板返回 422。
 
 AI 建议不自动覆盖原件，不编造资历、指标或录用概率。
 

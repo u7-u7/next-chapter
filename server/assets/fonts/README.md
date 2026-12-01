@@ -8,3 +8,9 @@
 - 许可证和版权声明见同目录 `OFL.txt`。字体不是单独售卖的产品。
 
 重新生成时使用 `fontTools.varLib.instancer.instantiateVariableFont(font, {'wght': 400}, updateFontNames=True)`。fonttools 是资产生成工具，不是此项目的运行依赖。
+
+## 模板字体与 Web 预览
+
+`NotoSerifSC-Regular.ttf` 为 Noto Serif SC 的固定 Regular 字重，来源为 Google Fonts 的 Noto Serif SC variable TrueType 字体；固定 `wght=400`，保留完整字符映射。原许可见 `NotoSerifSC-OFL.txt`。
+
+同目录两份 `.woff2` 仅为对应 Regular TTF 的无损 Web 容器转换，供浏览器模板预览使用。生成工具为 fonttools 与 Brotli，不是运行时依赖。转换前后完整 cmap 相同（Sans 30,890、Serif 30,928 码点），未按测试内容裁掉中文。PDF/DOCX 继续使用 TTF，PDFKit 在生成文件时嵌入实际用到的字形子集。

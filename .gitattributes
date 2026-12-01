@@ -2,3 +2,5 @@
 integrations/WEKNORA_LICENSE -whitespace
 server/assets/fonts/OFL.txt -whitespace
 server/assets/fonts/*.ttf binary
+server/assets/fonts/NotoSerifSC-OFL.txt -whitespace
+server/assets/fonts/*.woff2 binary

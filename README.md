@@ -15,11 +15,12 @@ Web 不依赖 WeKnora 前端。资料存储、解析和私有 RAG 通过外部 W
 - 求职对话、文字模拟面试、多轮追问与复盘。
 - 按简历和岗位生成建议，人工编辑确认后保存批准稿，导出 PDF、DOCX、Markdown。
 - 投递看板和列表，手动记录公司、岗位、阶段、备注和下一步时间。
+- 简历模板库：114 个 CodeCV 目录参考方向、10 套原创版式，搜索/筛选/预览/编辑，可载入个人简历或批准稿并导出 PDF、Word、Markdown。
 - 独立 API Key 页：DeepSeek、OpenAI、Anthropic 模板；自定义名称、地址、协议、Key 和模型，同一厂商可保存多个连接。
 - 主动获取模型或手填 ID，复制公开配置、个人 Key 保存/替换/删除、连接测试；默认模型与每日请求上限单独保存。
 - 真实任务输出、取消、历史恢复、重复提交幂等和私有引用。
 
-DeepSeek 已使用真实个人 Key 验证。其他预设接入 Pi SDK，但尚未使用真实供应商 Key 验收。当前 RAG 已接通私有关键词检索，向量/混合检索没有开启；语音面试、招聘网站自动投递与抓取不在此版本范围内。
+DeepSeek 已使用真实个人 Key 验证。其他预设接入 Pi SDK，但尚未使用真实供应商 Key 验收。当前 RAG 已接通私有关键词检索，向量/混合检索没有开启；扫描件 OCR、异常字体编码修复、语音面试、招聘网站自动投递与抓取不在此版本范围内。
 
 ## 添加自己的模型服务
 
@@ -94,7 +95,7 @@ PDF 文本映射回归需要 Python 的 `pypdf`。可用 `PDF_VALIDATION_PYTHON=
 
 构建结果位于 `dist/web`。执行 `npm start` 时，BFF 会同时提供已构建的 Web 和 SPA 路由。远程部署需配置 HTTPS、`APP_ORIGIN`，以及需要时的 `HOST` / `PORT`；本项目当前仅完成本地部署验证。
 
-本次真实验证范围见 [ACCEPTANCE.md](docs/ACCEPTANCE.md)，HTTP 契约见 [API.md](docs/API.md)。
+最新真实文件与模板验证见 [真实简历验收](docs/acceptance/2026-12-01-real-resumes.md)，历史验证见 [ACCEPTANCE.md](docs/ACCEPTANCE.md)，HTTP 契约见 [API.md](docs/API.md)。
 
 ## 数据与 Key
 

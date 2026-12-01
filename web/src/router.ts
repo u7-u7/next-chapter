@@ -9,6 +9,7 @@ const router = createRouter({
     { path: '/', name: 'home', component: () => import('./pages/HomePage.vue'), meta: { title: '工作台' } },
     { path: '/assistant', name: 'assistant', component: () => import('./pages/ConversationPage.vue'), props: { kind: 'chat' }, meta: { title: '求职助手' } },
     { path: '/resumes', name: 'resumes', component: () => import('./pages/DocumentsPage.vue'), props: { kind: 'resume' }, meta: { title: '我的简历' } },
+    { path: '/templates', name: 'templates', component: () => import('./pages/TemplatesPage.vue'), meta: { title: '简历模板' } },
     { path: '/jobs', name: 'jobs', component: () => import('./pages/DocumentsPage.vue'), props: { kind: 'job' }, meta: { title: '目标岗位' } },
     { path: '/rewrite', name: 'rewrite', component: () => import('./pages/RewritePage.vue'), meta: { title: '简历优化' } },
     { path: '/interview', name: 'interview', component: () => import('./pages/ConversationPage.vue'), props: { kind: 'interview' }, meta: { title: '模拟面试' } },

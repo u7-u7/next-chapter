@@ -14,6 +14,12 @@ export async function getSession(owner: string, id: string) {
   if (!row) throw notFound()
   return sessionView(row)
 }
+export async function activityCounts(owner: string) {
+  const row = (await pool.query<{ applications: number; interviews: number }>(`SELECT
+    (SELECT COUNT(*)::integer FROM job_assistant.applications WHERE owner=$1) AS applications,
+    (SELECT COUNT(*)::integer FROM job_assistant.sessions WHERE owner=$1 AND kind='interview') AS interviews`, [owner])).rows[0]!
+  return { applicationCount: row.applications, interviewCount: row.interviews }
+}
 interface ApplicationRow { id: string; company: string; role: string; status: Application['status']; notes: string; next_at: Date | null; revision: number; created_at: Date; updated_at: Date }
 const applicationView = (row: ApplicationRow): Application => ({ id: row.id, company: row.company, role: row.role, status: row.status, notes: row.notes, nextAt: row.next_at?.toISOString() ?? null, revision: row.revision, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() })
 export async function listApplications(owner: string) {

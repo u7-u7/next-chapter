@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowUpRight, ArrowRight, House, MessagesSquare, FileText, BriefcaseBusiness, PenLine, AudioLines, Columns3, KeyRound, LogOut, Menu, LockKeyhole, Plus, BookOpen } from '@lucide/vue'
+import { ArrowUpRight, ArrowRight, House, MessagesSquare, FileText, BriefcaseBusiness, PenLine, AudioLines, Columns3, KeyRound, LogOut, Menu, LockKeyhole, Plus, BookOpen, LayoutTemplate } from '@lucide/vue'
 import type { User } from '../../shared/contracts'
 import { auth, authChannel, setUser } from './lib/auth'
 import { api, errorMessage } from './lib/api'
@@ -13,6 +13,7 @@ const navigation = [
   { to: '/', name: 'home', text: '工作台', icon: House },
   { to: '/assistant', name: 'assistant', text: '求职助手', icon: MessagesSquare },
   { to: '/resumes', name: 'resumes', text: '我的简历', icon: FileText },
+  { to: '/templates', name: 'templates', text: '简历模板', icon: LayoutTemplate },
   { to: '/jobs', name: 'jobs', text: '目标岗位', icon: BriefcaseBusiness },
   { to: '/rewrite', name: 'rewrite', text: '简历优化', icon: PenLine },
   { to: '/interview', name: 'interview', text: '模拟面试', icon: AudioLines },

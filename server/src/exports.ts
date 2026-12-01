@@ -1,22 +1,23 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import PDFDocument from 'pdfkit'
-import { AlignmentType, Document, Footer, HeadingLevel, LevelFormat, LevelSuffix, LineRuleType, Packer, PageNumber, Paragraph, TextRun } from 'docx'
+import { AlignmentType, BorderStyle, Document, Footer, HeadingLevel, LevelFormat, LevelSuffix, LineRuleType, Packer, PageNumber, Paragraph, TextRun } from 'docx'
+import type { IParagraphOptions } from 'docx'
 import type { ApprovedVersion } from '../../shared/contracts.js'
+import { defaultResumeTemplateId, getResumeBlockStyle, getResumeTemplate, parseResumeMarkdown, type ResumeBlock, type ResumeLayout } from '../../shared/resume-templates.js'
 import { AppError } from './errors.js'
 
 type ExportFormat = 'pdf' | 'docx' | 'md'
 interface ExportedDocument { buffer: Buffer; contentType: string; filename: string }
-interface InlineText { text: string; bold: boolean }
-interface LayoutBlock { kind: 'heading' | 'list' | 'paragraph' | 'blank'; level: 1 | 2 | 3; runs: InlineText[] }
-
-const fontName = 'Noto Sans SC'
-const fontPath = fileURLToPath(new URL('../assets/fonts/NotoSansSC-Regular.ttf', import.meta.url))
-let fontRead: Promise<Buffer> | undefined
-
-function chineseFont() {
-  fontRead ??= readFile(fontPath).catch(error => { fontRead = undefined; throw error })
-  return fontRead
+const fonts = new Map<ResumeLayout['fontFamily'], Promise<Buffer>>()
+const fontName = (selected: ResumeLayout) => selected.fontFamily === 'serif' ? 'Noto Serif SC' : 'Noto Sans SC'
+function chineseFont(selected: ResumeLayout) {
+  const existing = fonts.get(selected.fontFamily)
+  if (existing) return existing
+  const filename = selected.fontFamily === 'serif' ? 'NotoSerifSC-Regular.ttf' : 'NotoSansSC-Regular.ttf'
+  const pending = readFile(fileURLToPath(new URL(`../assets/fonts/${filename}`, import.meta.url))).catch(error => { fonts.delete(selected.fontFamily); throw error })
+  fonts.set(selected.fontFamily, pending)
+  return pending
 }
 
 function exportFilename(title: string, version: number, format: ExportFormat) {
@@ -37,134 +38,117 @@ function validateLayoutText(version: ApprovedVersion) {
   }
 }
 
-function inlineText(text: string): InlineText[] {
-  const runs: InlineText[] = []
-  // Unsupported code, links, images and tags remain literal text; none are fetched or interpreted.
-  const opaque = /(`+[^`]*`+|!?\[[^\]\r\n]*\]\([^\)\r\n]*\)|<[^>\r\n]*>)/g
-  for (const piece of text.split(opaque)) {
-    if (!piece) continue
-    if (/^(?:`|!?\[|<)/.test(piece)) { runs.push({ text: piece, bold: false }); continue }
-    const emphasis = /(?<![\\*])\*\*(?!\*)(\S(?:[^*]*?\S)?)(?<!\\)\*\*(?!\*)/g
-    let start = 0
-    for (const match of piece.matchAll(emphasis)) {
-      if (match.index > start) runs.push({ text: piece.slice(start, match.index), bold: false })
-      runs.push({ text: match[1] ?? '', bold: true }); start = match.index + match[0].length
-    }
-    if (start < piece.length) runs.push({ text: piece.slice(start), bold: false })
-  }
-  return runs.length ? runs : [{ text: '', bold: false }]
-}
-
-function layoutBlocks(version: ApprovedVersion): LayoutBlock[] {
-  let fence = ''
-  const blocks = version.content.split(/\r\n|\r|\n/).map((line): LayoutBlock => {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? ''
-    if (fence) { if (marker[0] === fence[0] && marker.length >= fence.length) fence = ''; return { kind: line ? 'paragraph' : 'blank', level: 1, runs: [{ text: line, bold: false }] } }
-    if (marker) { fence = marker; return { kind: 'paragraph', level: 1, runs: [{ text: line, bold: false }] } }
-    const heading = /^ {0,3}(#{1,3})[ \t]+(.*)$/.exec(line)
-    if (heading) return { kind: 'heading', level: heading[1] === '#' ? 1 : heading[1] === '##' ? 2 : 3, runs: inlineText(heading[2] ?? '') }
-    const list = /^ {0,3}-[ \t]+(.*)$/.exec(line)
-    if (list) return { kind: 'list', level: 1, runs: inlineText(list[1] ?? '') }
-    return { kind: line ? 'paragraph' : 'blank', level: 1, runs: inlineText(line) }
-  })
-  const first = blocks.find(block => block.kind !== 'blank')
-  if (!blocks.some(block => block.kind === 'heading' && block.level === 1)) {
-    if (first && first.runs.map(run => run.text).join('').trim() === version.title.trim()) { first.kind = 'heading'; first.level = 1 }
-    else blocks.unshift({ kind: 'heading', level: 1, runs: [{ text: version.title, bold: false }] })
-  }
-  return blocks
-}
-
-function blockStyle(block: LayoutBlock) {
-  if (block.kind === 'heading') return block.level === 1 ? { size: 21, before: 0, after: 8 } : block.level === 2 ? { size: 12.5, before: 9, after: 5 } : { size: 10.5, before: 6, after: 4 }
-  return { size: 10.5, before: 0, after: block.kind === 'list' ? 3 : 4 }
-}
-
-function pdfBlock(document: PDFKit.PDFDocument, block: LayoutBlock) {
-  if (block.kind === 'blank') { document.y += 4; return }
-  const style = blockStyle(block), margin = document.page.margins.left
-  document.font(fontName).fontSize(style.size).fillColor('#252523').strokeColor('#252523').lineWidth(0.16)
-  const needed = document.currentLineHeight(true) + (block.kind === 'heading' ? 18 : 0)
-  if (document.y + style.before + needed > document.page.height - document.page.margins.bottom) document.addPage()
+function pdfBlock(document: PDFKit.PDFDocument, block: ResumeBlock, selected: ResumeLayout) {
+  if (block.kind === 'blank') { document.y += selected.paragraphGap; return }
+  const style = getResumeBlockStyle(block, selected), margin = document.page.margins.left
+  const width = document.page.width - margin - document.page.margins.right
+  const title = block.kind === 'heading' && block.level === 1, section = block.kind === 'heading' && block.level === 2
+  const banner = title && selected.headerStyle === 'banner', band = section && selected.sectionStyle === 'band'
+  const color = banner ? '#ffffff' : block.kind === 'heading' ? selected.accent : selected.textColor
+  const text = block.runs.map(run => run.text).join('')
+  document.font(fontName(selected)).fontSize(style.size)
+  const height = block.kind === 'heading' ? document.heightOfString(text, { width, lineGap: style.lineGap }) : document.currentLineHeight(true)
+  const usableHeight = document.page.height - document.page.margins.top - document.page.margins.bottom
+  const needed = Math.min(height, usableHeight - 22) + (block.kind === 'heading' ? selected.bodySize + 8 : 0)
+  if (document.y + style.before + needed > document.page.height - document.page.margins.bottom && document.y > document.page.margins.top) document.addPage()
   if (document.y > document.page.margins.top) document.y += style.before
+  // addPage resets the PDF graphics state; reapply text paint after choosing the page.
+  document.font(fontName(selected)).fontSize(style.size).fillColor(color).strokeColor(color).lineWidth(0.16)
   const x = margin + (block.kind === 'list' ? 13 : 0), y = document.y
+  if ((banner || band) && height < usableHeight - 22) document.save().rect(margin - 6, y - 4, width + 12, height + 8).fill(banner ? selected.accent : selected.softColor).restore()
+  if (section && selected.sectionStyle === 'left-bar') document.save().rect(margin - 8, y, 3, Math.min(height, usableHeight)).fill(selected.accent).restore()
   if (block.kind === 'list') document.text('•', margin + 2, y, { lineBreak: false })
-  for (const [index, run] of block.runs.entries()) {
-    const options = { width: document.page.width - document.page.margins.right - x, lineGap: 2.2, paragraphGap: 0, continued: index < block.runs.length - 1, fill: true, stroke: run.bold || block.kind === 'heading' }
+  const runs = block.kind === 'heading' ? [{ text, bold: true }] : block.runs
+  for (const [index, run] of runs.entries()) {
+    const options = { width: width - (x - margin), align: style.align, lineGap: style.lineGap, paragraphGap: 0, continued: index < runs.length - 1, fill: true, stroke: run.bold }
     if (index === 0) document.text(run.text, x, y, options)
     else document.text(run.text, options)
   }
+  if (section && selected.sectionStyle === 'rule') document.save().strokeColor(selected.accent).lineWidth(0.7).moveTo(margin, document.y + 1).lineTo(margin + width, document.y + 1).stroke().restore()
   document.x = margin; document.y += style.after
 }
 
-function pdfPageNumbers(document: PDFKit.PDFDocument) {
+function pdfPageNumbers(document: PDFKit.PDFDocument, selected: ResumeLayout) {
   const pages = document.bufferedPageRange()
   for (let index = pages.start; index < pages.start + pages.count; index++) {
     document.switchToPage(index)
     const bottomMargin = document.page.margins.bottom
     document.page.margins.bottom = 0
-    document.font(fontName).fontSize(8).fillColor('#6c6a64').text(`${index + 1} / ${pages.count}`, 48, document.page.height - 32, { width: document.page.width - 96, align: 'center', lineBreak: false })
+    document.font(fontName(selected)).fontSize(8).fillColor(selected.mutedColor).text(`${index + 1} / ${pages.count}`, selected.pageMargins.left, document.page.height - 32, { width: document.page.width - selected.pageMargins.left - selected.pageMargins.right, align: 'center', lineBreak: false })
     document.page.margins.bottom = bottomMargin
   }
 }
 
-async function exportPdf(version: ApprovedVersion): Promise<Buffer> {
-  const font = await chineseFont()
+async function exportPdf(version: ApprovedVersion, selected: ResumeLayout): Promise<Buffer> {
+  const font = await chineseFont(selected)
   return new Promise((resolve, reject) => {
-    const document = new PDFDocument({ size: 'A4', margins: { top: 48, right: 48, bottom: 52, left: 48 }, bufferPages: true, info: { Title: version.title, Creator: '下一程', Producer: 'Next Chapter approved-content export' } })
+    const document = new PDFDocument({ size: 'A4', margins: selected.pageMargins, bufferPages: true, info: { Title: version.title, Creator: '下一程', Producer: 'Next Chapter approved-content export' } })
     const chunks: Buffer[] = []
     document.on('data', (chunk: Buffer) => chunks.push(chunk))
     document.on('end', () => resolve(Buffer.concat(chunks)))
     document.on('error', reject)
     try {
-      document.registerFont(fontName, font).font(fontName)
-      for (const block of layoutBlocks(version)) pdfBlock(document, block)
-      pdfPageNumbers(document)
+      document.registerFont(fontName(selected), font).font(fontName(selected))
+      for (const block of parseResumeMarkdown(version.content, version.title)) pdfBlock(document, block, selected)
+      pdfPageNumbers(document, selected)
       document.end()
     } catch (error) { document.destroy(); reject(error) }
   })
 }
 
-async function exportDocx(version: ApprovedVersion): Promise<Buffer> {
-  const font = await chineseFont()
+const wordColor = (color: string) => color.replace(/^#/, '')
+function wordDecoration(block: ResumeBlock, selected: ResumeLayout): Pick<IParagraphOptions, 'border' | 'shading'> {
+  const banner = block.kind === 'heading' && block.level === 1 && selected.headerStyle === 'banner'
+  const section = block.kind === 'heading' && block.level === 2
+  if (banner || (section && selected.sectionStyle === 'band')) {
+    const fill = wordColor(banner ? selected.accent : selected.softColor)
+    const edge = { color: fill, style: BorderStyle.SINGLE, size: 1, space: 4 }
+    return { shading: { fill }, border: { top: edge, bottom: edge, left: { ...edge, space: 6 }, right: { ...edge, space: 6 } } }
+  }
+  if (section && selected.sectionStyle === 'rule') return { border: { bottom: { color: wordColor(selected.accent), style: BorderStyle.SINGLE, size: 6, space: 3 } } }
+  if (section && selected.sectionStyle === 'left-bar') return { border: { left: { color: wordColor(selected.accent), style: BorderStyle.SINGLE, size: 18, space: 7 } } }
+  return {}
+}
+function wordParagraph(block: ResumeBlock, selected: ResumeLayout): Paragraph {
+  const style = getResumeBlockStyle(block, selected), face = fontName(selected)
   const headingLevels = { 1: HeadingLevel.HEADING_1, 2: HeadingLevel.HEADING_2, 3: HeadingLevel.HEADING_3 }
-  const body = layoutBlocks(version).map(block => {
-    const style = blockStyle(block)
-    return new Paragraph({
-      children: block.runs.map(run => new TextRun({ text: run.text, bold: run.bold || block.kind === 'heading', font: { ascii: fontName, hAnsi: fontName, eastAsia: fontName, cs: fontName }, size: style.size * 2, color: '252523' })),
-      ...(block.kind === 'heading' ? { heading: headingLevels[block.level], keepNext: true } : {}),
-      ...(block.kind === 'list' ? { numbering: { reference: 'resume-bullets', level: 0 } } : {}),
-      wordWrap: true, overflowPunctuation: false, widowControl: true,
-      spacing: block.kind === 'blank' ? { line: 80, lineRule: LineRuleType.EXACT, before: 0, after: 0 } : { line: 288, before: style.before * 20, after: style.after * 20 },
-    })
+  const banner = block.kind === 'heading' && block.level === 1 && selected.headerStyle === 'banner'
+  const color = wordColor(banner ? '#ffffff' : block.kind === 'heading' ? selected.accent : selected.textColor)
+  return new Paragraph({
+    children: block.runs.map(run => new TextRun({ text: run.text, bold: run.bold || block.kind === 'heading', font: { ascii: face, hAnsi: face, eastAsia: face, cs: face }, size: style.size * 2, color })),
+    ...(block.kind === 'heading' ? { heading: headingLevels[block.level], keepNext: true } : {}),
+    ...(block.kind === 'list' ? { numbering: { reference: 'resume-bullets', level: 0 } } : {}),
+    alignment: style.align === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT,
+    ...wordDecoration(block, selected), wordWrap: true, overflowPunctuation: false, widowControl: true,
+    spacing: block.kind === 'blank' ? { line: Math.round(selected.paragraphGap * 20), lineRule: LineRuleType.EXACT, before: 0, after: 0 }
+      : selected.id === 'plain-paper' ? { line: 288, before: Math.round(style.before * 20), after: Math.round(style.after * 20) }
+        : { line: Math.round((style.size * 1.2 + selected.lineGap) * 20), lineRule: LineRuleType.AT_LEAST, before: Math.round(style.before * 20), after: Math.round(style.after * 20) },
   })
+}
+async function exportDocx(version: ApprovedVersion, selected: ResumeLayout): Promise<Buffer> {
+  const font = await chineseFont(selected), face = fontName(selected), textColor = wordColor(selected.textColor)
   const document = new Document({
     title: version.title, creator: '下一程', description: '用户确认内容的新排版导出，不还原原始文件版式。',
-    fonts: [{ name: fontName, data: font }],
-    numbering: { config: [{ reference: 'resume-bullets', levels: [{ level: 0, format: LevelFormat.BULLET, text: '•', suffix: LevelSuffix.SPACE, alignment: AlignmentType.LEFT, style: { run: { font: fontName }, paragraph: { indent: { left: 260, hanging: 180 } } } }] }] },
-    styles: {
-      default: {
-        document: {
-          run: { font: { ascii: fontName, hAnsi: fontName, eastAsia: fontName, cs: fontName }, size: 21, color: '252523' },
-          paragraph: { spacing: { line: 300, after: 70 } },
-        },
-      },
-    },
+    fonts: [{ name: face, data: font }],
+    numbering: { config: [{ reference: 'resume-bullets', levels: [{ level: 0, format: LevelFormat.BULLET, text: '•', suffix: LevelSuffix.SPACE, alignment: AlignmentType.LEFT, style: { run: { font: face }, paragraph: { indent: { left: 260, hanging: 180 } } } }] }] },
+    styles: { default: { document: { run: { font: { ascii: face, hAnsi: face, eastAsia: face, cs: face }, size: selected.bodySize * 2, color: textColor }, paragraph: { spacing: { line: 300, after: selected.paragraphGap * 20 } } } } },
     sections: [{
-      properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 960, bottom: 1040, left: 960, right: 960 } } },
-      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT, ' / ', PageNumber.TOTAL_PAGES], font: fontName, size: 16, color: '6C6A64' })] })] }) },
-      children: body,
+      properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: selected.pageMargins.top * 20, bottom: selected.pageMargins.bottom * 20, left: selected.pageMargins.left * 20, right: selected.pageMargins.right * 20 } } },
+      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT, ' / ', PageNumber.TOTAL_PAGES], font: face, size: 16, color: wordColor(selected.mutedColor) })] })] }) },
+      children: parseResumeMarkdown(version.content, version.title).map(block => wordParagraph(block, selected)),
     }],
   })
   return Packer.toBuffer(document)
 }
 
 /** Export approved content with conservative Markdown styling; MD preserves original bytes. Ownership is checked by the caller. */
-export async function exportApproved(version: ApprovedVersion, format: ExportFormat): Promise<ExportedDocument> {
+export async function exportApproved(version: ApprovedVersion, format: ExportFormat, templateId?: string): Promise<ExportedDocument> {
   const filename = exportFilename(version.title, version.version, format)
   if (format === 'md') return { buffer: Buffer.from(version.content, 'utf8'), contentType: 'text/markdown; charset=utf-8', filename }
+  const template = getResumeTemplate(templateId ?? defaultResumeTemplateId)
+  if (!template) throw new AppError(422, 'invalid_resume_template', '所选简历模板不存在，请重新选择。')
   validateLayoutText(version)
-  if (format === 'pdf') return { buffer: await exportPdf(version), contentType: 'application/pdf', filename }
-  if (format === 'docx') return { buffer: await exportDocx(version), contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filename }
+  if (format === 'pdf') return { buffer: await exportPdf(version, template.layout), contentType: 'application/pdf', filename }
+  if (format === 'docx') return { buffer: await exportDocx(version, template.layout), contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filename }
   throw new AppError(422, 'unsupported_export_format', '请选择 PDF、DOCX 或 Markdown 格式。')
 }

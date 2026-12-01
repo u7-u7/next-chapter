@@ -19,7 +19,7 @@ interface SessionRow {
 export interface CreatedTask { task: TaskRow; history: AgentMessage[]; inserted: boolean }
 
 export function taskView(row: TaskRow): Task {
-  return { id: row.id, kind: row.kind, sessionId: row.session_id, status: row.status,
+  return { id: row.id, documentIds: [...(row.input.documentIds ?? [])], kind: row.kind, sessionId: row.session_id, status: row.status,
     output: row.output, error: row.error, citations: publicCitations(row.citations ?? []),
     ...(row.usage ? { usage: row.usage } : {}), createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() }
 }

@@ -11,6 +11,9 @@ type RequestOptions = {
   form?: FormData
   anonymous?: boolean
 }
+interface DocumentState { document: RagDocument; text?: string; extractionRunId?: string; failure?: RagError }
+const activeExtractions = new Set(['queued', 'running'])
+const failedExtractions = new Set(['failed', 'cancelled', 'timed_out'])
 
 export class RagError extends Error {
   constructor(message: string, readonly status: number, readonly code = 'rag_unavailable') {
@@ -69,6 +72,33 @@ function normalizeDocument(record: NativeObject, sources: NativeObject[]): RagDo
     revision: number(record.revision), versionId, createdAt: text(record.created_at), updatedAt: text(record.updated_at),
     status: source?.index_state === 'published' && !source.search_blocked ? 'ready' : 'stored',
     ...(source ? { policyId: text(source.policy_id), generation: number(source.generation) } : {}),
+  }
+}
+
+function extractionFailure(run: NativeObject): RagError {
+  const code = run.error ? text(object(run.error).code) : ''
+  const messages: Record<string, string> = {
+    needs_ocr: '文件包含需要识别的图片文字，当前尚未启用 OCR。请上传文字版 PDF 或 DOCX。',
+    invalid_file: '文件无法解析，请重新导出 PDF 或 DOCX 后上传。',
+    empty_document: '文件中没有可提取的文字，请上传文字版 PDF 或 DOCX。',
+    resource_limit: '文件超过了解析处理限制，请减少页数或重新导出后上传。',
+    parser_unavailable: '文档解析服务暂不可用，请稍后重新上传。',
+    queue_timeout: '解析任务未能及时开始，请稍后重新上传。',
+    execution_timeout: '文档解析超时，请稍后重试或重新上传。',
+    cancelled: '文档解析已取消，请重新上传以继续处理。',
+    access_revoked: '资料访问权限已变化，请重新登录并核对资料。',
+    source_changed: '资料版本已变化，请刷新后重新选择。',
+  }
+  const message = messages[code] ?? (run.status === 'timed_out' ? messages.execution_timeout : run.status === 'cancelled' ? messages.cancelled : '资料解析未完成，请检查文件是否包含可读取文字后重新上传。')
+  return new RagError(message!, 409, 'source_not_extracted')
+}
+
+function assertUsableText(value: string): void {
+  const visible = value.replace(/[\s\u200b-\u200d\u2060\ufeff]/gu, '')
+  if (!visible.length) throw new RagError('文件中没有可读取的文字，请上传文字版 PDF 或 DOCX。', 422, 'source_text_empty')
+  const invalid = value.match(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffd]/gu)?.length ?? 0
+  if (invalid >= 8 && invalid / Array.from(visible).length >= 0.02) {
+    throw new RagError('提取出的文字包含大量异常字符，暂时不能用于 AI。请重新导出可复制文字的 PDF，或上传 DOCX。', 422, 'source_text_unreadable')
   }
 }
 
@@ -147,7 +177,15 @@ export class RagClient {
 
   async listDocuments(kind: RagDocumentKind): Promise<RagDocument[]> {
     const [page, sources] = await Promise.all([this.request(`${collection(kind)}?limit=100&offset=0`), this.sources()])
-    return rows(page.data).map(item => normalizeDocument(item, sources))
+    const records = rows(page.data)
+    const documents: RagDocument[] = []
+    // Bound state hydration: extraction runs, rather than immutable upload
+    // metadata, own lifecycle status; no original text is returned in this list.
+    for (let start = 0; start < records.length; start += 4) {
+      const current = await Promise.all(records.slice(start, start + 4).map(record => this.documentState(record, sources)))
+      documents.push(...current.map(state => state.document))
+    }
+    return documents
   }
 
   private async detail(id: string, kind: RagDocumentKind): Promise<NativeObject> {
@@ -156,7 +194,7 @@ export class RagClient {
 
   async document(id: string, kind: RagDocumentKind): Promise<RagDocument> {
     const [detail, sources] = await Promise.all([this.detail(id, kind), this.sources()])
-    return normalizeDocument(object(detail.document), sources)
+    return (await this.documentState(object(detail.document), sources, detail)).document
   }
 
   private async extractionRuns(id: string, versionId: string, kind: RagDocumentKind): Promise<NativeObject[]> {
@@ -164,19 +202,58 @@ export class RagClient {
     return rows(page.data)
   }
 
+  private async outputText(runId: string): Promise<string> {
+    const output = await this.data(`/career/extractions/${encodeURIComponent(runId)}/output`)
+    const content = text(output.markdown)
+    assertUsableText(content)
+    return content
+  }
+
+  private async documentState(record: NativeObject, sources: NativeObject[], detail?: NativeObject): Promise<DocumentState> {
+    let document = normalizeDocument(record, sources)
+    if (document.kind === 'job') {
+      const current = detail ?? await this.detail(document.id, document.kind)
+      document = normalizeDocument(object(current.document), sources)
+      const version = rows(current.versions).find(item => item.id === document.versionId)
+      if (!version) throw new RagError('资料当前版本不可读取，请刷新。', 409, 'missing_source_version')
+      if (version.source_kind === 'manual') return { document, text: text(version.extracted_text) }
+    }
+    const runs = await this.extractionRuns(document.id, document.versionId, document.kind)
+    const active = runs.find(run => activeExtractions.has(text(run.status)))
+    if (document.status !== 'ready' && active) return { document: { ...document, status: 'processing' } }
+    const indexed = sourceFor(document.id, document.versionId, sources)
+    const indexedRun = indexed?.source ? text(object(indexed.source).extraction_run_id) : ''
+    const latest = runs[0]
+    const successful = document.status === 'ready' && indexedRun ? runs.find(run => run.id === indexedRun && run.status === 'succeeded')
+      : latest?.status === 'succeeded' ? latest : undefined
+    if (successful) {
+      try {
+        const content = await this.outputText(text(successful.id))
+        return { document, text: content, extractionRunId: text(successful.id) }
+      } catch (failure) {
+        if (!(failure instanceof RagError) || !['source_text_empty', 'source_text_unreadable'].includes(failure.code)) throw failure
+        return { document: { ...document, status: 'failed', error: failure.message }, failure }
+      }
+    }
+    const failed = latest && failedExtractions.has(text(latest.status)) ? latest : undefined
+    if (failed) {
+      const failure = extractionFailure(failed)
+      return { document: { ...document, status: 'failed', error: failure.message }, failure }
+    }
+    if (active) return { document: { ...document, status: 'processing' } }
+    if (document.status === 'ready' || runs.some(run => !activeExtractions.has(text(run.status)) && !failedExtractions.has(text(run.status)))) {
+      throw new RagError('资料服务返回了无法核对的解析状态，请稍后重试。', 502, 'invalid_rag_response')
+    }
+    return { document }
+  }
+
   async readText(id: string, kind: RagDocumentKind): Promise<RagDocumentText> {
     const detail = await this.detail(id, kind)
-    const document = normalizeDocument(object(detail.document), await this.sources())
-    const version = rows(detail.versions).find(item => item.id === document.versionId)
-    if (!version) throw new RagError('资料当前版本不可读取，请刷新。', 409, 'missing_source_version')
-    if (kind === 'job' && typeof version.extracted_text === 'string') {
-      return { document, text: version.extracted_text, versionId: document.versionId }
-    }
-    const runs = await this.extractionRuns(id, document.versionId, kind)
-    const run = runs.find(item => item.status === 'succeeded')
-    if (!run) throw new RagError('这份资料尚未解析成功，请重新上传清晰的 PDF 或 DOCX。', 409, 'source_not_extracted')
-    const output = await this.data(`/career/extractions/${encodeURIComponent(text(run.id))}/output`)
-    return { document, text: text(output.markdown), versionId: document.versionId, extractionRunId: text(run.id) }
+    const state = await this.documentState(object(detail.document), await this.sources(), detail)
+    if (state.failure) throw state.failure
+    if (state.text === undefined) throw new RagError('这份资料尚未解析成功，请重新上传清晰的 PDF 或 DOCX。', 409, 'source_not_extracted')
+    assertUsableText(state.text)
+    return { document: state.document, text: state.text, versionId: state.document.versionId, ...(state.extractionRunId ? { extractionRunId: state.extractionRunId } : {}) }
   }
 
   private async parse(document: RagDocument): Promise<string> {
@@ -185,10 +262,9 @@ export class RagClient {
     const runId = text(run.id)
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const current = await this.data(`/career/extractions/${encodeURIComponent(runId)}`)
-      if (current.status === 'succeeded') return runId
-      if (['failed', 'cancelled'].includes(text(current.status))) {
-        throw new RagError('资料解析未完成，请检查文件是否包含可读取文字后重试。', 422, 'extraction_failed')
-      }
+      if (current.status === 'succeeded') { await this.outputText(runId); return runId }
+      if (failedExtractions.has(text(current.status))) throw extractionFailure(current)
+      if (!activeExtractions.has(text(current.status))) throw new RagError('资料服务返回了无法核对的解析状态，请稍后重试。', 502, 'invalid_rag_response')
       await new Promise(resolve => setTimeout(resolve, 500))
     }
     throw new RagError('解析仍在进行，请稍后刷新资料。', 504, 'extraction_pending')
@@ -254,6 +330,9 @@ export class RagClient {
       if (!source || source.authority !== 'authorized' || source.index_state !== 'published' || source.generation !== selection.generation) {
         throw new RagError('选中的资料已变化或不可检索，请重新选择。', 409, 'stale_search_selection')
       }
+      const basis = source.source ? object(source.source) : undefined
+      const runId = basis ? text(basis.extraction_run_id) : ''
+      if (runId) await this.outputText(runId)
     }
     const response = await this.request('/career/knowledge/search', { json: {
       query, top_k: 8, selections: selections.map(s => ({ policy_id: s.policyId, generation: s.generation })),

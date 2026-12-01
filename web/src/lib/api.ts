@@ -40,8 +40,8 @@ export function errorMessage(error: unknown): string {
   return '操作尚未完成，请重试。'
 }
 
-export async function downloadFile(path: string, fallback: string): Promise<void> {
-  const response = await request(path, {})
+export async function downloadFile(path: string, fallback: string, init: RequestInit = {}): Promise<void> {
+  const response = await request(path, init)
   const blob = await response.blob()
   const disposition = response.headers.get('Content-Disposition') || ''
   const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]

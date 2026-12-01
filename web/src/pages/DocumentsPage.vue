@@ -1,18 +1,33 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { FileText, BriefcaseBusiness, Plus, Upload, Trash2, ArrowRight, LoaderCircle, RefreshCw, X, Check, Search } from '@lucide/vue'
 import type { RagDocument, RagHit } from '../../../shared/contracts'
 import { api, errorMessage } from '../lib/api'
 import { formatDate } from '../lib/format'
 const props = defineProps<{ kind: 'resume' | 'job' }>()
-const route = useRoute(), isJob = computed(() => props.kind === 'job'), noun = computed(() => isJob.value ? '岗位' : '简历')
+const route = useRoute(), router = useRouter(), isJob = computed(() => props.kind === 'job'), noun = computed(() => isJob.value ? '岗位' : '简历')
 const documents = ref<RagDocument[]>([]), selected = ref<RagDocument | null>(null), text = ref(''), detailLoading = ref(false)
 const loading = ref(true), saving = ref(false), deleting = ref(''), error = ref(''), feedback = ref(''), detailError = ref('')
 const editorOpen = ref(route.query.upload === '1' || route.query.new === '1'), title = ref(''), company = ref(''), jobText = ref(''), file = ref<File | null>(null), consent = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null), query = ref(''), hits = ref<RagHit[] | null>(null), searching = ref(false), searchError = ref('')
 const statusLabels: Record<RagDocument['status'], string> = { stored: '已保存', processing: '正在解析与索引', ready: '已就绪', failed: '处理未完成' }
 let alive = true, timer: ReturnType<typeof setTimeout> | undefined, readController: AbortController | undefined, detailController: AbortController | undefined
+let searchController: AbortController | undefined, searchGeneration = 0
+const readyDocuments = computed(() => documents.value.filter(document => document.kind === props.kind && document.status === 'ready'))
+const searchContext = computed(() => JSON.stringify([props.kind, query.value.trim(), readyDocuments.value.map(document => [document.id, document.revision, document.versionId, document.policyId, document.generation]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]))
+watch(() => [route.query.upload, route.query.new], ([upload, create]) => {
+  if (upload !== '1' && create !== '1') return
+  editorOpen.value = true
+  const nextQuery = { ...route.query }; delete nextQuery.upload; delete nextQuery.new
+  void router.replace({ query: nextQuery, hash: route.hash })
+}, { immediate: true })
+watch(searchContext, () => resetSearch(), { flush: 'sync' })
+function resetSearch() {
+  searchGeneration++; searchController?.abort(); searchController = undefined
+  searching.value = false; hits.value = null; searchError.value = ''
+}
+function cancelSearch() { resetSearch(); searchError.value = '检索已停止，可以重新检索当前资料。' }
 async function load(quiet = false) {
   if (timer) clearTimeout(timer)
   readController?.abort(); readController = new AbortController(); const controller = readController
@@ -48,8 +63,9 @@ async function save() {
   finally { if (alive) saving.value = false }
 }
 async function open(document: RagDocument) {
+  if (deleting.value === document.id) return
   detailController?.abort(); detailController = new AbortController(); const controller = detailController
-  selected.value = document; text.value = ''; detailError.value = ''
+  selected.value = document; text.value = ''; detailError.value = ''; detailLoading.value = false
   if (document.status !== 'ready') return
   detailLoading.value = true
   try { const result = await api<{ document: RagDocument; text: string; versionId: string }>(`/api/documents/${encodeURIComponent(document.id)}/text?kind=${props.kind}`, { signal: controller.signal }); if (alive && !controller.signal.aborted) { selected.value = result.document; text.value = result.text } }
@@ -58,28 +74,57 @@ async function open(document: RagDocument) {
 }
 async function remove(document: RagDocument) {
   if (deleting.value || !window.confirm(`删除「${document.title}」及其个人检索资料？此操作无法撤销，已下载的本地副本不会一起删除。`)) return
-  deleting.value = document.id; error.value = ''
-  try { await api(`/api/documents/${encodeURIComponent(document.id)}?kind=${props.kind}`, { method: 'DELETE' }); if (alive) { if (selected.value?.id === document.id) { detailController?.abort(); selected.value = null; text.value = '' }; hits.value = null; feedback.value = `${noun.value}已删除。`; await load() } }
+  deleting.value = document.id; error.value = ''; resetSearch()
+  if (selected.value?.id === document.id) { detailController?.abort(); selected.value = null; text.value = ''; detailLoading.value = false; detailError.value = '' }
+  try { await api(`/api/documents/${encodeURIComponent(document.id)}?kind=${props.kind}`, { method: 'DELETE' }); if (alive) { documents.value = documents.value.filter(item => item.id !== document.id); resetSearch(); feedback.value = `${noun.value}已删除。`; await load() } }
   catch (cause) { if (alive) error.value = errorMessage(cause) }
   finally { if (alive) deleting.value = '' }
 }
-async function search() {
-  if (!query.value.trim() || searching.value) return
-  searching.value = true; searchError.value = ''; hits.value = null
-  try { const result = await api<{ hits: RagHit[] }>('/api/rag/search', { method: 'POST', body: JSON.stringify({ query: query.value.trim(), documentIds: documents.value.filter(item => item.status === 'ready').map(item => item.id) }) }); if (alive) hits.value = result.hits }
-  catch (cause) { if (alive) searchError.value = errorMessage(cause) }
-  finally { if (alive) searching.value = false }
+function mergeSearchHits(results: RagHit[]): RagHit[] {
+  const unique = new Map<string, RagHit>()
+  for (const hit of results) {
+    const identity = JSON.stringify([hit.source.policyId, hit.source.generation, hit.source.versionId, hit.source.start, hit.source.end, hit.text])
+    const previous = unique.get(identity)
+    if (!previous || hit.score > previous.score) unique.set(identity, hit)
+  }
+  return [...unique.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 20)
 }
-onMounted(load); onUnmounted(() => { alive = false; if (timer) clearTimeout(timer); readController?.abort(); detailController?.abort() })
+async function search() {
+  const requestQuery = query.value.trim(), documentIds = readyDocuments.value.map(document => document.id)
+  if (!requestQuery || searching.value || deleting.value) return
+  resetSearch()
+  if (requestQuery.length > 1000) { searchError.value = '检索内容最多 1000 个字符，请缩短后重试。'; return }
+  if (!documentIds.length) { searchError.value = '当前没有已就绪的资料，请刷新资料后重试。'; return }
+  const context = searchContext.value, generation = searchGeneration, controller = new AbortController()
+  searchController = controller; searching.value = true
+  const batches: string[][] = [], collected: RagHit[] = []
+  for (let index = 0; index < documentIds.length; index += 10) batches.push(documentIds.slice(index, index + 10))
+  try {
+    for (let index = 0; index < batches.length; index += 2) {
+      controller.signal.throwIfAborted()
+      const results = await Promise.all(batches.slice(index, index + 2).map(ids => api<{ hits: RagHit[] }>('/api/rag/search', {
+        method: 'POST', body: JSON.stringify({ query: requestQuery, documentIds: ids }), signal: controller.signal,
+      })))
+      if (!alive || controller.signal.aborted || generation !== searchGeneration || context !== searchContext.value) return
+      collected.push(...results.flatMap(result => result.hits))
+    }
+    hits.value = mergeSearchHits(collected)
+  } catch (cause) {
+    if (alive && !controller.signal.aborted && generation === searchGeneration) {
+      searchError.value = `${errorMessage(cause)} 本次未显示不完整结果，可以重新检索。`; controller.abort()
+    }
+  } finally { if (alive && generation === searchGeneration) { searching.value = false; searchController = undefined } }
+}
+onMounted(load); onUnmounted(() => { alive = false; if (timer) clearTimeout(timer); readController?.abort(); detailController?.abort(); resetSearch() })
 </script>
 <template>
   <div><header class="page-header"><div><p class="eyebrow">{{ isJob ? 'YOUR NEXT OPPORTUNITY' : 'YOUR EXPERIENCE, IN YOUR WORDS' }}</p><h1>{{ isJob ? '目标岗位' : '我的简历' }}</h1><p>{{ isJob ? '收好心仪的职位，让每次准备都有具体方向。' : '留住真实经历，逐步打磨属于你的简历。' }}</p></div><button class="button" @click="editorOpen = true"><Plus :size="16"/>{{ isJob ? '添加岗位' : '导入简历' }}</button></header>
     <div class="document-journey"><span><b>01</b> 保存{{ noun }}原文</span><ArrowRight :size="14"/><span><b>02</b> 解析与个人索引</span><ArrowRight :size="14"/><RouterLink to="/rewrite"><b>03</b> 按岗位优化</RouterLink></div><p class="fine-print">{{ isJob ? '粘贴职位描述，保留原文便于核对。' : '支持 PDF / DOCX，单文件最大 10 MiB。' }}资料会进入当前账号的私有存储和个人检索索引；保存不调用 AI。</p>
     <p v-if="feedback" class="success" role="status">{{ feedback }}</p><p v-if="error" class="error" role="alert">{{ error }}</p>
     <section v-if="editorOpen" class="card document-editor"><div class="card-heading"><div><h2>{{ isJob ? '放入这份岗位描述' : '导入你的简历' }}</h2><p>只提供你有权使用的资料，避免不必要的敏感信息。</p></div><button class="icon-button" aria-label="关闭资料表单" :disabled="saving" @click="closeEditor"><X :size="18"/></button></div><form @submit.prevent="save"><div class="form-grid"><div class="field" :class="{ full: !isJob }"><label for="document-title">{{ noun }}名称</label><input id="document-title" v-model="title" required maxlength="120" :disabled="saving" :placeholder="isJob ? '例如：AI 应用开发工程师' : '例如：后端开发 · 我的简历'"/></div><div v-if="isJob" class="field"><label for="job-company">公司（选填）</label><input id="job-company" v-model="company" maxlength="120" :disabled="saving" placeholder="公司名称"/></div></div><div v-if="isJob" class="field"><label for="job-text">职位描述原文</label><textarea id="job-text" v-model="jobText" required maxlength="20000" rows="9" :disabled="saving" placeholder="粘贴招聘方提供的职位介绍与要求…"/><small>{{ jobText.length }} / 20000 字符</small></div><div v-else class="field"><label for="resume-file" class="upload-zone"><Upload :size="26" :stroke-width="1.2"/><strong>{{ file ? file.name : '选择 PDF 或 Word 文件' }}</strong><span>最大 10 MiB · 原件会被保留</span><input ref="fileInput" id="resume-file" type="file" accept=".pdf,.docx" :disabled="saving" @change="chooseFile"/></label></div><label class="consent"><input v-model="consent" type="checkbox" :disabled="saving"/><span>将这份资料保存到我的个人空间，并提取文字、建立仅供我使用的检索索引。之后发送给 AI 前仍需我确认。</span></label><div class="form-actions"><button type="button" class="button secondary" :disabled="saving" @click="closeEditor">取消</button><button type="submit" class="button" :disabled="saving || !consent || !title.trim()"><LoaderCircle v-if="saving" :size="15" class="spin"/>{{ saving ? '正在保存与处理' : isJob ? '保存岗位原文' : '保存简历原件' }}</button></div></form></section>
-    <div class="document-grid"><section class="card"><div class="card-heading"><div><h2>{{ noun }}资料</h2><p>{{ loading ? '正在读取…' : error ? '记录暂不可用' : `${documents.length} 份记录` }}</p></div><button class="icon-button" aria-label="刷新资料列表" :disabled="loading" @click="load()"><RefreshCw :size="16" :class="{ spin: loading }"/></button></div><div v-if="loading && !documents.length" class="loading-state"><LoaderCircle class="spin" :size="17"/>读取中…</div><div v-else-if="!documents.length && !error" class="empty-state"><component :is="isJob ? BriefcaseBusiness : FileText" :size="38" :stroke-width="1.1"/><h3>{{ isJob ? '从一个心仪的岗位开始' : '从你熟悉的经历开始' }}</h3><p>{{ isJob ? '把想申请的职位放在这里，随时回来准备。' : '导入现有简历，后续改写和面试会接着这些资料继续。' }}</p><button class="button secondary" @click="editorOpen = true">{{ isJob ? '添加第一份岗位' : '导入第一份简历' }}</button></div><div v-for="document in documents" :key="document.id" class="document-row" :class="{ selected: selected?.id === document.id }"><button class="document-open" @click="open(document)"><component :is="isJob ? BriefcaseBusiness : FileText" :size="21" :stroke-width="1.25"/><span><strong>{{ document.title }}</strong><small>{{ document.company ? `${document.company} · ` : '' }}{{ formatDate(document.updatedAt) }}</small><span class="badge" :class="{ success: document.status === 'ready', failed: document.status === 'failed' }"><LoaderCircle v-if="document.status === 'processing' || document.status === 'stored'" :size="10" class="spin"/><Check v-else-if="document.status === 'ready'" :size="10"/>{{ statusLabels[document.status] }}</span></span></button><button class="icon-button" :aria-label="`删除${document.title}`" :disabled="!!deleting" @click="remove(document)"><LoaderCircle v-if="deleting === document.id" class="spin" :size="15"/><Trash2 v-else :size="15"/></button></div></section>
+    <div class="document-grid"><section class="card"><div class="card-heading"><div><h2>{{ noun }}资料</h2><p>{{ loading ? '正在读取…' : error ? '记录暂不可用' : `${documents.length} 份记录` }}</p></div><button class="icon-button" aria-label="刷新资料列表" :disabled="loading" @click="load()"><RefreshCw :size="16" :class="{ spin: loading }"/></button></div><div v-if="loading && !documents.length" class="loading-state"><LoaderCircle class="spin" :size="17"/>读取中…</div><div v-else-if="!documents.length && !error" class="empty-state"><component :is="isJob ? BriefcaseBusiness : FileText" :size="38" :stroke-width="1.1"/><h3>{{ isJob ? '从一个心仪的岗位开始' : '从你熟悉的经历开始' }}</h3><p>{{ isJob ? '把想申请的职位放在这里，随时回来准备。' : '导入现有简历，后续改写和面试会接着这些资料继续。' }}</p><button class="button secondary" @click="editorOpen = true">{{ isJob ? '添加第一份岗位' : '导入第一份简历' }}</button></div><div v-for="document in documents" :key="document.id" class="document-row" :class="{ selected: selected?.id === document.id }"><button class="document-open" :disabled="deleting === document.id" @click="open(document)"><component :is="isJob ? BriefcaseBusiness : FileText" :size="21" :stroke-width="1.25"/><span><strong>{{ document.title }}</strong><small>{{ document.company ? `${document.company} · ` : '' }}{{ formatDate(document.updatedAt) }}</small><span class="badge" :class="{ success: document.status === 'ready', failed: document.status === 'failed' }"><LoaderCircle v-if="document.status === 'processing' || document.status === 'stored'" :size="10" class="spin"/><Check v-else-if="document.status === 'ready'" :size="10"/>{{ statusLabels[document.status] }}</span></span></button><button class="icon-button" :aria-label="`删除${document.title}`" :disabled="!!deleting" @click="remove(document)"><LoaderCircle v-if="deleting === document.id" class="spin" :size="15"/><Trash2 v-else :size="15"/></button></div></section>
       <section class="card source-card"><div class="card-heading"><div><h2>{{ selected ? selected.title : '原文与来源' }}</h2><p>{{ selected ? `当前版本 · ${formatDate(selected.updatedAt)}` : '选择左侧记录，核对原文。' }}</p></div></div><div v-if="!selected" class="empty-state"><FileText :size="34" :stroke-width="1.1"/><h3>每条建议，都应该有依据。</h3><p>这里会显示你保存的原文。AI 不会悄悄改动你的原件。</p></div><div v-else-if="detailLoading" class="loading-state"><LoaderCircle class="spin" :size="17"/>正在读取文字…</div><p v-else-if="detailError" class="error" role="alert">{{ detailError }}</p><template v-else-if="selected.status === 'ready'"><pre class="source-text">{{ text }}</pre><RouterLink class="button secondary gap-top" :to="{ path: '/rewrite', query: { [isJob ? 'job' : 'resume']: selected.id } }">用这份资料优化简历 <ArrowRight :size="15"/></RouterLink></template><p v-else class="notice">{{ selected.status === 'failed' ? selected.error || '文件处理未完成。请核对文件是否可读取，或删除后重新提供资料。' : '资料已保存，文字与个人索引正在处理中。刷新列表后可重新打开查看。' }}</p></section></div>
-    <section v-if="documents.some(document => document.status === 'ready')" class="card document-search"><div class="card-heading"><div><h2>从资料里找一找</h2><p>检索当前列表的个人资料，不调用生成模型。</p></div><Search :size="20" :stroke-width="1.3"/></div><form class="search-form" @submit.prevent="search"><input class="input" v-model="query" placeholder="例如：有哪些与检索或项目交付有关的经历？" required/><button class="button secondary" :disabled="searching"><LoaderCircle v-if="searching" class="spin" :size="14"/>检索</button></form><p v-if="searchError" class="error" role="alert">{{ searchError }}</p><p v-if="hits && !hits.length" class="notice">这次没有找到相关片段，试着换一个具体的关键词。</p><article v-for="(hit, index) in hits || []" :key="hit.id || index" class="search-hit"><strong>{{ hit.title || '资料片段' }}</strong><pre>{{ hit.text }}</pre></article></section>
+    <section v-if="documents.some(document => document.status === 'ready')" class="card document-search"><div class="card-heading"><div><h2>从资料里找一找</h2><p>检索当前列表的全部已就绪资料，按相关度展示最多 20 条，不调用生成模型。</p></div><Search :size="20" :stroke-width="1.3"/></div><form class="search-form" @submit.prevent="search"><input class="input" v-model="query" maxlength="1000" placeholder="例如：有哪些与检索或项目交付有关的经历？" required/><button class="button secondary" :disabled="searching || !!deleting"><LoaderCircle v-if="searching" class="spin" :size="14"/>{{ searching ? '检索中…' : '检索' }}</button><button v-if="searching" type="button" class="button secondary" @click="cancelSearch">停止检索</button></form><p v-if="searchError" class="error" role="alert">{{ searchError }}</p><p v-if="hits && !hits.length" class="notice">这次没有找到相关片段，试着换一个具体的关键词。</p><article v-for="(hit, index) in hits || []" :key="hit.id || index" class="search-hit"><strong>{{ hit.title || '资料片段' }}</strong><pre>{{ hit.text }}</pre></article></section>
   </div>
 </template>
 <style scoped>

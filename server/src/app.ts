@@ -9,9 +9,10 @@ import { RagClient, RagError } from './rag/client.js'
 import type { User } from '../../shared/contracts.js'
 import { createCustomProvider, updateCustomProvider, deleteCustomProvider, discoverProviderModels, getSettings, putCredential, putPreferences } from './settings.js'
 import { providerDefinitionSchema } from './provider-config.js'
-import { approve, deleteApplication, getApproved, getSession, listApplications, listApproved, listSessions, saveApplication } from './store.js'
+import { activityCounts, approve, deleteApplication, getApproved, getSession, listApplications, listApproved, listSessions, saveApplication } from './store.js'
 import { AiService } from './ai/service.js'
 import { exportApproved } from './exports.js'
+import { getResumeTemplate } from '../../shared/resume-templates.js'
 
 interface Actor { owner: string; user: User; rag: RagClient }
 declare module 'fastify' { interface FastifyRequest { actor: Actor | null } }
@@ -57,7 +58,8 @@ export async function createApp() {
   app.decorateRequest('actor', null)
   app.addHook('preHandler', async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff')
-    if (!request.url.startsWith('/api/') || request.url.startsWith('/api/auth/')) return
+    const route = request.routeOptions.url ?? ''
+    if (!route.startsWith('/api/') || route.startsWith('/api/auth/')) return
     const token = request.cookies.chapter_session
     if (!token) throw new AppError(401, 'login_required', '请先登录。')
     request.actor = await currentActor(token)
@@ -161,8 +163,10 @@ export async function createApp() {
     const body = z.object({ query: z.string().min(1).max(1000), documentIds: z.array(z.string().uuid()).max(10).optional() }).strict().parse(request.body)
     const rag = actor(request).rag
     const documents = [...await rag.listDocuments('resume'), ...await rag.listDocuments('job')]
+    if (body.documentIds?.some(id => !documents.some(document => document.id === id))) throw new AppError(404, 'source_not_found', '所选资料已不存在或无权读取。')
     const selected = documents.filter(document => !body.documentIds || body.documentIds.includes(document.id))
-    return rag.search(body.query, selected.flatMap(document => document.policyId && document.generation ? [{ policyId: document.policyId, generation: document.generation }] : []))
+    if (body.documentIds && selected.some(document => document.status !== 'ready')) throw new AppError(409, 'source_not_ready', '所选资料尚未就绪，请先检查解析状态。')
+    return rag.search(body.query, selected.filter(document => document.status === 'ready').flatMap(document => document.policyId && document.generation ? [{ policyId: document.policyId, generation: document.generation }] : []))
   })
   app.get('/api/sessions', async request => ({ sessions: await listSessions(actor(request).owner, z.enum(['chat', 'interview']).optional().parse(query(request).kind)) }))
   app.get('/api/sessions/:id', request => getSession(actor(request).owner, idSchema.parse(param(request))))
@@ -177,8 +181,17 @@ export async function createApp() {
   })
   app.get('/api/approved/:id/export', async (request, reply) => {
     const value = await getApproved(actor(request).owner, idSchema.parse(param(request)))
-    const file = await exportApproved(value, z.enum(['pdf', 'docx', 'md']).parse(query(request).format))
+    const templateId = z.string().max(160).optional().parse(query(request).templateId)
+    if (templateId && !getResumeTemplate(templateId)) throw new AppError(422, 'invalid_template', '请选择可用的简历模板。')
+    const file = await exportApproved(value, z.enum(['pdf', 'docx', 'md']).parse(query(request).format), templateId)
     return reply.type(file.contentType).header('Content-Disposition', `attachment; filename="download.${query(request).format}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`).send(file.buffer)
+  })
+  app.post('/api/resume/export', async (request, reply) => {
+    actor(request)
+    const body = z.object({ title: z.string().trim().min(1).max(120), content: z.string().min(1).max(100000), templateId: z.string().min(1).max(160), format: z.enum(['pdf', 'docx', 'md']) }).strict().parse(request.body)
+    if (!getResumeTemplate(body.templateId)) throw new AppError(422, 'invalid_template', '请选择可用的简历模板。')
+    const file = await exportApproved({ id: '', resumeId: '', taskId: '', title: body.title, content: body.content, version: 1, createdAt: new Date().toISOString() }, body.format, body.templateId)
+    return reply.type(file.contentType).header('Content-Disposition', `attachment; filename="resume.${body.format}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`).send(file.buffer)
   })
   app.get('/api/applications', async request => ({ applications: await listApplications(actor(request).owner) }))
   app.post('/api/applications', request => saveApplication(actor(request).owner, applicationSchema.strict().parse(request.body)))
@@ -189,8 +202,8 @@ export async function createApp() {
   app.delete('/api/applications/:id', async (request, reply) => { await deleteApplication(actor(request).owner, idSchema.parse(param(request))); return reply.status(204).send() })
   app.get('/api/dashboard', async request => {
     const { owner, rag } = actor(request)
-    const [resumes, jobs, applications, sessions] = await Promise.all([rag.listDocuments('resume'), rag.listDocuments('job'), listApplications(owner), listSessions(owner)])
-    return { resumeCount: resumes.length, jobCount: jobs.length, applicationCount: applications.length, interviewCount: sessions.filter(session => session.kind === 'interview').length, recentSessions: sessions.slice(0, 5) }
+    const [resumes, jobs, counts, sessions] = await Promise.all([rag.listDocuments('resume'), rag.listDocuments('job'), activityCounts(owner), listSessions(owner)])
+    return { resumeCount: resumes.length, jobCount: jobs.length, ...counts, recentSessions: sessions.slice(0, 5) }
   })
   app.addHook('onClose', async () => { await ai.close(); await pool.end() })
   return app
