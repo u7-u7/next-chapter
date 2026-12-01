@@ -13,11 +13,19 @@
 
 ## 用户配置
 
-- GET /api/settings → `Settings`。
-- PUT /api/settings/providers/:id `{expectedRevision,apiKey}` → `Provider`；id 为 deepseek/openai/anthropic。保存仅存储、不调用模型。
-- DELETE /api/settings/providers/:id JSON `{expectedRevision}` → `Provider`；清除密文并停用，保留修订。
-- POST /api/settings/providers/:id/test → `{ok,modelId,message}`；明确触发的少量真实模型请求，无资料正文。
-- PUT /api/settings/preferences `{expectedRevision,providerId,modelId,allowAi,dailyLimit}` → `Preferences`。
+- GET /api/settings → `Settings`，包含官方个人连接与当前用户的自定义连接；不返回 Key。
+- POST /api/settings/providers `ProviderDefinition + {clientId,apiKey?}` → `Provider`；创建 `custom-UUID` 连接。同一个 clientId 与相同初始内容可幂等重试，内容变化或已有后续修订返回 409。
+- PUT /api/settings/providers/:id/config `ProviderDefinition + {expectedRevision,apiKey?}` → `Provider`；仅自定义连接。Key 留空保留原值；已有 Key 时修改地址或协议必须提交新 Key。
+- DELETE /api/settings/providers/:id/config `{expectedRevision}` → 204；删除自定义连接与 Key，保留修订墓碑，不自动更换默认连接。
+- POST /api/settings/provider-models `{baseUrl,api,apiKey?,providerId?,expectedRevision?}` → `{models}`；主动读取模型目录。使用已保存 Key 时，连接、修订、地址及协议必须匹配；失败后仍可手填模型。
+- PUT /api/settings/providers/:id `{expectedRevision,apiKey}` → `Provider`；保存/替换官方或自定义连接的 Key。保存不测试、不调用模型、不自动设为默认。
+- DELETE /api/settings/providers/:id `{expectedRevision}` → `Provider`；清除 Key 并停用。自定义连接保留名称、地址、协议、模型配置。
+- POST /api/settings/providers/:id/test `{modelId?,expectedRevision?}` → `{ok,modelId,message}`；主动触发少量真实模型请求，无资料正文。页面始终发送明确的模型和修订。
+- PUT /api/settings/preferences `{expectedRevision,providerId,modelId,allowAi,dailyLimit}` → `Preferences`；单独选择默认连接和模型。
+
+`ProviderDefinition` 为 `{name,baseUrl,api,models:[{id,name}],templateId?}`。协议支持 `openai-completions`、`openai-responses`、`anthropic-messages`；模型最多 32 个，ID 不可重复。Base URL 不带生成路径、凭据、查询参数或片段，实际请求地址由统一函数拼接并在页面预览。官方模板可复制公开配置，不复制 Key。
+
+自定义配置与可选 Key 使用现有 credentials 表的版本化密文保存，兼容旧官方密文，不修改表结构。自定义请求默认只允许公网 HTTPS；开发回环与显式内网开关规则见 README。每次实际请求重新校验并固定 DNS 地址，不跟随跳转。
 
 ## 资料与检索
 
@@ -35,11 +43,11 @@
 
 - GET /api/sessions?kind=chat|interview → `{sessions:Session[]}`。
 - GET /api/sessions/:id → `Session`（含 messages）。
-- POST /api/ai/tasks `{kind:'chat'|'rewrite'|'interview'|'review',message,documentIds:string[],sessionId?:string,idempotencyKey}` → `Task`。
+- POST /api/ai/tasks `{kind:'chat'|'rewrite'|'interview'|'review',message,documentIds:string[],sessionId?:string,idempotencyKey,expectedPreferencesRevision,expectedProviderRevision}` → `Task`。
 - GET /api/ai/tasks/:id → `Task`，进行中可 800ms 轮询，输出为已收到的真实文本。
 - POST /api/ai/tasks/:id/cancel → `Task`。
 
-任务状态 queued/running/succeeded/failed/cancelled/interrupted；页面离开不伪造取消。结果含真实来源引用和 token 使用量（没有价格时不伪造金额）。任务前应显示所选资料、供应商与单次发送确认；API 本身是这次明确发送动作。
+任务状态 queued/running/succeeded/failed/cancelled/interrupted；页面离开不伪造取消。结果含真实来源引用和 token 使用量（没有价格时不伪造金额）。任务前应显示所选资料、供应商与单次发送确认；API 本身是这次明确发送动作。新任务必须携带页面确认时的偏好修订与连接修订；变更后返回 409，页面需重新读取并确认。历史任务仍可读取，旧版任务的幂等重放仍兼容。
 
 ## 批准稿与导出
 

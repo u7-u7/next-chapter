@@ -29,11 +29,14 @@ function publicCitations(hits: RagHit[]): PublicHit[] {
 }
 
 export function requestSignature(input: AiInput): string {
-  return JSON.stringify({ kind: input.kind, message: input.message, documentIds: [...input.documentIds].sort(), sessionId: input.sessionId ?? null })
+  return JSON.stringify({ kind: input.kind, message: input.message, documentIds: [...input.documentIds].sort(), sessionId: input.sessionId ?? null,
+    expectedPreferencesRevision: input.expectedPreferencesRevision ?? null, expectedProviderRevision: input.expectedProviderRevision ?? null })
 }
 
 export function assertReplay(task: TaskRow, input: AiInput): void {
-  if (requestSignature(task.input) !== requestSignature(input)) {
+  const replay = task.input.expectedPreferencesRevision === undefined && task.input.expectedProviderRevision === undefined
+    ? { ...input, expectedPreferencesRevision: undefined, expectedProviderRevision: undefined } : input
+  if (requestSignature(task.input) !== requestSignature(replay)) {
     throw new AppError(409, 'idempotency_conflict', '这次操作编号已用于不同内容，请刷新后重新发起。')
   }
 }
@@ -54,10 +57,10 @@ export async function loadTask(owner: string, id: string): Promise<TaskRow> {
 
 export async function createTask(owner: string, input: TaskInput, preferences: Preferences, credentialRevision: number): Promise<CreatedTask> {
   return transaction(async db => {
-    const current = (await db.query<{ provider_id: string; model_id: string; allow_ai: boolean }>('SELECT * FROM job_assistant.preferences WHERE owner=$1 FOR UPDATE', [owner])).rows[0]
+    const current = (await db.query<{ provider_id: string; model_id: string; allow_ai: boolean; revision: number }>('SELECT * FROM job_assistant.preferences WHERE owner=$1 FOR UPDATE', [owner])).rows[0]
     const existing = (await db.query<TaskRow>('SELECT * FROM job_assistant.tasks WHERE owner=$1 AND request_key=$2', [owner, input.idempotencyKey])).rows[0]
     if (existing) { assertReplay(existing, input); return { task: existing, history: [], inserted: false } }
-    if (!current?.allow_ai || current.provider_id !== preferences.providerId || current.model_id !== preferences.modelId) {
+    if (!current?.allow_ai || current.provider_id !== preferences.providerId || current.model_id !== preferences.modelId || current.revision !== preferences.revision) {
       throw new AppError(409, 'preferences_changed', 'AI 设置已变化，请核对后重新发起。')
     }
     await guardCredential(db, owner, preferences.providerId, credentialRevision)
@@ -95,7 +98,7 @@ async function ensureSession(db: PoolClient, owner: string, input: TaskInput): P
 
 async function guardCredential(db: PoolClient, owner: string, provider: string, revision: number): Promise<void> {
   const current = (await db.query<{ revision: number; enabled: boolean; present: boolean }>('SELECT revision,enabled,ciphertext IS NOT NULL AS present FROM job_assistant.credentials WHERE owner=$1 AND provider=$2', [owner, provider])).rows[0]
-  if (!current?.enabled || !current.present || current.revision !== revision) throw new AppError(409, 'key_changed', '个人 Key 已变化，本次任务已停止。')
+  if (!current?.enabled || !current.present || current.revision !== revision) throw new AppError(409, 'key_changed', '连接配置或 Key 已变化，本次任务已停止。')
 }
 
 export async function claimTask(task: TaskRow): Promise<boolean> {

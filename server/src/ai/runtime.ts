@@ -4,6 +4,8 @@ import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/e
 import { Type } from '@sinclair/typebox'
 import { AppError } from '../errors.js'
 import { modelCollection } from '../providers.js'
+import { isCustomProvider } from '../provider-config.js'
+import { providerFetch } from '../provider-transport.js'
 import type { RagHit } from '../rag/types.js'
 import type { AgentOutcome, AgentProgress, AiInput, PreparedSource } from './types.js'
 
@@ -115,10 +117,11 @@ class AgentRuntime {
       await this.options.reserve()
       this.options.controller.signal.throwIfAborted()
       this.requests += 1
-      const models = modelCollection()
+      const models = modelCollection(model)
       const stream = this.options.stream ?? models.streamSimple.bind(models)
       return await stream(model, context, {
         ...options, apiKey: credential.apiKey, maxRetries: 0, timeoutMs: 90_000,
+        ...(isCustomProvider(model.provider) ? { fetch: providerFetch, transport: 'sse' as const } : {}),
         maxTokens: this.options.maxTokens ?? 3072, cacheRetention: 'none',
         signal: options?.signal ? AbortSignal.any([options.signal, this.options.controller.signal]) : this.options.controller.signal,
       })

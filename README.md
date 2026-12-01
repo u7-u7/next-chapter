@@ -15,10 +15,21 @@ Web 不依赖 WeKnora 前端。资料存储、解析和私有 RAG 通过外部 W
 - 求职对话、文字模拟面试、多轮追问与复盘。
 - 按简历和岗位生成建议，人工编辑确认后保存批准稿，导出 PDF、DOCX、Markdown。
 - 投递看板和列表，手动记录公司、岗位、阶段、备注和下一步时间。
-- 独立 API Key 页：DeepSeek、OpenAI、Anthropic 预设，个人 Key 保存/替换/删除、主动连接测试、默认模型与每日请求上限。
+- 独立 API Key 页：DeepSeek、OpenAI、Anthropic 模板；自定义名称、地址、协议、Key 和模型，同一厂商可保存多个连接。
+- 主动获取模型或手填 ID，复制公开配置、个人 Key 保存/替换/删除、连接测试；默认模型与每日请求上限单独保存。
 - 真实任务输出、取消、历史恢复、重复提交幂等和私有引用。
 
 DeepSeek 已使用真实个人 Key 验证。其他预设接入 Pi SDK，但尚未使用真实供应商 Key 验收。当前 RAG 已接通私有关键词检索，向量/混合检索没有开启；语音面试、招聘网站自动投递与抓取不在此版本范围内。
+
+## 添加自己的模型服务
+
+进入 API Key 设置，点击“添加服务商”，选择官方模板或“自定义连接”，再填写名称、Base URL、协议、个人 Key 和模型。支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages。预设只是填写起点，复制配置不会带出旧 Key。
+
+模型 ID 可以手填，也可主动获取目录；目录接口不可用时仍能保存手填结果。保存连接不测试、不自动切换默认；在下方明确选择默认连接和模型后再使用。Key 可稍后补充；清除 Key 保留连接配置，删除连接则同时删除配置和 Key。修改已有连接的目标或协议，需要重新填写 Key。
+
+[桌面配置表单](docs/assets/custom-provider-desktop.png) · [手机配置表单](docs/assets/custom-provider-mobile.png)。交互参考 [CC Switch 添加供应商](https://github.com/farion1231/cc-switch/blob/main/docs/user-manual/zh/2-providers/2.1-add.md)，实现与数据由本项目独立维护。
+
+公网地址默认要求 HTTPS。本机开发仅当 APP_ORIGIN 和监听 HOST 都为本机时允许回环 HTTP；需要自托管内网网关时可由部署者设置 `CUSTOM_PROVIDER_ALLOW_PRIVATE_NETWORK=true`，公网 HTTP 与云元数据地址仍会拒绝。地址、DNS 和跳转校验在服务端执行。
 
 ## 架构
 

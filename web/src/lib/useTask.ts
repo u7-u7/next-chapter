@@ -22,7 +22,7 @@ export function useTask(kinds: Task['kind'][]) {
     } catch (cause) { if (alive && current === cycle) error.value = errorMessage(cause) }
     finally { if (alive && current === cycle) reading.value = false }
   }
-  async function start(body: { kind: Task['kind']; message: string; documentIds: string[]; sessionId?: string }): Promise<Task | null> {
+  async function start(body: { kind: Task['kind']; message: string; documentIds: string[]; sessionId?: string; expectedPreferencesRevision: number; expectedProviderRevision: number }): Promise<Task | null> {
     if (submitting.value || active.value || !alive) return null
     const signature = JSON.stringify(body)
     if (intent.signature !== signature) intent = { signature, key: crypto.randomUUID() }

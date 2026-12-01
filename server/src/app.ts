@@ -7,7 +7,8 @@ import { ownerId, pool } from './db.js'
 import { AppError } from './errors.js'
 import { RagClient, RagError } from './rag/client.js'
 import type { User } from '../../shared/contracts.js'
-import { getSettings, putCredential, putPreferences } from './settings.js'
+import { createCustomProvider, updateCustomProvider, deleteCustomProvider, discoverProviderModels, getSettings, putCredential, putPreferences } from './settings.js'
+import { providerDefinitionSchema } from './provider-config.js'
 import { approve, deleteApplication, getApproved, getSession, listApplications, listApproved, listSessions, saveApplication } from './store.js'
 import { AiService } from './ai/service.js'
 import { exportApproved } from './exports.js'
@@ -96,6 +97,30 @@ export async function createApp() {
   })
   app.post('/api/auth/logout', async (_request, reply) => { reply.clearCookie('chapter_session', { path: '/' }); return reply.status(204).send() })
   app.get('/api/settings', request => getSettings(actor(request).owner))
+  app.post('/api/settings/providers', async request => {
+    const body = providerDefinitionSchema.extend({ clientId: z.uuid(), apiKey: z.string().max(4096).optional() }).parse(request.body)
+    try { return await createCustomProvider(actor(request).owner, body) }
+    finally { body.apiKey = undefined }
+  })
+  app.put('/api/settings/providers/:id/config', async request => {
+    const body = providerDefinitionSchema.extend({ expectedRevision: z.number().int().min(1), apiKey: z.string().max(4096).optional() }).parse(request.body)
+    const owner = actor(request).owner, id = param(request)
+    try { const result = await updateCustomProvider(owner, id, body); ai.abortProvider(owner, id); return result }
+    finally { body.apiKey = undefined }
+  })
+  app.delete('/api/settings/providers/:id/config', async (request, reply) => {
+    const body = z.object({ expectedRevision: z.number().int().min(1) }).strict().parse(request.body)
+    const owner = actor(request).owner, id = param(request)
+    await deleteCustomProvider(owner, id, body.expectedRevision); ai.abortProvider(owner, id)
+    return reply.status(204).send()
+  })
+  app.post('/api/settings/provider-models', async request => {
+    const body = providerDefinitionSchema.pick({ baseUrl: true, api: true }).extend({
+      apiKey: z.string().max(4096).optional(), providerId: z.string().max(200).optional(), expectedRevision: z.number().int().min(0).optional(),
+    }).parse(request.body)
+    try { return await discoverProviderModels(actor(request).owner, body) }
+    finally { body.apiKey = undefined }
+  })
   app.put('/api/settings/providers/:id', async request => {
     const body = z.object({ expectedRevision: z.number().int().min(0), apiKey: z.string().min(1).max(4096) }).strict().parse(request.body)
     const owner = actor(request).owner, id = param(request)
@@ -110,7 +135,7 @@ export async function createApp() {
     ai.abortProvider(owner, id)
     return saved
   })
-  app.post('/api/settings/providers/:id/test', request => ai.testConnection(actor(request).owner, param(request)))
+  app.post('/api/settings/providers/:id/test', request => ai.testConnection(actor(request).owner, param(request), z.object({ modelId: z.string().min(1).max(200).optional(), expectedRevision: z.number().int().min(0).optional() }).strict().parse(request.body ?? {})))
   app.put('/api/settings/preferences', async request => {
     const { expectedRevision, ...body } = preferenceSchema.parse(request.body)
     return putPreferences(actor(request).owner, expectedRevision, body)
@@ -141,7 +166,7 @@ export async function createApp() {
   })
   app.get('/api/sessions', async request => ({ sessions: await listSessions(actor(request).owner, z.enum(['chat', 'interview']).optional().parse(query(request).kind)) }))
   app.get('/api/sessions/:id', request => getSession(actor(request).owner, idSchema.parse(param(request))))
-  app.post('/api/ai/tasks', request => ai.create(actor(request), z.object({ kind: z.enum(['chat', 'rewrite', 'interview', 'review']), message: z.string().trim().min(1).max(12000), documentIds: z.array(z.string().uuid()).max(10), sessionId: z.string().uuid().optional(), idempotencyKey: z.string().min(8).max(128) }).strict().parse(request.body)))
+  app.post('/api/ai/tasks', request => ai.create(actor(request), z.object({ kind: z.enum(['chat', 'rewrite', 'interview', 'review']), message: z.string().trim().min(1).max(12000), documentIds: z.array(z.string().uuid()).max(10), sessionId: z.string().uuid().optional(), idempotencyKey: z.string().min(8).max(128), expectedPreferencesRevision: z.number().int().min(0), expectedProviderRevision: z.number().int().min(0) }).strict().parse(request.body)))
   app.get('/api/ai/tasks/:id', request => ai.get(actor(request).owner, idSchema.parse(param(request))))
   app.post('/api/ai/tasks/:id/cancel', request => ai.cancel(actor(request).owner, idSchema.parse(param(request))))
   app.get('/api/approved', async request => ({ versions: await listApproved(actor(request).owner, idSchema.parse(query(request).resumeId)) }))

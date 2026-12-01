@@ -1,8 +1,7 @@
 import { AppError } from '../errors.js'
 import { randomUUID } from 'node:crypto'
 import { pool } from '../db.js'
-import { providerPresets, selectedModel } from '../providers.js'
-import { getPreferences, reserveRequest, resolveCredential } from '../settings.js'
+import { describeProvider, getPreferences, reserveRequest, resolveCredential, resolveProviderModel } from '../settings.js'
 import type { Task } from '../../../shared/contracts.js'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AiActor, AiInput, AgentOutcome, TaskRow } from './types.js'
@@ -27,10 +26,12 @@ export class AiService {
     const existing = await findRequest(actor.owner, input.idempotencyKey)
     if (existing) { assertReplay(existing, input); return taskView(existing) }
     const preferences = await getPreferences(actor.owner)
+    if (input.expectedPreferencesRevision !== undefined && input.expectedPreferencesRevision !== preferences.revision) {
+      throw new AppError(409, 'preferences_changed', '默认模型或发送设置已变化，请刷新并重新确认本次发送。')
+    }
     if (!preferences.allowAi) throw new AppError(409, 'permission_required', '请先在 API Key 页面允许 AI 处理你确认的资料。')
     if (!preferences.dailyLimit) throw new AppError(429, 'daily_limit', '请先设置本日模型请求额度。')
-    selectedModel(preferences.providerId, preferences.modelId)
-    const credential = await resolveCredential(actor.owner, preferences.providerId)
+    const credential = await resolveProviderModel(actor.owner, preferences.providerId, preferences.modelId, input.expectedProviderRevision)
     const revision = credential.revision
     credential.apiKey = ''
     const sources = await prepareSources(actor.rag, input.documentIds)
@@ -64,7 +65,7 @@ export class AiService {
   abortProvider(owner: string, provider: string): void {
     for (const running of this.active.values()) {
       if (running.owner === owner && running.provider === provider) {
-        running.controller.abort(new AppError(409, 'key_changed', '个人 Key 已更新或停用，本次任务已停止。'))
+        running.controller.abort(new AppError(409, 'key_changed', '连接配置或 Key 已更新、停用或删除，本次任务已停止。'))
       }
     }
   }
@@ -93,10 +94,12 @@ export class AiService {
       controller.signal.throwIfAborted()
       if (!await claimTask(task)) return
       controller.signal.throwIfAborted()
+      const selected = await resolveProviderModel(actor.owner, task.provider_id, task.input.modelId, task.credential_revision)
+      selected.apiKey = ''
       const pins = sources.map(source => source.pin)
       const citations = await searchSources(actor.rag, pins, task.input.message.trim().slice(0, 500))
       const outcome = await runAgent({
-        model: selectedModel(task.provider_id, task.input.modelId), kind: task.kind, message: task.input.message,
+        model: selected.model, kind: task.kind, message: task.input.message,
         history, sources, controller, initialCitations: citations,
         credential: () => resolveCredential(actor.owner, task.provider_id, task.credential_revision),
         reserve: () => reserveRequest(actor.owner),
@@ -116,17 +119,17 @@ export class AiService {
     }
   }
 
-  testConnection(owner: string, provider: string): Promise<{ ok: boolean; modelId: string; message: string }> {
+  testConnection(owner: string, provider: string, options: { modelId?: string; expectedRevision?: number } = {}): Promise<{ ok: boolean; modelId: string; message: string }> {
     this.assertOpen()
-    return this.track(this.checkConnection(owner, provider))
+    return this.track(this.checkConnection(owner, provider, options))
   }
 
-  private async checkConnection(owner: string, provider: string): Promise<{ ok: boolean; modelId: string; message: string }> {
+  private async checkConnection(owner: string, provider: string, options: { modelId?: string; expectedRevision?: number }): Promise<{ ok: boolean; modelId: string; message: string }> {
     const preferences = await getPreferences(owner)
-    const preset = providerPresets.find(item => item.id === provider)
-    const modelId = preferences.providerId === provider ? preferences.modelId : preset?.models[0]?.id
+    const description = await describeProvider(owner, provider)
+    const modelId = options.modelId ?? (preferences.providerId === provider ? preferences.modelId : description.models[0]?.id)
     if (!modelId) throw new AppError(422, 'invalid_provider', '请选择预设服务商。')
-    const credential = await resolveCredential(owner, provider)
+    const credential = await resolveProviderModel(owner, provider, modelId, options.expectedRevision ?? description.revision)
     const revision = credential.revision
     credential.apiKey = ''
     const controller = new AbortController()
@@ -135,7 +138,7 @@ export class AiService {
     this.active.set(key, { owner, provider, controller })
     try {
       const result = await runAgent({
-        model: selectedModel(provider, modelId), kind: 'chat', message: '这是一次用户主动发起的 API 连接测试，请只回复 OK，不要调用工具。',
+        model: credential.model, kind: 'chat', message: '这是一次用户主动发起的 API 连接测试，请只回复 OK，不要调用工具。',
         history: [], sources: [], controller, timeoutMs: 30_000, requestLimit: 1, maxTokens: 64,
         credential: () => resolveCredential(owner, provider, revision), reserve: () => reserveRequest(owner, false),
         guard: async () => {}, search: async () => [], progress: async () => {},
@@ -144,7 +147,7 @@ export class AiService {
         controller.signal.throwIfAborted()
         await resolveCredential(owner, provider, revision)
         const updated = await pool.query('UPDATE job_assistant.credentials SET tested_at=now() WHERE owner=$1 AND provider=$2 AND revision=$3 AND enabled', [owner, provider, revision])
-        if (updated.rowCount !== 1) throw new AppError(409, 'key_changed', 'Key 已变化，请测试当前配置。')
+        if (updated.rowCount !== 1) throw new AppError(409, 'key_changed', '连接配置或 Key 已变化，请测试当前配置。')
       }
       return { ok: result.status === 'succeeded', modelId, message: result.status === 'succeeded' ? '模型已返回真实响应，连接可用。' : result.error ?? '模型测试未完成，请核对 Key 或稍后重试。' }
     } finally { this.active.delete(key) }
@@ -154,6 +157,9 @@ export class AiService {
 function validateInput(input: AiInput): void {
   if (!['chat', 'rewrite', 'interview', 'review'].includes(input.kind) || !input.message.trim() || input.message.length > 20_000 || !input.idempotencyKey || input.idempotencyKey.length > 200 || input.documentIds.length > 20 || new Set(input.documentIds).size !== input.documentIds.length) {
     throw new AppError(422, 'invalid_ai_input', '请填写问题、选择资料后重新发起。')
+  }
+  if ([input.expectedPreferencesRevision, input.expectedProviderRevision].some(value => value !== undefined && (!Number.isSafeInteger(value) || value < 0))) {
+    throw new AppError(422, 'invalid_revision', '请刷新并核对当前连接与默认模型配置。')
   }
   if (input.kind === 'rewrite' && !input.documentIds.length) throw new AppError(422, 'resume_required', '请先选择需要改写的简历。')
 }

@@ -10,6 +10,8 @@ export interface AiInput {
   documentIds: string[]
   sessionId?: string
   idempotencyKey: string
+  expectedPreferencesRevision?: number
+  expectedProviderRevision?: number
 }
 export interface SourcePin {
   id: string
