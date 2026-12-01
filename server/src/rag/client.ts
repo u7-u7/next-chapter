@@ -1,0 +1,277 @@
+import { randomUUID } from 'node:crypto'
+import type {
+  RagDocument, RagDocumentKind, RagDocumentText, RagHit, RagJobInput,
+  RagSearchResult, RagSelection, RagSession, RagUser,
+} from './types.js'
+
+type NativeObject = Record<string, unknown>
+type RequestOptions = {
+  method?: string
+  json?: unknown
+  form?: FormData
+  anonymous?: boolean
+}
+
+export class RagError extends Error {
+  constructor(message: string, readonly status: number, readonly code = 'rag_unavailable') {
+    super(message)
+    this.name = 'RagError'
+  }
+}
+
+function object(value: unknown): NativeObject {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RagError('资料服务返回了无法读取的数据，请稍后重试。', 502, 'invalid_rag_response')
+  }
+  return value as NativeObject
+}
+
+function rows(value: unknown): NativeObject[] {
+  if (!Array.isArray(value)) throw new RagError('资料列表暂时无法读取。', 502, 'invalid_rag_response')
+  return value.map(object)
+}
+
+function text(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function number(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function collection(kind: RagDocumentKind): string {
+  if (kind !== 'resume' && kind !== 'job') throw new RagError('请选择简历或岗位资料。', 422, 'invalid_document_kind')
+  return kind === 'resume' ? '/career/resumes' : '/career/jobs'
+}
+
+function identity(value: unknown, tenant: unknown): RagUser {
+  const user = object(value)
+  const workspace = object(tenant)
+  const result = { id: text(user.id), tenantId: number(workspace.id), name: text(user.username), email: text(user.email) }
+  if (!result.id || !result.tenantId) throw new RagError('当前账号没有有效的个人资料空间。', 403, 'missing_private_workspace')
+  return result
+}
+
+function sourceFor(documentId: string, versionId: string, sources: NativeObject[]): NativeObject | undefined {
+  return sources.find(source => {
+    if (source.authority !== 'authorized' || !source.source) return false
+    const basis = object(source.source)
+    return basis.document_id === documentId && basis.version_id === versionId
+  })
+}
+
+function normalizeDocument(record: NativeObject, sources: NativeObject[]): RagDocument {
+  const kind = record.kind === 'resume' ? 'resume' : 'job'
+  const versionId = text(record.current_version_id)
+  const source = sourceFor(text(record.id), versionId, sources)
+  return {
+    id: text(record.id), kind, title: text(record.title), company: text(record.company),
+    revision: number(record.revision), versionId, createdAt: text(record.created_at), updatedAt: text(record.updated_at),
+    status: source?.index_state === 'published' && !source.search_blocked ? 'ready' : 'stored',
+    ...(source ? { policyId: text(source.policy_id), generation: number(source.generation) } : {}),
+  }
+}
+
+/** Uses only the current user's native session. It never falls back to a site owner. */
+export class RagClient {
+  private readonly baseUrl: string
+
+  constructor(baseUrl: string, private readonly token?: string) {
+    const parsed = new URL(baseUrl)
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new RagError('资料服务地址配置无效。', 503, 'invalid_rag_origin')
+    }
+    this.baseUrl = parsed.href.replace(/\/$/, '')
+  }
+
+  private async request(path: string, options: RequestOptions = {}): Promise<NativeObject> {
+    if (!options.anonymous && !this.token) throw new RagError('请先登录。', 401, 'login_required')
+    const headers: Record<string, string> = {}
+    if (!options.anonymous) headers.Authorization = `Bearer ${this.token}`
+    if (options.json !== undefined) headers['Content-Type'] = 'application/json'
+    let response: Response
+    try {
+      response = await fetch(`${this.baseUrl}/api/v1${path}`, {
+        method: options.method ?? (options.json !== undefined || options.form ? 'POST' : 'GET'),
+        headers, body: options.form ?? (options.json !== undefined ? JSON.stringify(options.json) : undefined),
+        signal: AbortSignal.timeout(35_000), redirect: 'error', cache: 'no-store',
+      })
+    } catch (cause) {
+      if (!(cause instanceof Error)) throw cause
+      throw new RagError('资料服务暂时无法连接，请稍后重试。', 503, 'rag_connection_failed')
+    }
+    let payload: NativeObject
+    try { payload = object(await response.json()) }
+    catch (cause) {
+      if (cause instanceof SyntaxError) throw new RagError('资料服务返回了无法读取的数据。', 502, 'invalid_rag_response')
+      throw cause
+    }
+    if (!response.ok || payload.success === false) {
+      const messages: Record<number, string> = { 401: '登录已过期，请重新登录。', 403: '当前账号无权访问这份资料。', 404: '这份资料已不存在或无权读取。', 409: '资料已变化，请刷新后重试。', 422: '资料格式或操作参数不符合要求。', 503: '资料检索服务尚未就绪，请稍后重试。' }
+      throw new RagError(messages[response.status] ?? '资料操作未完成，请稍后重试。', response.status, 'rag_request_failed')
+    }
+    return payload
+  }
+
+  private async data(path: string, options: RequestOptions = {}): Promise<NativeObject> {
+    return object((await this.request(path, options)).data)
+  }
+
+  async login(email: string, password: string): Promise<RagSession> {
+    const result = await this.request('/auth/login', { anonymous: true, json: { email, password } })
+    const token = text(result.token)
+    if (!token) throw new RagError('登录未完成，请检查账号和密码。', 401, 'login_failed')
+    return { token, refreshToken: text(result.refresh_token) || undefined, user: identity(result.user, result.active_tenant) }
+  }
+
+  async register(username: string, email: string, password: string): Promise<RagSession> {
+    await this.request('/auth/register', { anonymous: true, json: { username, email, password } })
+    return this.login(email, password)
+  }
+
+  async me(): Promise<RagUser> {
+    const result = await this.data('/auth/me')
+    return identity(result.user, result.tenant)
+  }
+
+  private async sources(): Promise<NativeObject[]> {
+    const sources: NativeObject[] = []
+    for (let offset = 0; offset < 200; offset += 20) {
+      const page = await this.request(`/career/knowledge/sources?limit=20&offset=${offset}`)
+      const current = rows(page.data)
+      sources.push(...current)
+      if (sources.length >= number(page.total) || current.length < 20) return sources
+    }
+    throw new RagError('资料索引数量超过当前可展示范围，请先整理资料。', 409, 'source_page_limit')
+  }
+
+  async listDocuments(kind: RagDocumentKind): Promise<RagDocument[]> {
+    const [page, sources] = await Promise.all([this.request(`${collection(kind)}?limit=100&offset=0`), this.sources()])
+    return rows(page.data).map(item => normalizeDocument(item, sources))
+  }
+
+  private async detail(id: string, kind: RagDocumentKind): Promise<NativeObject> {
+    return this.data(`${collection(kind)}/${encodeURIComponent(id)}`)
+  }
+
+  async document(id: string, kind: RagDocumentKind): Promise<RagDocument> {
+    const [detail, sources] = await Promise.all([this.detail(id, kind), this.sources()])
+    return normalizeDocument(object(detail.document), sources)
+  }
+
+  private async extractionRuns(id: string, versionId: string, kind: RagDocumentKind): Promise<NativeObject[]> {
+    const page = await this.request(`${collection(kind)}/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/extractions`)
+    return rows(page.data)
+  }
+
+  async readText(id: string, kind: RagDocumentKind): Promise<RagDocumentText> {
+    const detail = await this.detail(id, kind)
+    const document = normalizeDocument(object(detail.document), await this.sources())
+    const version = rows(detail.versions).find(item => item.id === document.versionId)
+    if (!version) throw new RagError('资料当前版本不可读取，请刷新。', 409, 'missing_source_version')
+    if (kind === 'job' && typeof version.extracted_text === 'string') {
+      return { document, text: version.extracted_text, versionId: document.versionId }
+    }
+    const runs = await this.extractionRuns(id, document.versionId, kind)
+    const run = runs.find(item => item.status === 'succeeded')
+    if (!run) throw new RagError('这份资料尚未解析成功，请重新上传清晰的 PDF 或 DOCX。', 409, 'source_not_extracted')
+    const output = await this.data(`/career/extractions/${encodeURIComponent(text(run.id))}/output`)
+    return { document, text: text(output.markdown), versionId: document.versionId, extractionRunId: text(run.id) }
+  }
+
+  private async parse(document: RagDocument): Promise<string> {
+    const path = `${collection(document.kind)}/${encodeURIComponent(document.id)}/versions/${encodeURIComponent(document.versionId)}/extractions`
+    const run = await this.data(path, { json: { idempotency_key: randomUUID() } })
+    const runId = text(run.id)
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const current = await this.data(`/career/extractions/${encodeURIComponent(runId)}`)
+      if (current.status === 'succeeded') return runId
+      if (['failed', 'cancelled'].includes(text(current.status))) {
+        throw new RagError('资料解析未完成，请检查文件是否包含可读取文字后重试。', 422, 'extraction_failed')
+      }
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+    throw new RagError('解析仍在进行，请稍后刷新资料。', 504, 'extraction_pending')
+  }
+
+  private async publish(document: RagDocument, extractionRunId?: string): Promise<RagDocument> {
+    await this.data('/career/knowledge/sources', { json: {
+      document_kind: document.kind, document_id: document.id, version_id: document.versionId,
+      ...(extractionRunId ? { extraction_run_id: extractionRunId } : {}),
+      explicit_confirm: true, idempotency_key: randomUUID(),
+    } })
+    const current = await this.document(document.id, document.kind)
+    if (current.status !== 'ready') throw new RagError('原件已保存，但个人检索索引尚未就绪。', 503, 'index_not_ready')
+    return current
+  }
+
+  async uploadResume(file: Blob, title: string, filename = 'resume.pdf'): Promise<RagDocument> {
+    if (file.size > 10 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(filename)) {
+      throw new RagError('请上传不超过 10 MB 的 PDF 或 DOCX 简历。', 422, 'invalid_resume_file')
+    }
+    const form = new FormData()
+    form.set('title', title)
+    form.set('idempotency_key', randomUUID())
+    form.set('file', file, filename)
+    const mutation = await this.data('/career/resumes', { form })
+    const document = normalizeDocument(object(mutation.document), [])
+    try {
+      const runId = await this.parse(document)
+      return await this.publish(document, runId)
+    } catch (cause) {
+      if (!(cause instanceof RagError)) throw cause
+      return { ...document, status: cause.code === 'extraction_pending' ? 'processing' : 'failed', error: cause.message }
+    }
+  }
+
+  async createJob(input: RagJobInput): Promise<RagDocument> {
+    const mutation = await this.data('/career/jobs', { json: {
+      title: input.title, text: input.text, company: input.company ?? '', location: '', idempotency_key: randomUUID(),
+    } })
+    const document = normalizeDocument(object(mutation.document), [])
+    try { return await this.publish(document) }
+    catch (cause) {
+      if (!(cause instanceof RagError)) throw cause
+      return { ...document, status: 'failed', error: cause.message }
+    }
+  }
+
+  async deleteDocument(id: string, kind: RagDocumentKind): Promise<void> {
+    const current = await this.document(id, kind)
+    if (current.policyId && current.generation) {
+      await this.data(`/career/knowledge/sources/${encodeURIComponent(current.policyId)}?expected_generation=${current.generation}`, { method: 'DELETE' })
+    }
+    await this.request(`${collection(kind)}/${encodeURIComponent(id)}?expected_revision=${current.revision}`, { method: 'DELETE' })
+  }
+
+  async search(query: string, selections: RagSelection[] = []): Promise<RagSearchResult> {
+    if (!selections.length) return { query, selections: [], hits: [] }
+    if (selections.length > 20 || !query.trim()) throw new RagError('请选择至多 20 份资料并填写检索内容。', 422, 'invalid_search')
+    const sources = await this.sources()
+    const byPolicy = new Map(sources.map(source => [text(source.policy_id), source]))
+    for (const selection of selections) {
+      const source = byPolicy.get(selection.policyId)
+      if (!source || source.authority !== 'authorized' || source.index_state !== 'published' || source.generation !== selection.generation) {
+        throw new RagError('选中的资料已变化或不可检索，请重新选择。', 409, 'stale_search_selection')
+      }
+    }
+    const response = await this.request('/career/knowledge/search', { json: {
+      query, top_k: 8, selections: selections.map(s => ({ policy_id: s.policyId, generation: s.generation })),
+    } })
+    const hits = rows(response.data).map(hit => normalizeHit(hit, byPolicy))
+    return { query, selections, hits }
+  }
+}
+
+function normalizeHit(hit: NativeObject, sources: Map<string, NativeObject>): RagHit {
+  const policyId = text(hit.policy_id)
+  const basis = object(hit.source)
+  const evidence = object(hit.evidence)
+  const start = number(evidence.start)
+  const end = number(evidence.end)
+  return {
+    id: `${policyId}:${start}:${end}`, documentId: text(basis.document_id),
+    title: text(sources.get(policyId)?.title, '个人资料'), text: text(evidence.quote), score: number(hit.score),
+    source: { policyId, generation: number(hit.generation), versionId: text(basis.version_id), start, end, basis, evidence },
+  }
+}

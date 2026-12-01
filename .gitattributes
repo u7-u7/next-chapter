@@ -1,0 +1,4 @@
+# Keep upstream license text byte-for-byte, including its original spacing.
+integrations/WEKNORA_LICENSE -whitespace
+server/assets/fonts/OFL.txt -whitespace
+server/assets/fonts/*.ttf binary

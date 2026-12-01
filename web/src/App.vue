@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowUpRight, ArrowRight, House, MessagesSquare, FileText, BriefcaseBusiness, PenLine, AudioLines, Columns3, KeyRound, LogOut, Menu, LockKeyhole, Plus, BookOpen } from '@lucide/vue'
+import type { User } from '../../shared/contracts'
+import { auth, authChannel, setUser } from './lib/auth'
+import { api, errorMessage } from './lib/api'
+
+const route = useRoute(), router = useRouter()
+const menuOpen = ref(false), logoutBusy = ref(false), logoutError = ref('')
+const sidebar = ref<HTMLElement | null>(null), menuButton = ref<HTMLButtonElement | null>(null)
+const navigation = [
+  { to: '/', name: 'home', text: '工作台', icon: House },
+  { to: '/assistant', name: 'assistant', text: '求职助手', icon: MessagesSquare },
+  { to: '/resumes', name: 'resumes', text: '我的简历', icon: FileText },
+  { to: '/jobs', name: 'jobs', text: '目标岗位', icon: BriefcaseBusiness },
+  { to: '/rewrite', name: 'rewrite', text: '简历优化', icon: PenLine },
+  { to: '/interview', name: 'interview', text: '模拟面试', icon: AudioLines },
+  { to: '/applications', name: 'applications', text: '投递记录', icon: Columns3 },
+]
+watch(() => route.fullPath, () => { const wasOpen = menuOpen.value; menuOpen.value = false; if (wasOpen) nextTick(() => document.getElementById('main-content')?.focus()) })
+async function authenticated(user: User) {
+  setUser(user)
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+  await router.replace(redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.startsWith('/login') ? redirect : '/')
+}
+async function logout() {
+  if (logoutBusy.value) return
+  logoutBusy.value = true; logoutError.value = ''
+  try { await api('/api/auth/logout', { method: 'POST' }); setUser(null); await router.replace('/login') }
+  catch (error) { logoutError.value = errorMessage(error) }
+  finally { logoutBusy.value = false }
+}
+function expired() { setUser(null); void router.replace({ path: '/login', query: { redirect: route.fullPath } }) }
+async function accountChanged() {
+  setUser(null, false)
+  try {
+    const result = await api<{ user: User | null }>('/api/auth/me')
+    setUser(result.user, false)
+    if (!result.user) await router.replace('/login')
+  } catch { await router.replace('/login') }
+}
+function openMenu() { menuOpen.value = true; nextTick(() => sidebar.value?.querySelector<HTMLAnchorElement>('a')?.focus()) }
+function closeMenu() { menuOpen.value = false; nextTick(() => menuButton.value?.focus()) }
+function navigationKey(event: KeyboardEvent) {
+  if (!menuOpen.value) return
+  if (event.key === 'Escape') { event.preventDefault(); closeMenu(); return }
+  if (event.key !== 'Tab') return
+  const controls = sidebar.value?.querySelectorAll<HTMLElement>('a[href],button:not([disabled])')
+  const first = controls?.[0], last = controls?.[controls.length - 1]
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+}
+onMounted(() => { window.addEventListener('session-expired', expired); authChannel?.addEventListener('message', accountChanged) })
+onUnmounted(() => { window.removeEventListener('session-expired', expired); authChannel?.removeEventListener('message', accountChanged) })
+</script>
+
+<template>
+  <RouterView v-if="route.name === 'auth'" key="auth" @authenticated="authenticated" />
+  <div v-else-if="!auth.user" class="startup-state" role="status"><span class="brand-symbol"><BookOpen :size="28"/></span><p>正在打开你的工作区…</p></div>
+  <div v-else class="app-shell" @keydown="navigationKey">
+    <a class="skip-link" href="#main-content">跳到主要内容</a><button v-if="menuOpen" class="menu-scrim" aria-label="关闭导航" @click="closeMenu"/>
+    <aside ref="sidebar" id="workspace-navigation" class="sidebar" :class="{ open: menuOpen }" aria-label="求职工作区导航">
+      <RouterLink to="/" class="brand"><span class="brand-symbol"><BookOpen :size="29" :stroke-width="1.4"/></span><span>下一程<small>YOUR NEXT CHAPTER</small></span></RouterLink>
+      <RouterLink to="/resumes?upload=1" class="new-resume"><Plus :size="17"/><span>开始一份简历</span><ArrowUpRight :size="15"/></RouterLink>
+      <p class="nav-caption">你的工作区</p><nav class="primary-navigation"><RouterLink v-for="item in navigation" :key="item.name" :to="item.to" class="nav-link" :class="{ active: route.name === item.name }" :aria-current="route.name === item.name ? 'page' : undefined"><component :is="item.icon" :size="18" :stroke-width="1.5"/><span>{{ item.text }}</span><span v-if="item.name === 'assistant'" class="nav-ai">AI</span></RouterLink></nav>
+      <div class="sidebar-bottom"><div class="key-mini-card"><KeyRound :size="17" :stroke-width="1.4"/><p>你的 AI，由你选择。<small>连接自己的 API Key</small></p><RouterLink to="/settings/api-keys" aria-label="设置 API Key"><ArrowRight :size="16"/></RouterLink></div><RouterLink to="/settings/api-keys" class="nav-link" :class="{ active: route.name === 'api-keys' }"><KeyRound :size="18" :stroke-width="1.5"/><span>API Key 设置</span></RouterLink><div class="account-row"><span class="avatar">{{ auth.user.name.slice(0, 1) || '我' }}</span><span class="account-name">{{ auth.user.name || '我的工作区' }}<small>个人工作区</small></span><button class="icon-button" aria-label="退出登录" :disabled="logoutBusy" @click="logout"><LogOut :size="16"/></button></div><p v-if="logoutError" class="error" role="alert">{{ logoutError }}</p></div>
+    </aside>
+    <div class="main-shell" :inert="menuOpen"><header class="topbar"><div class="breadcrumbs"><button ref="menuButton" class="icon-button menu-toggle" aria-label="打开导航" :aria-expanded="menuOpen" aria-controls="workspace-navigation" @click="openMenu"><Menu :size="20"/></button><span>个人空间</span><i>/</i><strong>{{ route.meta.title }}</strong></div><span class="private-label"><LockKeyhole :size="12"/> 仅自己可见</span></header><main id="main-content" class="content" tabindex="-1"><RouterView :key="`${auth.user.tenantId}:${auth.user.id}:${String(route.name)}`" /></main><footer class="footer"><span>下一程</span><span>真实经历，认真准备。每一步，由你确认。</span></footer></div>
+  </div>
+</template>

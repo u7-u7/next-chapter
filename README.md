@@ -1,0 +1,94 @@
+# 下一程 Next Chapter
+
+独立维护的求职助手：整理简历与岗位、用自己的模型 Key 改写简历、练习面试、记录投递。界面采用暖奶油底、陶土橙和中文衬线标题。
+
+Web 不依赖 WeKnora 前端。资料存储、解析和私有 RAG 通过外部 WeKnora Career API 提供，所有模型推理由 Pi SDK 执行。
+
+![独立求职工作台](docs/assets/home-desktop.png)
+
+界面约定见 [DESIGN.md](DESIGN.md)，[桌面 Key 页](docs/assets/keys-desktop.png)和[手机 Key 页](docs/assets/keys-mobile.png)可直接查看。
+
+## 当前功能
+
+- 独立登录和注册，每个账号拥有自己的资料空间。
+- PDF / DOCX 简历上传、JD 录入、原文查看和个人资料检索。
+- 求职对话、文字模拟面试、多轮追问与复盘。
+- 按简历和岗位生成建议，人工编辑确认后保存批准稿，导出 PDF、DOCX、Markdown。
+- 投递看板和列表，手动记录公司、岗位、阶段、备注和下一步时间。
+- 独立 API Key 页：DeepSeek、OpenAI、Anthropic 预设，个人 Key 保存/替换/删除、主动连接测试、默认模型与每日请求上限。
+- 真实任务输出、取消、历史恢复、重复提交幂等和私有引用。
+
+DeepSeek 已使用真实个人 Key 验证。其他预设接入 Pi SDK，但尚未使用真实供应商 Key 验收。当前 RAG 已接通私有关键词检索，向量/混合检索没有开启；语音面试、招聘网站自动投递与抓取不在此版本范围内。
+
+## 架构
+
+```mermaid
+flowchart LR
+  Web[独立 Vue Web] --> BFF[Node.js TypeScript BFF]
+  BFF --> PG[PostgreSQL job_assistant schema]
+  BFF --> Pi[Pi Agent Core 与 Pi AI]
+  Pi --> Model[当前用户选择的模型服务]
+  BFF --> RAG[WeKnora Career 私有资料与 RAG API]
+  Pi --> Tool[只读 search_materials 工具]
+  Tool --> RAG
+```
+
+前端为 Vue 3、TypeScript、Vite；后端为 Fastify、TypeScript；Pi 使用当前维护的 `@earendil-works/pi-agent-core` / `@earendil-works/pi-ai`。业务元数据放在 PostgreSQL 的独立 `job_assistant` schema，不修改 RAG 的表，也不为业务层另建第二个数据库。
+
+## 本地运行
+
+需要 Node.js 24+、PostgreSQL，以及具备 Career 私有 API 的 RAG 服务。当前适配的外部后端基线和可选本地启动方法见 [RAG_SETUP.md](docs/RAG_SETUP.md)；不能直接换成任意上游 WeKnora 版本。
+
+```sh
+npm ci
+cp .env.example .env
+chmod 600 .env
+openssl rand -hex 32
+```
+
+将生成的十六进制值填入 `APP_ENCRYPTION_KEY`，并配置 `DATABASE_URL`、`RAG_BASE_URL`。数据库连接需要创建 `job_assistant` schema 的权限；启动时仅初始化该 schema 下的业务表。保持加密主密钥稳定，否则已保存的个人 Key 无法解密。
+
+```sh
+# 终端一：应用 API
+npm run dev
+
+# 终端二：Web
+npm run dev:web
+```
+
+打开 [本地 Web](http://127.0.0.1:16200)。API 默认监听 `127.0.0.1:18100`，Web 通过同源代理访问 `/api`。首次使用在页面注册账号，然后进入 API Key 页连接自己的模型；开启资料发送许可后，每次生成仍需确认选中的资料。
+
+已有兼容 RAG 服务时，无需运行本项目的 RAG 启动器。需要隔离开发后端时，按 [外部依赖准备说明](docs/RAG_SETUP.md) 准备源码、Go、Redis 和 Python reader，再运行 `npm run rag:local`。该流程未在全新机器上完整验收，不能当作无依赖的一键安装器。
+
+## 本地开发 Key
+
+`.env` 中的 `DEEPSEEK_API_KEY` 只用于显式的本机账号初始化，绝不作为所有用户的默认 Key。正常用户直接在页面填写自己的 Key。
+
+如需为已有的本机开发账号导入 `.env` Key，准备一个权限为 `0600` 的 JSON 文件，包含该账号的 `email` 与 `password`：
+
+```sh
+npm run bootstrap:local -- /absolute/path/to/account.private.json
+```
+
+该命令先真实登录，再将 Key 加密存入这个账号。已有个人配置或停用决定会保留，不自动覆盖，也不调用模型。不要把账号文件放进 Git。
+
+## 构建与验证
+
+```sh
+npm run build
+npm test
+```
+
+PDF 文本映射回归需要 Python 的 `pypdf`。可用 `PDF_VALIDATION_PYTHON=/path/to/python npm test` 指定已安装它的解释器；缺少时只有该项会标记跳过，不能算通过。GitHub CI 会安装所需验证依赖。
+
+构建结果位于 `dist/web`。执行 `npm start` 时，BFF 会同时提供已构建的 Web 和 SPA 路由。远程部署需配置 HTTPS、`APP_ORIGIN`，以及需要时的 `HOST` / `PORT`；本项目当前仅完成本地部署验证。
+
+本次真实验证范围见 [ACCEPTANCE.md](docs/ACCEPTANCE.md)，HTTP 契约见 [API.md](docs/API.md)。
+
+## 数据与 Key
+
+个人 Key 使用 AES-256-GCM、随机 nonce 和账号/空间/服务商/修订绑定加密；接口不回显旧 Key。模型调用显式使用当前账号的 Key，没有站点 Key 回退。保存配置不调用模型，连接测试需用户主动触发。
+
+浏览器使用 HttpOnly Cookie，并以账号空间标记绑定请求意图，防止旧页面草稿在账号变化后提交到另一个空间。原始资料、批准稿和模型建议分开保存；AI 输出不构成事实核验或录用概率。删除原件会撤销其检索资料并清理关联的应用上下文，但不撤销已经下载或已送达供应商的副本。
+
+本仓库不包含 `.env`、账号文件、运行数据或 RAG 后端完整源码。第三方许可和来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

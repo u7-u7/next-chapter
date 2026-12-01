@@ -1,0 +1,11 @@
+export interface User { id: string; tenantId: number; name: string; email: string }
+export interface RagDocument { id: string; kind: 'resume' | 'job'; title: string; company: string; revision: number; versionId: string; createdAt: string; updatedAt: string; status: 'stored' | 'processing' | 'ready' | 'failed'; text?: string; policyId?: string; generation?: number; error?: string }
+export interface RagHit { id: string; documentId?: string; title?: string; text: string; score: number; source: { policyId: string; generation: number; versionId?: string; start?: number; end?: number; basis?: Record<string, unknown>; evidence?: Record<string, unknown> } }
+export interface Provider { id: string; name: string; baseUrl: string; models: { id: string; name: string }[]; configured: boolean; enabled: boolean; revision: number; updatedAt: string | null; testedAt?: string | null }
+export interface Preferences { providerId: string; modelId: string; allowAi: boolean; dailyLimit: number; revision: number }
+export interface Settings { providers: Provider[]; preferences: Preferences; usage: { requests: number; remaining: number } }
+export interface ChatMessage { role: 'user' | 'assistant'; content: string; createdAt: string; citations?: RagHit[] }
+export interface Session { id: string; kind: 'chat' | 'interview'; title: string; documentIds: string[]; messages: ChatMessage[]; updatedAt: string }
+export interface Task { id: string; kind: 'chat' | 'rewrite' | 'interview' | 'review'; sessionId: string | null; status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'; output: string; error: string | null; citations: RagHit[]; usage?: { input: number; output: number; total: number }; createdAt: string; updatedAt: string }
+export interface ApprovedVersion { id: string; resumeId: string; taskId: string; title: string; content: string; version: number; createdAt: string }
+export interface Application { id: string; company: string; role: string; status: 'saved' | 'applied' | 'interview' | 'offer' | 'closed'; notes: string; nextAt: string | null; revision: number; createdAt: string; updatedAt: string }

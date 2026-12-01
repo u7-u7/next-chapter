@@ -1,0 +1,17 @@
+node_modules/
+web/dist/
+dist/
+.env
+.env.*
+!.env.example
+.runtime/
+*.log
+.DS_Store
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+*.pid
+*.private.json
+*.pem
+*.key
+coverage/

@@ -1,0 +1,57 @@
+import pg from 'pg'
+import { config } from './config.js'
+export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 8, connectionTimeoutMillis: 5000 })
+export async function initializeDatabase() {
+  // The app owns this schema only. RAG tables and migrations remain service-owned.
+  await pool.query(`CREATE SCHEMA IF NOT EXISTS job_assistant;
+    CREATE TABLE IF NOT EXISTS job_assistant.credentials (
+      owner TEXT NOT NULL, provider TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE, ciphertext TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      tested_at TIMESTAMPTZ, PRIMARY KEY(owner,provider)
+    );
+    CREATE TABLE IF NOT EXISTS job_assistant.preferences (
+      owner TEXT PRIMARY KEY, provider_id TEXT NOT NULL DEFAULT 'deepseek', model_id TEXT NOT NULL DEFAULT 'deepseek-flash',
+      allow_ai BOOLEAN NOT NULL DEFAULT FALSE, daily_limit INTEGER NOT NULL DEFAULT 10 CHECK(daily_limit BETWEEN 0 AND 10000),
+      revision INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS job_assistant.usage (
+      owner TEXT NOT NULL, day DATE NOT NULL, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner,day)
+    );
+    CREATE TABLE IF NOT EXISTS job_assistant.sessions (
+      id UUID PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
+      document_ids JSONB NOT NULL DEFAULT '[]', source_pins JSONB NOT NULL DEFAULT '[]', messages JSONB NOT NULL DEFAULT '[]', pi_messages JSONB NOT NULL DEFAULT '[]',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS job_assistant.tasks (
+      id UUID PRIMARY KEY, owner TEXT NOT NULL, request_key TEXT NOT NULL, kind TEXT NOT NULL,
+      session_id UUID REFERENCES job_assistant.sessions(id) ON DELETE CASCADE,
+      provider_id TEXT NOT NULL, credential_revision INTEGER NOT NULL,
+      status TEXT NOT NULL, output TEXT NOT NULL DEFAULT '', error TEXT,
+      citations JSONB NOT NULL DEFAULT '[]', usage JSONB, input JSONB NOT NULL DEFAULT '{}',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE(owner,request_key)
+    );
+    CREATE TABLE IF NOT EXISTS job_assistant.approved (
+      id UUID PRIMARY KEY, owner TEXT NOT NULL, resume_id TEXT NOT NULL, task_id UUID NOT NULL REFERENCES job_assistant.tasks(id),
+      title TEXT NOT NULL, content TEXT NOT NULL, version INTEGER NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(owner,resume_id,version)
+    );
+    CREATE TABLE IF NOT EXISTS job_assistant.applications (
+      id UUID PRIMARY KEY, owner TEXT NOT NULL, company TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '', next_at TIMESTAMPTZ, revision INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS app_sessions_owner ON job_assistant.sessions(owner,updated_at DESC);
+    CREATE INDEX IF NOT EXISTS app_tasks_owner ON job_assistant.tasks(owner,created_at DESC);
+    CREATE INDEX IF NOT EXISTS app_applications_owner ON job_assistant.applications(owner,updated_at DESC);`)
+}
+export async function recoverInterruptedTasks() {
+  await pool.query("UPDATE job_assistant.tasks SET status='interrupted',error='服务重启中断了本次任务，请核对已有输出后重新发起。',updated_at=now() WHERE status IN ('queued','running')")
+}
+export function ownerId(user: { id: string; tenantId: number }) { return `${user.tenantId}:${user.id}` }
+export async function transaction<T>(work: (db: pg.PoolClient) => Promise<T>): Promise<T> {
+  const db = await pool.connect()
+  try { await db.query('BEGIN'); const result = await work(db); await db.query('COMMIT'); return result }
+  catch (error) { await db.query('ROLLBACK'); throw error }
+  finally { db.release() }
+}
