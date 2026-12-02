@@ -1,5 +1,5 @@
 name: Validate
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -27,3 +27,14 @@ jobs:
           docker compose --env-file .runtime/local/stack.env config --quiet
       - run: npm run jobs:migrate -- --help
       - run: npm run jobs:sync -- --help
+
+  local-stack:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: python3 scripts/local.py up
+      - run: python3 .github/scripts/local-stack-smoke.py
+      - if: failure()
+        run: python3 scripts/local.py status

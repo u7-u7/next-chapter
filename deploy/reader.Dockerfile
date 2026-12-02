@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Context: vendor/weknora-career. Its Parser registry eagerly imports optional engines,
 # so retain the committed dependency lock even though the private endpoint permits PDF/DOCX only.
+FROM ghcr.io/astral-sh/uv:0.9.18@sha256:5713fa8217f92b80223bc83aac7db36ec80a84437dbc0d04bbc659cae030d8c9 AS uv-tool
 FROM golang:1.26-bookworm AS system-libs
 RUN mkdir -p /out/libs /out/notices && \
     for name in libgomp.so.1 libstdc++.so.6 libgcc_s.so.1; do \
@@ -10,10 +11,9 @@ RUN mkdir -p /out/libs /out/notices && \
         cp --parents "/usr/share/doc/$package/copyright" /out/notices; \
     done && cp -R --parents /usr/share/common-licenses /out/notices
 FROM python:3.12-slim-bookworm AS build
-ARG UV_VERSION=0.9.18
 ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=4 UV_CONCURRENT_DOWNLOADS=3
 WORKDIR /app
-RUN pip install --no-cache-dir "uv==${UV_VERSION}"
+COPY --from=uv-tool /uv /usr/local/bin/uv
 COPY docreader/pyproject.toml docreader/uv.lock docreader/README.md /app/docreader/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --project /app/docreader
