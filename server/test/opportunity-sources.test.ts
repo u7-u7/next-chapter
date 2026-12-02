@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fetchStapplySlice, fetchTencent, sourceMaxBytes, stapplyManifestUrl } from '../src/opportunities/sources.js'
-import { normalizeStapply, normalizeTencent, sourceDate } from '../src/opportunities/normalize.js'
+import { jobText, normalizeStapply, normalizeTencent, sourceDate } from '../src/opportunities/normalize.js'
 import { validateSourceUrl, type SourceHttp } from '../src/opportunities/source-http.js'
+import { sourceResponseLimit, stapplyPolicies, type StapplySlice } from '../src/opportunities/source-policy.js'
+import { chinaLocation } from '../src/opportunities/china.js'
+import { mokaCompanyNames } from '../src/opportunities/moka-companies.js'
 
 const snapshotAt = '2026-12-01T14:30:03.258193+00:00'
 const columns = ['global_id', 'url', 'title', 'company', 'ats_type', 'ats_id', 'location', 'country_iso', 'description', 'employment_type', 'salary_summary', 'salary_min', 'raw', 'fetched_at', 'is_stale'] as const
 const row = (values: Record<string, string> = {}) => ({ global_id: 'jd:CaseSensitive-1', url: 'https://jobs.example.com/roles/CaseSensitive-1', title: '合成岗位', company: '合成企业', ats_type: 'jd', ats_id: 'CaseSensitive-1', location: '北京市', country_iso: 'CN', description: '普通 JD', employment_type: '', salary_summary: '', salary_min: '', raw: '', fetched_at: '2026-12-01T08:30:16.455332+00:00', is_stale: 'false', ...values })
-function fixture(rows: ReturnType<typeof row>[], metadata: Record<string, unknown> = {}) {
+function fixture(rows: ReturnType<typeof row>[], metadata: Record<string, unknown> = {}, slice: StapplySlice = 'jd') {
   const cell = (value: string) => `"${value.replace(/"/g, '""')}"`
   const csv = Buffer.from([columns.join(','), ...rows.map(value => columns.map(column => cell(value[column] ?? '')).join(','))].join('\r\n'), 'utf8')
-  const manifest = { version: '2.0', generated_at: snapshotAt, stale_sources: {}, by_ats: { jd: { csv: 'https://storage.stapply.ai/jobs/v1/jd/jobs.csv', columns, rows: rows.length, size_bytes: csv.length, sha256: createHash('sha256').update(csv).digest('hex'), ...metadata } } }
+  const manifest = { version: '2.0', generated_at: snapshotAt, stale_sources: {}, by_ats: { [slice]: { csv: `https://storage.stapply.ai/jobs/v1/${slice}/jobs.csv`, columns, rows: rows.length, size_bytes: csv.length, sha256: createHash('sha256').update(csv).digest('hex'), ...metadata } } }
   const calls: string[] = []
   const http: SourceHttp = async (url, options) => {
     options.signal.throwIfAborted(); calls.push(url)
@@ -35,6 +41,104 @@ test('streamed CSV handles quoted multiline Chinese, validates bytes/hash/rows a
   assert.equal(result.jobs[0]?.sourceLinkKind, 'board')
   assert.equal(result.jobs[0]?.fetchedAt, '2026-12-01T08:30:16.455332+00:00')
   assert.equal(result.snapshotAt, snapshotAt)
+})
+
+test('new large channels have explicit source budgets without increasing the existing source limit', () => {
+  assert.equal(sourceMaxBytes, 80 * 1024 * 1024)
+  assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/jd/jobs.csv')), sourceMaxBytes)
+  assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/moka/jobs.csv')), 128 * 1024 * 1024)
+  assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/beisen/jobs.csv')), 384 * 1024 * 1024)
+  assert.equal(stapplyPolicies.beisen.maxRows, 220_000)
+  assert.throws(() => validateSourceUrl('https://storage.stapply.ai/jobs/v1/all.csv'))
+  assert.throws(() => validateSourceUrl('https://storage.stapply.ai/jobs/v1/not-registered/jobs.csv'))
+})
+
+test('disk-first sources work without prebuilt artifacts, reuse only verified files and repair corrupt caches', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'opportunity-cache-')); t.after(() => rm(directory, { recursive: true, force: true }))
+  const f = fixture([row({ ats_type: 'moka', global_id: 'moka:synthetic' })], {}, 'moka')
+  const first = await fetchStapplySlice('moka', new AbortController().signal, { http: f.http, cacheDirectory: directory })
+  assert.equal(first.complete, true)
+  const files = await readdir(directory); assert.equal(files.length, 1); assert.ok(files[0]?.endsWith('.csv'))
+  await fetchStapplySlice('moka', new AbortController().signal, { http: f.http, cacheDirectory: directory })
+  assert.equal(f.calls.filter(url => url.endsWith('/jobs.csv')).length, 1)
+  await writeFile(join(directory, files[0] ?? ''), Buffer.alloc(f.csv.length, 88))
+  const repaired = await fetchStapplySlice('moka', new AbortController().signal, { http: f.http, cacheDirectory: directory })
+  assert.equal(repaired.complete, true)
+  assert.equal(f.calls.filter(url => url.endsWith('/jobs.csv')).length, 2)
+  assert.equal((await readdir(directory)).some(filename => filename.includes('.partial')), false)
+})
+
+test('a failed large-file checksum leaves neither a usable cache file nor partial files', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'opportunity-cache-bad-')); t.after(() => rm(directory, { recursive: true, force: true }))
+  const f = fixture([row({ ats_type: 'beisen', global_id: 'beisen:synthetic' })], { sha256: '0'.repeat(64) }, 'beisen')
+  await assert.rejects(fetchStapplySlice('beisen', new AbortController().signal, { http: f.http, cacheDirectory: directory }), { code: 'job_source_integrity' })
+  assert.deepEqual(await readdir(directory), [])
+})
+
+test('mixed or contradictory location evidence is retained and cannot leak into the China catalog', () => {
+  const mixed = normalizeStapply(row({ country_iso: '', location: '北京, Singapore' }), snapshotAt)
+  assert.ok(mixed); assert.deepEqual(mixed.locations, ['北京, Singapore']); assert.equal(mixed.country, '')
+  assert.equal(chinaLocation(mixed.country, mixed.locations).eligible, false)
+  const conflict = normalizeStapply({ ...row({ country_iso: 'CN', location: '北京' }), locations: JSON.stringify([{ city: 'Beijing', country_iso: 'US' }]) }, snapshotAt)
+  assert.ok(conflict); assert.equal(conflict.country, 'CN'); assert.ok(conflict.locations.includes('US'))
+  assert.equal(chinaLocation(conflict.country, conflict.locations).eligible, false)
+  const domestic = normalizeStapply(row({ country_iso: '', location: '北京市、杭州市' }), snapshotAt)
+  assert.ok(domestic); assert.equal(domestic.country, 'CN'); assert.equal(chinaLocation(domestic.country, domestic.locations).eligible, true)
+})
+
+test('Moka hash jobs, Beisen jobAdId and Hotjob postId retain real detail links and explicit recruitment labels', () => {
+  const moka = normalizeStapply(row({ ats_type: 'moka', url: 'https://app.mokahr.com/campus-recruitment/example/123#/job/abc', raw: JSON.stringify({ hireMode: 2 }) }), snapshotAt)
+  assert.equal(moka?.sourceLinkKind, 'detail'); assert.equal(moka?.recruitmentType, 'campus')
+  const url = 'https://example.zhiye.com/portal/detail?jobAdId=AbC-123'
+  const beisen = normalizeStapply(row({ ats_type: 'beisen', url: encodeURIComponent(url), raw: JSON.stringify({ category: '社会招聘' }) }), snapshotAt)
+  assert.equal(beisen?.sourceUrl, url); assert.equal(beisen?.sourceLinkKind, 'detail'); assert.equal(beisen?.recruitmentType, 'social')
+  const hotjob = normalizeStapply(row({ ats_type: 'wintalent', url: 'https://example.hotjob.cn/portal/detail?postId=abc', raw: JSON.stringify({ recruit_type: '1', project_name: '2027届校招' }) }), snapshotAt)
+  assert.equal(hotjob?.sourceLinkKind, 'detail'); assert.equal(hotjob?.recruitmentType, 'campus')
+  assert.equal(normalizeStapply(row({ ats_type: 'beisen', url: encodeURIComponent('https://user:secret@example.zhiye.com/job/1') }), snapshotAt), null)
+  assert.equal(jobText('正文\u0012\u0000\u0003\u0000\n第二行'), '正文\n第二行')
+})
+
+test('explicit internship roles override campus portals without mislabeling internship recruiting managers', () => {
+  const url = 'https://app.mokahr.com/campus-recruitment/example/123#/job/abc'
+  for (const title of ['招聘实习生-杭州', '后端开发实习生', '【校招】市场实习生（杭州）', 'Data Engineering Intern - Shanghai', '人力资源实习生（招聘方向）', '实习生（管理类）']) {
+    assert.equal(normalizeStapply(row({ ats_type: 'moka', url, title }), snapshotAt)?.recruitmentType, 'internship', title)
+  }
+  for (const title of ['实习生招聘负责人', '实习生导师', '实习生管理岗', '招聘实习生项目负责人', '实习生-招聘负责人', '实习生（导师）']) {
+    assert.equal(normalizeStapply(row({ ats_type: 'moka', url, title }), snapshotAt)?.recruitmentType, 'campus', title)
+  }
+})
+
+test('verified Moka companies join exact portals on cold and warm syncs, never ambiguous tenant names', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'opportunity-names-')); t.after(() => rm(directory, { recursive: true, force: true }))
+  const url = 'https://app.mokahr.com/social-recruitment/trip/70415'
+  const f = fixture([row({ ats_type: 'moka', company: 'trip', url: `${url}#/job/abc` })], {}, 'moka')
+  const inventory = Buffer.from('name,slug,url\r\nTrip.com Group,trip/70415,' + url + '\r\n携程校园,trip/37757/campus,https://app.mokahr.com/campus-recruitment/trip/37757\r\nA,ambiguous/1,https://app.mokahr.com/social-recruitment/ambiguous/1\r\nB,ambiguous/1,https://app.mokahr.com/social-recruitment/ambiguous/1\r\nTesla APAC,hire-r1/tesla/100004142,https://hire-r1.mokahr.com/social-recruitment/tesla/100004142\r\n')
+  const metadata = { csv: 'https://storage.stapply.ai/jobs/v1/moka/companies.csv', rows: 5, size_bytes: inventory.length, sha256: createHash('sha256').update(inventory).digest('hex') }
+  Object.assign(f.manifest, { by_ats_companies: { moka: metadata } })
+  let inventories = 0
+  const http: SourceHttp = async (url, options) => {
+    if (url.endsWith('/companies.csv')) { inventories++; return { status: 200, contentLength: inventory.length, body: Readable.from([inventory.subarray(0, 103), inventory.subarray(103)]) } }
+    return f.http(url, options)
+  }
+  for (let run = 0; run < 2; run++) {
+    const snapshot = await fetchStapplySlice('moka', new AbortController().signal, { http, cacheDirectory: directory })
+    assert.equal(snapshot.complete, true); assert.equal(snapshot.jobs[0]?.company, 'Trip.com Group')
+  }
+  assert.equal(inventories, 2); assert.equal(f.calls.filter(url => url.endsWith('/jobs.csv')).length, 1)
+  const resolve = await mokaCompanyNames(f.manifest, new AbortController().signal, http)
+  assert.equal(resolve?.('trip', 'https://app.mokahr.com/campus-recruitment/trip/37757#/job/x'), '携程校园')
+  assert.equal(resolve?.('trip', 'https://app.mokahr.com/social-recruitment/trip/999#/job/x'), 'trip')
+  assert.equal(resolve?.('ambiguous', 'https://app.mokahr.com/social-recruitment/ambiguous/1#/job/x'), 'ambiguous')
+  assert.equal(resolve?.('原本的正式企业名', url), '原本的正式企业名')
+  assert.equal(resolve?.('tesla', 'https://hire-r1.mokahr.com/social-recruitment/tesla/100004142#/job/x'), 'Tesla APAC')
+  for (const changes of [{ sha256: '0'.repeat(64) }, { rows: 6 }, { size_bytes: inventory.length + 1 }, { csv: 'https://evil.invalid/companies.csv' }]) {
+    const manifest = { by_ats_companies: { moka: { ...metadata, ...changes } } }
+    await assert.rejects(mokaCompanyNames(manifest, new AbortController().signal, http), { code: 'job_source_companies' })
+  }
+  const wrongColumns = Buffer.from(inventory.toString().replace('name,slug,url', 'name,tenant,url'))
+  const wrongMetadata = { ...metadata, size_bytes: wrongColumns.length, sha256: createHash('sha256').update(wrongColumns).digest('hex') }
+  const wrongHttp: SourceHttp = async () => ({ status: 200, contentLength: wrongColumns.length, body: Readable.from([wrongColumns]) })
+  await assert.rejects(mokaCompanyNames({ by_ats_companies: { moka: wrongMetadata } }, new AbortController().signal, wrongHttp), { code: 'job_source_companies' })
 })
 
 test('corrupt checksum or byte size rejects the snapshot instead of applying unverified jobs', async () => {

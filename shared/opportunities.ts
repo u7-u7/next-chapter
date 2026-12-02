@@ -2,7 +2,7 @@ export type RecruitmentType = 'social' | 'campus' | 'internship' | 'unknown'
 export type OpportunityAvailability = 'active' | 'unknown' | 'missing' | 'closed'
 export interface OpportunitySource {
   id: string; name: string; homepage: string; kind: 'official' | 'open-data'; license: string
-  status: 'idle' | 'syncing' | 'ready' | 'partial' | 'failed'; total: number; active: number
+  status: 'idle' | 'syncing' | 'ready' | 'partial' | 'failed'; total: number; active: number; companies: number
   generation: number; snapshotAt: string | null; lastAttemptAt: string | null; lastSuccessAt: string | null; error: string | null
 }
 export interface OpportunityBookmark {
@@ -19,11 +19,13 @@ export interface Opportunity {
 }
 export interface OpportunityDetail extends Opportunity { description: string; requirements: string }
 export interface OpportunityQuery {
+  // country is legacy input only; the public catalog always applies the China work-location scope.
   q?: string; country?: string; location?: string; company?: string; category?: string; recruitmentType?: RecruitmentType
   sourceId?: string; availability?: OpportunityAvailability | 'all'; savedOnly?: boolean; page: number; pageSize: number
 }
-export interface OpportunityPage { items: Opportunity[]; total: number; page: number; pageSize: number }
+export interface OpportunityPage { items: Opportunity[]; total: number; page: number; pageSize: number; canonicalLocation?: string }
 export interface OpportunityOverview { total: number; active: number; companies: number; saved: number; sources: OpportunitySource[] }
 export interface OpportunityFacet { value: string; count: number }
+// countries remains empty for older clients. locations are distinct canonical Chinese city names.
 export interface OpportunityFilters { countries: OpportunityFacet[]; companies: OpportunityFacet[]; locations: OpportunityFacet[]; categories: OpportunityFacet[]; recruitmentTypes: OpportunityFacet[] }
 export interface OpportunityJoinResult { bookmark: OpportunityBookmark; created: boolean }

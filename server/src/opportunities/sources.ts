@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { parse } from 'csv-parse'
@@ -6,23 +7,26 @@ import { AppError } from '../errors.js'
 import { normalizeStapply, normalizeTencent, objectValue, sourceDate, stringValue } from './normalize.js'
 import { sourceHttp, sourceJson, validateSourceUrl, type SourceHttp } from './source-http.js'
 import type { NormalizedOpportunity, OpportunitySnapshot, OpportunitySourceDefinition } from './types.js'
+import { verifiedSourceFile } from './source-cache.js'
+import { stapplyPolicies, type StapplySlice } from './source-policy.js'
+import { mokaCompanyNames } from './moka-companies.js'
 
 export const stapplyManifestUrl = 'https://storage.stapply.ai/jobs/v1/manifest.json'
-export const sourceMaxBytes = 80 * 1024 * 1024
-const sourceMaxRows = 100_000
+export { sourceMaxBytes } from './source-policy.js'
+export type { StapplySlice } from './source-policy.js'
 const tencentPageSize = 100
 const tencentMaxPages = 100
-export type StapplySlice = 'feishu_hire' | 'jd' | 'bytedance' | 'beisen_legacy'
 interface SliceMetadata { csv: string; rows: number; size_bytes: number; sha256: string; columns: string[] }
-interface SourceOptions { http?: SourceHttp; now?: () => string }
+interface SourceOptions { http?: SourceHttp; now?: () => string; cacheDirectory?: string }
 function sourceFailure(code: string, message: string) { return new AppError(502, code, message) }
 
 function manifestSlice(manifest: unknown, slice: StapplySlice): { metadata: SliceMetadata; snapshotAt: string; stale: boolean } {
   const value = objectValue(manifest), entry = objectValue(objectValue(value?.by_ats)?.[slice])
+  const policy = stapplyPolicies[slice]
   const snapshotAt = sourceDate(value?.generated_at)
   if (value?.version !== '2.0' || !snapshotAt || !entry) throw sourceFailure('job_source_manifest', '岗位快照版本或来源元数据不符合已支持的格式。')
   const csv = stringValue(entry.csv), rows = entry.rows, bytes = entry.size_bytes, digest = stringValue(entry.sha256), columns = entry.columns
-  if (csv !== `https://storage.stapply.ai/jobs/v1/${slice}/jobs.csv` || !Number.isSafeInteger(rows) || Number(rows) < 0 || Number(rows) > sourceMaxRows || !Number.isSafeInteger(bytes) || Number(bytes) < 1 || Number(bytes) > sourceMaxBytes || !/^[a-f0-9]{64}$/i.test(digest) || !Array.isArray(columns) || !columns.length || !columns.every(column => typeof column === 'string') || new Set(columns).size !== columns.length) throw sourceFailure('job_source_manifest', '岗位分源大小、行数、字段或摘要不符合要求；不会下载全量数据。')
+  if (csv !== `https://storage.stapply.ai/jobs/v1/${slice}/jobs.csv` || !Number.isSafeInteger(rows) || Number(rows) < 0 || Number(rows) > policy.maxRows || !Number.isSafeInteger(bytes) || Number(bytes) < 1 || Number(bytes) > policy.maxBytes || !/^[a-f0-9]{64}$/i.test(digest) || !Array.isArray(columns) || !columns.length || !columns.every(column => typeof column === 'string') || new Set(columns).size !== columns.length) throw sourceFailure('job_source_manifest', '岗位分源大小、行数、字段或摘要不符合要求；不会下载全量数据。')
   for (const column of ['global_id', 'url', 'title', 'company', 'ats_type', 'description', 'fetched_at', 'is_stale']) if (!columns.includes(column)) throw sourceFailure('job_source_columns', '岗位快照缺少必要字段。')
   validateSourceUrl(csv)
   const stale = Object.hasOwn(objectValue(value.stale_sources) ?? {}, slice)
@@ -30,39 +34,45 @@ function manifestSlice(manifest: unknown, slice: StapplySlice): { metadata: Slic
 }
 
 export async function fetchStapplySlice(slice: StapplySlice, callerSignal: AbortSignal, options: SourceOptions = {}): Promise<OpportunitySnapshot> {
-  const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(180_000)]), http = options.http ?? sourceHttp
+  const policy = stapplyPolicies[slice]
+  const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(policy.timeoutMs)]), http = options.http ?? sourceHttp
   const manifest = await sourceJson<unknown>(stapplyManifestUrl, signal, http)
   const { metadata, snapshotAt, stale } = manifestSlice(manifest, slice)
-  const response = await http(metadata.csv, { signal, maxBytes: sourceMaxBytes })
+  const companyName = slice === 'moka' ? await mokaCompanyNames(manifest, signal, http) : null
+  const body = policy.diskFirst
+    ? createReadStream(await verifiedSourceFile(slice, metadata, signal, http, options.cacheDirectory), { signal })
+    : (await http(metadata.csv, { signal, maxBytes: policy.maxBytes, timeoutMs: policy.timeoutMs })).body
   const digest = createHash('sha256'), decoder = new TextDecoder('utf-8', { fatal: true })
   let bytes = 0, receivedCount = 0, invalid = 0, duplicates = 0, staleRows = 0
   const jobs = new Map<string, NormalizedOpportunity>()
   const inspect = new Transform({ transform(chunk: Buffer, _encoding, done) {
-    try { bytes += chunk.length; if (bytes > sourceMaxBytes) throw sourceFailure('job_source_size', '岗位快照超过分源读取上限。'); decoder.decode(chunk, { stream: true }); digest.update(chunk); done(null, chunk) } catch (error) { done(error instanceof Error ? error : new Error('Invalid source encoding')) }
+    try { bytes += chunk.length; if (bytes > policy.maxBytes) throw sourceFailure('job_source_size', '岗位快照超过分源读取上限。'); decoder.decode(chunk, { stream: true }); digest.update(chunk); done(null, chunk) } catch (error) { done(error instanceof Error ? error : new Error('Invalid source encoding')) }
   }, flush(done) { try { decoder.decode(); done() } catch (error) { done(error instanceof Error ? error : new Error('Invalid source encoding')) } } })
   const parser = parse({ bom: true, skip_empty_lines: true, max_record_size: 1024 * 1024, columns: (header: string[]) => {
     if (JSON.stringify(header) !== JSON.stringify(metadata.columns)) throw sourceFailure('job_source_columns', '岗位文件字段与发布方清单不一致。')
     return header
   } })
-  const transfer = pipeline(response.body, inspect, parser, { signal }).then(() => null, (error: unknown) => error)
+  const transfer = pipeline(body, inspect, parser, { signal }).then(() => null, (error: unknown) => error)
   try {
     for await (const record of parser) {
       signal.throwIfAborted(); receivedCount++
-      if (receivedCount > sourceMaxRows) throw sourceFailure('job_source_rows', '岗位快照行数超过读取上限。')
+      if (receivedCount > policy.maxRows) throw sourceFailure('job_source_rows', '岗位快照行数超过读取上限。')
       try {
         const row = objectValue(record), normalized = row ? normalizeStapply(row, snapshotAt) : null
         if (!normalized || stringValue(row?.ats_type) !== slice) { invalid++; continue }
+        if (companyName) normalized.company = companyName(normalized.company, normalized.sourceUrl)
         if (jobs.has(normalized.externalId)) { duplicates++; continue }
         if (normalized.availability === 'unknown') staleRows++
         jobs.set(normalized.externalId, normalized)
       } catch { invalid++ }
     }
-  } catch (error) { parser.destroy(); response.body.destroy(); await transfer; throw error }
+  } catch (error) { parser.destroy(); body.destroy(); await transfer; throw error }
   const failure = await transfer
   if (failure) throw failure
   signal.throwIfAborted()
   if (bytes !== metadata.size_bytes || digest.digest('hex') !== metadata.sha256) throw sourceFailure('job_source_integrity', '岗位快照大小或 SHA-256 与发布方清单不一致，本次内容不会应用。')
   const warnings: string[] = []
+  if (slice === 'moka' && !companyName) warnings.push('发布方清单没有 Moka 企业名目录，保留原企业标识。')
   if (receivedCount !== metadata.rows) warnings.push(`发布方声明 ${metadata.rows} 行，实际解析 ${receivedCount} 行；不作为完整快照。`)
   if (invalid) warnings.push(`${invalid} 条记录缺少必要字段、链接无效或文本无法安全解析。`)
   if (duplicates) warnings.push(`${duplicates} 条重复 global_id 已去重，保留原始大小写；不作为完整快照。`)
@@ -117,6 +127,9 @@ export const opportunitySources: OpportunitySourceDefinition[] = [
   { id: 'stapply-feishu', name: '开放快照 · 飞书招聘企业', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('feishu_hire', signal) },
   { id: 'stapply-jd', name: '开放快照 · 京东', homepage: 'https://zhaopin.jd.com', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('jd', signal) },
   { id: 'stapply-bytedance', name: '开放快照 · 字节跳动', homepage: 'https://joinbytedance.com', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('bytedance', signal) },
-  { id: 'stapply-beisen-legacy', name: '开放快照 · 北森招聘企业', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('beisen_legacy', signal) },
+  { id: 'stapply-beisen-legacy', name: '开放快照 · 北森招聘（旧站）', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('beisen_legacy', signal) },
+  { id: 'stapply-moka', name: '开放快照 · Moka 招聘', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('moka', signal) },
+  { id: 'stapply-beisen', name: '开放快照 · 北森招聘', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('beisen', signal) },
+  { id: 'stapply-wintalent', name: '开放快照 · 用友大易（Hotjob）', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('wintalent', signal) },
   { id: 'tencent', name: '腾讯官方招聘', homepage: 'https://careers.tencent.com', kind: 'official', license: '腾讯官方公开招聘接口；岗位说明与投递以原站为准，未声明开放数据许可。', fetch: signal => fetchTencent(signal) },
 ]

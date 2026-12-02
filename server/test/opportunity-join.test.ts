@@ -41,12 +41,12 @@ class JoinDatabase implements OpportunityDatabase {
     if (sql === 'COMMIT' || sql === 'ROLLBACK') { this.transactions--; return this.result() }
     if (sql.includes('pg_advisory_xact_lock')) return this.result()
     if (sql.startsWith('SELECT o.*')) return this.result([{
-      id: 'job', source_id: 'official', source_name: '合成公开目录', title: '研发工程师', company: '测试公司', locations: ['杭州'], country: '中国', category: '研发',
+      id: 'job', source_id: 'official', source_name: '合成公开目录', title: '研发工程师', company: '测试公司', locations: ['Hangzhou'], china_locations: ['杭州'], country: '中国', category: '研发',
       recruitment_type: 'social', employment_type: '全职', salary: '', experience: '', education: '', description: this.description, requirements: 'TypeScript',
       source_url: 'https://example.org/board#test', source_link_kind: 'board', effective_availability: 'active', revision: this.revision,
       posted_at: null, source_updated_at: null, fetched_at: null, snapshot_at: null, first_seen_at: '2026-12-02T00:00:00Z', last_seen_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z', bookmark: this.receipt(values) ?? null,
     }])
-    if (sql.startsWith('SELECT revision')) return this.result([{ revision: this.revision }])
+    if (sql.startsWith('SELECT revision')) return this.result([{ revision: this.revision, china_eligible: true }])
     if (sql.startsWith('SELECT *') && sql.includes('opportunity_bookmarks')) {
       const receipt = this.receipt(values)
       if (!receipt) return this.result()

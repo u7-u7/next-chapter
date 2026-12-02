@@ -23,7 +23,8 @@ const modelKind = z.enum(['resume', 'job'])
 const idSchema = z.string().uuid()
 const preferenceSchema = z.object({ expectedRevision: z.number().int().min(0), providerId: z.string(), modelId: z.string(), allowAi: z.boolean(), dailyLimit: z.number().int().min(0).max(10000) }).strict()
 const opportunityQuerySchema = z.object({
-  q: z.string().trim().max(300).optional(), country: z.string().max(300).optional(), location: z.string().max(2000).optional(),
+  // Legacy country query is accepted but cannot widen the fixed China work-location scope.
+  q: z.string().trim().max(300).optional(), country: z.string().max(300).optional(), location: z.string().max(120).optional(),
   company: z.string().max(2000).optional(), category: z.string().max(300).optional(), sourceId: z.string().max(100).optional(),
   recruitmentType: z.enum(['social', 'campus', 'internship', 'unknown']).optional(), availability: z.enum(['active', 'unknown', 'missing', 'closed', 'all']).default('all'),
   savedOnly: z.enum(['true', 'false', '1', '0']).optional().transform(value => value === 'true' || value === '1'),

@@ -1,0 +1,12 @@
+{
+  "project": "modood/Administrative-divisions-of-China",
+  "repository": "https://github.com/modood/Administrative-divisions-of-China",
+  "commit": "c49d495b40ac73eb1a66f6eeae5f8fd10696f035",
+  "source": "https://raw.githubusercontent.com/modood/Administrative-divisions-of-China/c49d495b40ac73eb1a66f6eeae5f8fd10696f035/dist/pca.json",
+  "license": "WTFPL-2.0",
+  "licenseSource": "https://raw.githubusercontent.com/modood/Administrative-divisions-of-China/c49d495b40ac73eb1a66f6eeae5f8fd10696f035/LICENSE",
+  "dataAsOf": "2023-06-30",
+  "compactSha256": "1214ca7830f156a120214101e393434a2834606879dca89b7cd802c9ebeac6d9",
+  "note": "Province/city/county snapshot used for location normalization only; the upstream project no longer updates. Hong Kong/Macao/Taiwan aliases are maintained separately.",
+  "localDistrictAliases": "district-aliases.json contains project-maintained source transliterations. Each alias is resolved through an exact district name in this PCA snapshot; province/city context is required when multiple parents remain."
+}

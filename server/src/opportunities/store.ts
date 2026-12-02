@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { Opportunity, OpportunityAvailability, OpportunityBookmark, OpportunityDetail, OpportunityFilters, OpportunityOverview, OpportunityPage, OpportunityQuery, OpportunitySource } from '../../../shared/opportunities.js'
 import { AppError, notFound } from '../errors.js'
 import type { OpportunitySnapshot, OpportunitySourceDefinition } from './types.js'
+import { chinaLocation, chinaScopeSql } from './china.js'
 
 export interface Queryable {
   query<Row extends pg.QueryResultRow = pg.QueryResultRow>(sql: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount: number | null }>
@@ -31,7 +32,7 @@ interface BookmarkRow {
   imported_revision: number; last_error: string | null; updated_at: DateValue
 }
 interface OpportunityRow extends pg.QueryResultRow {
-  id: string; source_id: string; source_name: string; title: string; company: string; locations: string[]; country: string; category: string
+  id: string; source_id: string; source_name: string; title: string; company: string; locations: string[]; china_locations: string[]; country: string; category: string
   recruitment_type: Opportunity['recruitmentType']; employment_type: string; salary: string; experience: string; education: string
   description: string; requirements: string; source_url: string; source_link_kind: Opportunity['sourceLinkKind']; effective_availability: OpportunityAvailability
   revision: number; posted_at: DateValue; source_updated_at: DateValue; fetched_at: DateValue; snapshot_at: DateValue
@@ -42,7 +43,7 @@ export function bookmarkView(row: BookmarkRow): OpportunityBookmark {
   return { state: row.state, documentId: row.document_id, applicationId: row.application_id, importedRevision: row.imported_revision, error: row.last_error, updatedAt: dateString(row.updated_at) ?? '' }
 }
 function opportunityView(row: OpportunityRow): OpportunityDetail {
-  return { id: row.id, sourceId: row.source_id, sourceName: row.source_name, title: row.title, company: row.company, locations: row.locations,
+  return { id: row.id, sourceId: row.source_id, sourceName: row.source_name, title: row.title, company: row.company, locations: row.china_locations,
     country: row.country, category: row.category, recruitmentType: row.recruitment_type, employmentType: row.employment_type, salary: row.salary,
     experience: row.experience, education: row.education, summary: row.description.replace(/\s+/g, ' ').slice(0, 240), description: row.description,
     requirements: row.requirements, sourceUrl: row.source_url, sourceLinkKind: row.source_link_kind, availability: row.effective_availability,
@@ -57,13 +58,13 @@ const catalogSelect = `SELECT o.*,s.name AS source_name,${effectiveAvailabilityS
 const literalLike = (value: string) => value.replace(/[\\%_]/g, '\\$&')
 
 export function catalogWhere(query: OpportunityQuery): { sql: string; values: unknown[] } {
-  const clauses: string[] = []; const values: unknown[] = []
+  const clauses: string[] = [chinaScopeSql()]; const values: unknown[] = []
   const add = (sql: string, value: unknown) => { values.push(value); clauses.push(sql.replaceAll('?', `$${values.length + 1}`)) }
   if (query.q?.trim()) add("(o.title ILIKE ? ESCAPE '\\' OR o.company ILIKE ? ESCAPE '\\' OR o.description ILIKE ? ESCAPE '\\')", `%${literalLike(query.q.trim())}%`)
-  for (const [key, column] of [['country', 'country'], ['company', 'company'], ['category', 'category'], ['recruitmentType', 'recruitment_type'], ['sourceId', 'source_id']] as const) {
+  for (const [key, column] of [['company', 'company'], ['category', 'category'], ['recruitmentType', 'recruitment_type'], ['sourceId', 'source_id']] as const) {
     if (query[key] !== undefined) add(`o.${column}=?`, query[key])
   }
-  if (query.location !== undefined) add('?=ANY(o.locations)', query.location)
+  if (query.location !== undefined) add('o.china_locations @> ARRAY[?]::text[]', query.location)
   if (query.availability && query.availability !== 'all') add(`${effectiveAvailabilitySql()}=?`, query.availability)
   if (query.savedOnly) clauses.push('b.owner IS NOT NULL')
   return { sql: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values }
@@ -72,84 +73,201 @@ export function catalogWhere(query: OpportunityQuery): { sql: string; values: un
 const timestamp = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Invalid source timestamp').nullable()
 const jobSchema = z.object({
   externalId: z.string().min(1).max(1000), title: z.string().min(1).max(2000), company: z.string().min(1).max(2000),
-  locations: z.array(z.string().max(2000)).max(100), country: z.string().max(300), category: z.string().max(300),
+  // Verified Moka includes a 3279-character multi-city roster; preserve it without unbounded fields.
+  locations: z.array(z.string().max(4096)).max(100), country: z.string().max(300), category: z.string().max(300),
   recruitmentType: z.enum(['social', 'campus', 'internship', 'unknown']), employmentType: z.string().max(1000),
   salary: z.string().max(1000), experience: z.string().max(2000), education: z.string().max(2000),
   description: z.string().max(200000), requirements: z.string().max(100000),
   sourceUrl: z.url().refine(value => ['http:', 'https:'].includes(new URL(value).protocol)), sourceLinkKind: z.enum(['detail', 'board']),
   availability: z.enum(['active', 'unknown', 'missing', 'closed']), postedAt: timestamp, sourceUpdatedAt: timestamp, fetchedAt: timestamp, snapshotAt: timestamp,
 })
-export const opportunitySnapshotSchema = z.object({ jobs: z.array(jobSchema).max(100000), snapshotAt: timestamp, complete: z.boolean(), expectedCount: z.number().int().nonnegative().nullable(), receivedCount: z.number().int().nonnegative(), warnings: z.array(z.string()) })
+export const opportunityMaxRows = 250000
+const snapshotMetadataSchema = z.object({ snapshotAt: timestamp, complete: z.boolean(), expectedCount: z.number().int().nonnegative().nullable(), receivedCount: z.number().int().nonnegative(), warnings: z.array(z.string()) })
+export const opportunitySnapshotSchema = snapshotMetadataSchema.extend({ jobs: z.array(jobSchema).max(opportunityMaxRows) })
 export function prepareSnapshot(snapshot: OpportunitySnapshot) {
-  const parsed = opportunitySnapshotSchema.safeParse(snapshot)
+  const parsed = snapshotMetadataSchema.safeParse(snapshot)
   if (!parsed.success) throw new AppError(422, 'invalid_snapshot', '来源快照字段不完整或不合法，已保留原目录。')
-  const result = parsed.data; const ids = new Set(result.jobs.map(job => job.externalId))
-  if (ids.size !== result.jobs.length || result.receivedCount < result.jobs.length) throw new AppError(422, 'invalid_snapshot', '来源快照存在重复岗位或计数不一致，已保留原目录。')
-  return { ...result, complete: result.complete && result.receivedCount === result.jobs.length && (result.expectedCount === null || result.expectedCount === result.receivedCount) }
+  if (!Array.isArray(snapshot.jobs) || snapshot.jobs.length > opportunityMaxRows) throw new AppError(422, 'invalid_snapshot', '来源快照行数超出已支持上限，已保留原目录。')
+  // Validate one row at a time instead of cloning hundreds of MB through a whole-array Zod parse.
+  const ids = new Set<string>()
+  for (const job of snapshot.jobs) {
+    if (!jobSchema.safeParse(job).success) throw new AppError(422, 'invalid_snapshot', '来源快照字段不完整或不合法，已保留原目录。')
+    if (ids.has(job.externalId)) throw new AppError(422, 'invalid_snapshot', '来源快照存在重复岗位或计数不一致，已保留原目录。')
+    ids.add(job.externalId)
+  }
+  const result = parsed.data
+  if (result.receivedCount < snapshot.jobs.length) throw new AppError(422, 'invalid_snapshot', '来源快照存在重复岗位或计数不一致，已保留原目录。')
+  return { ...result, jobs: snapshot.jobs, complete: result.complete && result.receivedCount === snapshot.jobs.length && (result.expectedCount === null || result.expectedCount === result.receivedCount) }
 }
 export function opportunityContentHash(job: OpportunitySnapshot['jobs'][number]) {
-  const { fetchedAt: _fetched, snapshotAt: _snapshot, ...content } = job
+  // Keep the original schema field order stable without copying/parsing the entire source snapshot.
+  const content = { externalId: job.externalId, title: job.title, company: job.company, locations: job.locations, country: job.country, category: job.category,
+    recruitmentType: job.recruitmentType, employmentType: job.employmentType, salary: job.salary, experience: job.experience, education: job.education,
+    description: job.description, requirements: job.requirements, sourceUrl: job.sourceUrl, sourceLinkKind: job.sourceLinkKind, availability: job.availability,
+    postedAt: job.postedAt, sourceUpdatedAt: job.sourceUpdatedAt }
   return createHash('sha256').update(JSON.stringify(content)).digest('hex')
 }
 
-interface SourceRow extends pg.QueryResultRow {
+interface SourceFields {
   id: string; name: string; homepage: string; kind: OpportunitySource['kind']; license: string; status: OpportunitySource['status']; generation: number
-  snapshot_at: DateValue; last_attempt_at: DateValue; last_success_at: DateValue; last_error: string | null; total: string; active: string
+  snapshot_at: DateValue; last_attempt_at: DateValue; last_success_at: DateValue; last_error: string | null
 }
+interface SourceRow extends SourceFields, pg.QueryResultRow { total: string; active: string; companies: string }
+interface SourceVersionRow extends SourceFields, pg.QueryResultRow { version_stamp: string }
 function sourceView(row: SourceRow): OpportunitySource {
-  return { id: row.id, name: row.name, homepage: row.homepage, kind: row.kind, license: row.license, status: row.status, total: Number(row.total), active: Number(row.active),
+  return { id: row.id, name: row.name, homepage: row.homepage, kind: row.kind, license: row.license, status: row.status, total: Number(row.total), active: Number(row.active), companies: Number(row.companies),
     generation: row.generation, snapshotAt: dateString(row.snapshot_at), lastAttemptAt: dateString(row.last_attempt_at), lastSuccessAt: dateString(row.last_success_at), error: row.last_error }
 }
 export interface SnapshotCounts { upserted: number; changed: number; missing: number; generation: number }
+
+interface MetadataGroup extends pg.QueryResultRow {
+  mask: number; source_id: string | null; value: string | null; cities: string[] | null; total: string; active: string; next_expiry: DateValue
+}
+interface PublicMetadata {
+  total: number; active: number; companies: number; sources: OpportunitySource[]; filters: OpportunityFilters
+}
+interface MetadataCache {
+  epoch: number; value?: { signature: string; expiresAt: number; data: PublicMetadata }
+  pending?: { signature: string; epoch: number; promise: Promise<PublicMetadata> }
+  sourcesPending?: Promise<SourceVersionRow[]>
+}
+const publicMetadataCaches = new WeakMap<OpportunityDatabase, MetadataCache>()
+const metadataTtlMs = 30_000
+const publicNameOrder = new Intl.Collator('zh-CN').compare
+function metadataCache(database: OpportunityDatabase): MetadataCache {
+  let state = publicMetadataCaches.get(database)
+  if (!state) { state = { epoch: 0 }; publicMetadataCaches.set(database, state) }
+  return state
+}
+function invalidatePublicMetadata(database: OpportunityDatabase) {
+  const state = metadataCache(database); state.epoch++; state.value = undefined
+}
+async function sourceVersions(database: OpportunityDatabase, state?: MetadataCache): Promise<SourceVersionRow[]> {
+  if (state?.sourcesPending) return state.sourcesPending
+  const promise = database.query<SourceVersionRow>(`SELECT id,name,homepage,kind,license,status,generation,snapshot_at,last_attempt_at,last_success_at,last_error,extract(epoch FROM updated_at)::text AS version_stamp FROM job_assistant.opportunity_sources ORDER BY id`).then(result => result.rows)
+  if (state) state.sourcesPending = promise
+  try { return await promise }
+  finally { if (state?.sourcesPending === promise) state.sourcesPending = undefined }
+}
+
+const metadataGroupsSql = `SELECT mask,source_id,CASE mask WHEN 23 THEN company WHEN 27 THEN category WHEN 29 THEN recruitment_type END AS value,
+  CASE WHEN mask=30 THEN china_locations END AS cities,total,active,CASE WHEN mask=31 THEN next_expiry END AS next_expiry FROM (
+  SELECT GROUPING(source_id,company,category,recruitment_type,china_locations)::int AS mask,source_id,company,category,recruitment_type,china_locations,
+  count(*)::text AS total,count(*) FILTER(WHERE availability='active' AND COALESCE(fetched_at,snapshot_at,last_seen_at)>=now()-interval '7 days')::text AS active,
+  min(COALESCE(fetched_at,snapshot_at,last_seen_at)+interval '7 days') FILTER(WHERE availability='active' AND COALESCE(fetched_at,snapshot_at,last_seen_at)>=now()-interval '7 days') AS next_expiry
+  FROM job_assistant.opportunities o WHERE ${chinaScopeSql()}
+  GROUP BY GROUPING SETS((),(source_id),(company),(source_id,company),(category),(recruitment_type),(china_locations))) grouped`
+
+function assemblePublicMetadata(rows: MetadataGroup[], versions: SourceVersionRow[]): { data: PublicMetadata; expiresAt: number } {
+  const filters: OpportunityFilters = { countries: [], companies: [], locations: [], categories: [], recruitmentTypes: [] }
+  const sources = new Map(versions.map(row => [row.id, sourceView({ ...row, total: '0', active: '0', companies: '0' })]))
+  const cityCounts = new Map<string, number>()
+  let total = 0, active = 0, companies = 0, expiresAt = Date.now() + metadataTtlMs
+  for (const row of rows) {
+    const count = Number(row.total)
+    if (row.mask === 31) {
+      total = count; active = Number(row.active)
+      if (row.next_expiry) expiresAt = Math.min(expiresAt, Date.parse(dateString(row.next_expiry) ?? ''))
+    } else if (row.mask === 15 && row.source_id) {
+      const source = sources.get(row.source_id); if (source) { source.total = count; source.active = Number(row.active) }
+    } else if (row.mask === 7 && row.source_id) {
+      const source = sources.get(row.source_id); if (source) source.companies++
+    } else if (row.mask === 30) {
+      for (const city of row.cities ?? []) if (city) cityCounts.set(city, (cityCounts.get(city) ?? 0) + count)
+    } else {
+      if (row.mask === 23) companies++
+      const field = row.mask === 23 ? 'companies' : row.mask === 27 ? 'categories' : row.mask === 29 ? 'recruitmentTypes' : undefined
+      if (field && row.value) filters[field].push({ value: row.value, count })
+    }
+  }
+  filters.locations = [...cityCounts].map(([value, count]) => ({ value, count }))
+  for (const facets of [filters.companies, filters.locations, filters.categories, filters.recruitmentTypes]) facets.sort((a, b) => b.count - a.count || publicNameOrder(a.value, b.value))
+  return { data: { total, active, companies, sources: [...sources.values()].sort((a, b) => publicNameOrder(a.name, b.name)), filters }, expiresAt }
+}
+
+class MetadataChanged extends Error {}
+async function loadPublicMetadata(database: OpportunityDatabase, state: MetadataCache, versions: SourceVersionRow[], signature: string, epoch: number): Promise<PublicMetadata> {
+  const rows = await inTransaction(database, async client => {
+    // Bound this one coalesced read, not the pool/server defaults. Avoid spilling wide grouping keys to disk.
+    await client.query("SET LOCAL transaction_read_only=on; SET LOCAL work_mem='32MB'; SET LOCAL jit=off")
+    return client.query<MetadataGroup>(metadataGroupsSql)
+  })
+  // A single aggregate statement owns all counts. Recheck its surrounding source version before publishing the cache.
+  const after = await sourceVersions(database)
+  if (state.epoch !== epoch || JSON.stringify(after) !== signature) throw new MetadataChanged()
+  const value = assemblePublicMetadata(rows.rows, versions)
+  state.value = { ...value, signature }
+  return value.data
+}
+async function publicMetadata(database: OpportunityDatabase): Promise<PublicMetadata> {
+  const state = metadataCache(database)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const versions = await sourceVersions(database, state), signature = JSON.stringify(versions)
+    if (state.value?.signature === signature && state.value.expiresAt > Date.now()) return state.value.data
+    const epoch = state.epoch
+    let pending = state.pending
+    if (!pending || pending.signature !== signature || pending.epoch !== epoch) {
+      pending = { signature, epoch, promise: loadPublicMetadata(database, state, versions, signature, epoch) }
+      state.pending = pending
+    }
+    try { return await pending.promise }
+    catch (error) { if (!(error instanceof MetadataChanged)) throw error }
+    finally { if (state.pending === pending) state.pending = undefined }
+  }
+  throw new AppError(503, 'catalog_refreshing', '岗位目录正在更新，请稍后重新读取统计。')
+}
 
 export class OpportunityStore {
   constructor(private readonly database: OpportunityDatabase) {}
 
   async list(owner: string, query: OpportunityQuery): Promise<OpportunityPage> {
-    const where = catalogWhere(query); const values = [owner, ...where.values]
+    // Links saved before the city picker can contain the original spelling (for example Shanghai).
+    const cities = query.location ? chinaLocation('', [query.location]).cities : []
+    const location = cities.length === 1 ? cities[0] : query.location
+    const where = catalogWhere({ ...query, location }); const values = [owner, ...where.values]
     const page = Math.max(1, query.page); const pageSize = Math.min(100, Math.max(1, query.pageSize))
     const count = await this.database.query<{ total: string }>(`SELECT count(*) AS total ${catalogFrom} ${where.sql}`, values)
-    const rows = await this.database.query<OpportunityRow>(`${catalogSelect} ${where.sql} ORDER BY o.last_seen_at DESC,o.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`, [...values, pageSize, (page - 1) * pageSize])
+    // A bulk download gives every job in one feed the same local timestamp. Use the employer's week
+    // of publication or update and stable IDs within it so sync order cannot fill a page with one feed.
+    const order = "date_trunc('week', greatest(o.posted_at,o.source_updated_at) AT TIME ZONE 'Asia/Shanghai') DESC NULLS LAST,o.id"
+    const rows = await this.database.query<OpportunityRow>(`${catalogSelect} ${where.sql} ORDER BY ${order} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`, [...values, pageSize, (page - 1) * pageSize])
     const items = rows.rows.map(row => { const { description: _description, requirements: _requirements, ...item } = opportunityView(row); return item })
-    return { items, total: Number(count.rows[0]?.total ?? 0), page, pageSize }
+    return { items, total: Number(count.rows[0]?.total ?? 0), page, pageSize, ...(location && location !== query.location ? { canonicalLocation: location } : {}) }
   }
 
   async detail(owner: string, id: string): Promise<OpportunityDetail> {
-    const result = await this.database.query<OpportunityRow>(`${catalogSelect} WHERE o.id=$2`, [owner, id])
+    const result = await this.database.query<OpportunityRow>(`${catalogSelect} WHERE o.id=$2 AND ${chinaScopeSql()}`, [owner, id])
     if (!result.rows[0]) throw notFound()
     return opportunityView(result.rows[0])
   }
 
   async overview(owner: string): Promise<OpportunityOverview> {
-    const count = await this.database.query<{ total: string; active: string; companies: string; saved: string }>(`SELECT count(*) AS total,count(*) FILTER(WHERE ${effectiveAvailabilitySql()}='active') AS active,count(DISTINCT o.company) AS companies,count(b.owner) AS saved ${catalogFrom}`, [owner])
-    const sources = await this.database.query<SourceRow>(`SELECT s.*,count(o.id) AS total,count(o.id) FILTER(WHERE ${effectiveAvailabilitySql()}='active') AS active FROM job_assistant.opportunity_sources s LEFT JOIN job_assistant.opportunities o ON o.source_id=s.id GROUP BY s.id ORDER BY s.name`)
-    const row = count.rows[0]
-    return { total: Number(row?.total ?? 0), active: Number(row?.active ?? 0), companies: Number(row?.companies ?? 0), saved: Number(row?.saved ?? 0), sources: sources.rows.map(sourceView) }
+    // Only public facts are shared. A bookmark count is always read for this owner, including on cache hits.
+    const metadata = await publicMetadata(this.database)
+    const saved = await this.database.query<{ saved: string }>(`SELECT count(*) AS saved FROM job_assistant.opportunity_bookmarks b JOIN job_assistant.opportunities o ON o.id=b.opportunity_id WHERE b.owner=$1 AND ${chinaScopeSql()}`, [owner])
+    return { total: metadata.total, active: metadata.active, companies: metadata.companies, saved: Number(saved.rows[0]?.saved ?? 0), sources: structuredClone(metadata.sources) }
   }
 
   async filters(): Promise<OpportunityFilters> {
-    const result: OpportunityFilters = { countries: [], companies: [], locations: [], categories: [], recruitmentTypes: [] }
-    for (const [key, expression] of [['countries', 'o.country'], ['companies', 'o.company'], ['locations', 'unnest(o.locations)'], ['categories', 'o.category'], ['recruitmentTypes', 'o.recruitment_type']] as const) {
-      const rows = await this.database.query<{ value: string; count: string }>(`SELECT value,count(*) AS count FROM (SELECT ${expression} AS value FROM job_assistant.opportunities o WHERE ${effectiveAvailabilitySql()} IN ('active','unknown')) f WHERE value<>'' GROUP BY value ORDER BY count(*) DESC,value`)
-      result[key] = rows.rows.map(row => ({ value: row.value, count: Number(row.count) }))
-    }
-    return result
+    return structuredClone((await publicMetadata(this.database)).filters)
   }
 
   async ensureSource(source: OpportunitySourceDefinition): Promise<void> {
     await this.database.query(`INSERT INTO job_assistant.opportunity_sources(id,name,homepage,kind,license) VALUES($1,$2,$3,$4,$5)
       ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,homepage=EXCLUDED.homepage,kind=EXCLUDED.kind,license=EXCLUDED.license,updated_at=now()`, [source.id, source.name, source.homepage, source.kind, source.license])
+    invalidatePublicMetadata(this.database)
   }
 
   async claimSource(id: string): Promise<string | false> {
     const token = randomUUID()
     const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET sync_token=$2,lease_until=now()+interval '10 minutes',status='syncing',last_attempt_at=now(),last_error=NULL,updated_at=now() WHERE id=$1 AND (lease_until IS NULL OR lease_until<=now()) RETURNING id`, [id, token])
+    if (result.rowCount) invalidatePublicMetadata(this.database)
     return result.rowCount ? token : false
   }
 
   async commitSnapshot(id: string, token: string, input: OpportunitySnapshot): Promise<SnapshotCounts> {
     const snapshot = prepareSnapshot(input)
-    return inTransaction(this.database, async db => {
+    const result = await inTransaction(this.database, async db => {
       const claimed = await db.query<{ generation: number }>(`SELECT generation FROM job_assistant.opportunity_sources WHERE id=$1 AND sync_token=$2 AND lease_until>now() FOR UPDATE`, [id, token])
       if (!claimed.rows[0]) throw new AppError(409, 'source_lease_lost', '来源同步租约已失效，本次快照未写入。')
       const generation = claimed.rows[0].generation + 1
@@ -159,16 +277,18 @@ export class OpportunityStore {
       await db.query(`UPDATE job_assistant.opportunity_sources SET generation=$3,snapshot_at=$4,status=$5,last_success_at=CASE WHEN $6 THEN now() ELSE last_success_at END,last_error=$7,sync_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1 AND sync_token=$2`, [id, token, generation, snapshot.snapshotAt, snapshot.complete ? 'ready' : 'partial', snapshot.complete, snapshot.complete ? null : '来源快照不完整；未出现的旧岗位已保留。'])
       return { upserted: snapshot.jobs.length, changed, missing, generation }
     })
+    invalidatePublicMetadata(this.database)
+    return result
   }
 
   private async upsertBatch(db: Queryable, id: string, generation: number, jobs: OpportunitySnapshot['jobs'], snapshotAt: string | null) {
-    const records = jobs.map(job => ({ id: randomUUID(), ...job, snapshotAt: job.snapshotAt ?? snapshotAt, contentHash: opportunityContentHash(job) }))
+    const records = jobs.map(job => ({ id: randomUUID(), ...job, ...chinaLocation(job.country, job.locations), snapshotAt: job.snapshotAt ?? snapshotAt, contentHash: opportunityContentHash(job) }))
     const payload = JSON.stringify(records)
     const changed = await db.query<{ count: string }>(`SELECT count(*) AS count FROM job_assistant.opportunities o JOIN jsonb_to_recordset($2::jsonb) AS x("externalId" TEXT,"contentHash" TEXT,availability TEXT) ON o.external_id=x."externalId" WHERE o.source_id=$1 AND (o.content_hash<>x."contentHash" OR o.availability<>x.availability)`, [id, payload])
-    await db.query(`INSERT INTO job_assistant.opportunities AS existing(id,source_id,external_id,title,company,locations,country,category,recruitment_type,employment_type,salary,experience,education,description,requirements,source_url,source_link_kind,availability,content_hash,posted_at,source_updated_at,fetched_at,snapshot_at,seen_generation)
-      SELECT x.id,$1,x."externalId",x.title,x.company,x.locations,x.country,x.category,x."recruitmentType",x."employmentType",x.salary,x.experience,x.education,x.description,x.requirements,x."sourceUrl",x."sourceLinkKind",x.availability,x."contentHash",x."postedAt",x."sourceUpdatedAt",x."fetchedAt",x."snapshotAt",$2
-      FROM jsonb_to_recordset($3::jsonb) AS x(id UUID,"externalId" TEXT,title TEXT,company TEXT,locations TEXT[],country TEXT,category TEXT,"recruitmentType" TEXT,"employmentType" TEXT,salary TEXT,experience TEXT,education TEXT,description TEXT,requirements TEXT,"sourceUrl" TEXT,"sourceLinkKind" TEXT,availability TEXT,"contentHash" TEXT,"postedAt" TIMESTAMPTZ,"sourceUpdatedAt" TIMESTAMPTZ,"fetchedAt" TIMESTAMPTZ,"snapshotAt" TIMESTAMPTZ)
-      ON CONFLICT(source_id,external_id) DO UPDATE SET title=EXCLUDED.title,company=EXCLUDED.company,locations=EXCLUDED.locations,country=EXCLUDED.country,category=EXCLUDED.category,recruitment_type=EXCLUDED.recruitment_type,employment_type=EXCLUDED.employment_type,salary=EXCLUDED.salary,experience=EXCLUDED.experience,education=EXCLUDED.education,description=EXCLUDED.description,requirements=EXCLUDED.requirements,source_url=EXCLUDED.source_url,source_link_kind=EXCLUDED.source_link_kind,availability=EXCLUDED.availability,content_hash=EXCLUDED.content_hash,posted_at=EXCLUDED.posted_at,source_updated_at=EXCLUDED.source_updated_at,fetched_at=EXCLUDED.fetched_at,snapshot_at=EXCLUDED.snapshot_at,seen_generation=EXCLUDED.seen_generation,missing_count=0,last_seen_at=now(),
+    await db.query(`INSERT INTO job_assistant.opportunities AS existing(id,source_id,external_id,title,company,locations,china_eligible,china_locations,country,category,recruitment_type,employment_type,salary,experience,education,description,requirements,source_url,source_link_kind,availability,content_hash,posted_at,source_updated_at,fetched_at,snapshot_at,seen_generation)
+      SELECT x.id,$1,x."externalId",x.title,x.company,x.locations,x.eligible,x.cities,x.country,x.category,x."recruitmentType",x."employmentType",x.salary,x.experience,x.education,x.description,x.requirements,x."sourceUrl",x."sourceLinkKind",x.availability,x."contentHash",x."postedAt",x."sourceUpdatedAt",x."fetchedAt",x."snapshotAt",$2
+      FROM jsonb_to_recordset($3::jsonb) AS x(id UUID,"externalId" TEXT,title TEXT,company TEXT,locations TEXT[],eligible BOOLEAN,cities TEXT[],country TEXT,category TEXT,"recruitmentType" TEXT,"employmentType" TEXT,salary TEXT,experience TEXT,education TEXT,description TEXT,requirements TEXT,"sourceUrl" TEXT,"sourceLinkKind" TEXT,availability TEXT,"contentHash" TEXT,"postedAt" TIMESTAMPTZ,"sourceUpdatedAt" TIMESTAMPTZ,"fetchedAt" TIMESTAMPTZ,"snapshotAt" TIMESTAMPTZ)
+      ON CONFLICT(source_id,external_id) DO UPDATE SET title=EXCLUDED.title,company=EXCLUDED.company,locations=EXCLUDED.locations,china_eligible=EXCLUDED.china_eligible,china_locations=EXCLUDED.china_locations,country=EXCLUDED.country,category=EXCLUDED.category,recruitment_type=EXCLUDED.recruitment_type,employment_type=EXCLUDED.employment_type,salary=EXCLUDED.salary,experience=EXCLUDED.experience,education=EXCLUDED.education,description=EXCLUDED.description,requirements=EXCLUDED.requirements,source_url=EXCLUDED.source_url,source_link_kind=EXCLUDED.source_link_kind,availability=EXCLUDED.availability,content_hash=EXCLUDED.content_hash,posted_at=EXCLUDED.posted_at,source_updated_at=EXCLUDED.source_updated_at,fetched_at=EXCLUDED.fetched_at,snapshot_at=EXCLUDED.snapshot_at,seen_generation=EXCLUDED.seen_generation,missing_count=0,last_seen_at=now(),
       revision=existing.revision+CASE WHEN existing.content_hash<>EXCLUDED.content_hash OR existing.availability<>EXCLUDED.availability THEN 1 ELSE 0 END,
       updated_at=CASE WHEN existing.content_hash<>EXCLUDED.content_hash OR existing.availability<>EXCLUDED.availability THEN now() ELSE existing.updated_at END`, [id, generation, payload])
     return Number(changed.rows[0]?.count ?? 0)
@@ -181,7 +301,8 @@ export class OpportunityStore {
 
   async failSource(id: string, token: string, _safeMessage: string): Promise<void> {
     // Upstream responses may contain request URLs or credentials; persist only a fixed user-safe error.
-    await this.database.query(`UPDATE job_assistant.opportunity_sources SET status='failed',last_error=$3,sync_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1 AND sync_token=$2`, [id, token, '本次来源同步失败；已保留上次成功收录的岗位，请稍后重试。'])
+    const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET status='failed',last_error=$3,sync_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1 AND sync_token=$2`, [id, token, '本次来源同步失败；已保留上次成功收录的岗位，请稍后重试。'])
+    if (result.rowCount) invalidatePublicMetadata(this.database)
   }
 }
 

@@ -111,8 +111,8 @@ export class OpportunityJoinService {
     return inTransaction(this.database, async db => {
       // Serializes this user's receipt only; the RAG request never holds a database lock.
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`opportunity:${owner}:${job.id}`])
-      const current = await db.query<{ revision: number }>('SELECT revision FROM job_assistant.opportunities WHERE id=$1 FOR SHARE', [job.id])
-      if (!current.rows[0]) throw notFound()
+      const current = await db.query<{ revision: number; china_eligible: boolean }>('SELECT revision,china_eligible FROM job_assistant.opportunities WHERE id=$1 FOR SHARE', [job.id])
+      if (!current.rows[0]?.china_eligible) throw notFound()
       const found = await db.query<ReceiptRow>(`SELECT *,lease_until>now() AS leased FROM job_assistant.opportunity_bookmarks WHERE owner=$1 AND opportunity_id=$2 FOR UPDATE`, [owner, job.id])
       const receipt = found.rows[0]
       if (receipt?.state === 'ready') {

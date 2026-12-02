@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, Building2, Check, ChevronDown, ExternalLink, FileText, LoaderCircle, MapPin, RefreshCw, Search } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, Bookmark, Building2, Check, ChevronDown, ExternalLink, FileText, ListFilter, LoaderCircle, MapPin, RefreshCw, Search } from '@lucide/vue'
+import CatalogPicker from '../components/CatalogPicker.vue'
 import type { Opportunity, OpportunityAvailability, OpportunityDetail, OpportunityFilters, OpportunityJoinResult, OpportunityOverview, OpportunityPage, OpportunityQuery, OpportunitySource, RecruitmentType } from '../../../shared/opportunities'
 import { api, ApiError, errorMessage } from '../lib/api'
 
@@ -14,6 +15,15 @@ const overview = ref<OpportunityOverview | null>(null), facets = ref<Opportunity
 const result = ref<OpportunityPage | null>(null), listLoading = ref(false), listError = ref('')
 const detail = ref<OpportunityDetail | null>(null), detailReading = ref(false), detailError = ref(''), joining = ref(false), joinError = ref(''), joinFeedback = ref(''), joinNeedsRead = ref(false)
 const searchText = ref('')
+const showSources = ref(false), moreFilters = ref(false)
+type PickerKey = 'location' | 'company' | 'category' | 'sourceId' | 'availability'
+interface FilterChoice { value: string; label: string; count?: number }
+const picker = ref<PickerKey | null>(null)
+const pickerLabels: Record<PickerKey, string> = { location: '城市', company: '公司', category: '岗位方向', sourceId: '招聘来源', availability: '岗位状态' }
+const advancedKeys = ['category', 'company', 'sourceId', 'availability'] as const
+const recruitmentTabs: { value: RecruitmentType | ''; label: string }[] = [
+  { value: '', label: '全部' }, { value: 'campus', label: '校招' }, { value: 'internship', label: '实习' }, { value: 'social', label: '社招' }, { value: 'unknown', label: '未注明' },
+]
 let alive = true, metadataEpoch = 0, listEpoch = 0, detailEpoch = 0, contextEpoch = 0, pollAttempts = 0
 let metadataController: AbortController | undefined, listController: AbortController | undefined, detailController: AbortController | undefined, joinController: AbortController | undefined
 let pollTimer: ReturnType<typeof setTimeout> | undefined
@@ -24,7 +34,7 @@ function positiveInteger(value: unknown, fallback: number, maximum: number) { co
 const query = computed<OpportunityQuery>(() => {
   const raw = route.query, availability = queryText(raw.availability), recruitmentType = queryText(raw.recruitmentType)
   return {
-    q: queryText(raw.q).trim() || undefined, country: queryText(raw.country) || undefined, location: queryText(raw.location) || undefined,
+    q: queryText(raw.q).trim() || undefined, location: queryText(raw.location) || undefined,
     company: queryText(raw.company) || undefined, category: queryText(raw.category) || undefined, sourceId: queryText(raw.sourceId) || undefined,
     recruitmentType: ['social', 'campus', 'internship', 'unknown'].includes(recruitmentType) ? recruitmentType as RecruitmentType : undefined,
     availability: ['active', 'unknown', 'missing', 'closed'].includes(availability) ? availability as OpportunityAvailability : 'all',
@@ -37,7 +47,8 @@ const companies = computed(() => (facets.value?.companies ?? []).filter(company 
 const visibleCompanies = computed(() => companies.value.slice((query.value.page - 1) * query.value.pageSize, query.value.page * query.value.pageSize))
 const total = computed(() => companyView.value ? companies.value.length : result.value?.total ?? 0)
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / query.value.pageSize)))
-const hasFilters = computed(() => !!(query.value.q || query.value.country || query.value.location || query.value.company || query.value.category || query.value.recruitmentType || query.value.sourceId || query.value.savedOnly || query.value.availability !== 'all'))
+const hasFilters = computed(() => !!(query.value.q || query.value.location || query.value.company || query.value.category || query.value.recruitmentType || query.value.sourceId || query.value.savedOnly || query.value.availability !== 'all'))
+const advancedCount = computed(() => advancedKeys.filter(key => query.value[key] && query.value[key] !== 'all').length)
 const currentSource = computed(() => overview.value?.sources.find(source => source.id === detail.value?.sourceId))
 const sourceIssues = computed(() => overview.value?.sources.some(source => ['idle', 'partial', 'failed'].includes(source.status) || stale(source.snapshotAt) || stale(source.lastSuccessAt)))
 const bookmark = computed(() => detail.value?.bookmark ?? null)
@@ -47,6 +58,12 @@ const expectedRevision = computed(() => frozenRevision.value || detail.value?.re
 const canJoin = computed(() => !!detail.value && !ready.value && !joining.value && !detailReading.value && !joinNeedsRead.value && (detail.value.availability !== 'closed' || frozenRevision.value > 0))
 
 watch(queryKey, () => { searchText.value = query.value.q ?? ''; if (!props.id) void loadList() }, { flush: 'sync' })
+watch(advancedCount, value => { if (value) moreFilters.value = true }, { immediate: true })
+watch(() => route.query.country, value => {
+  if (value === undefined) return
+  const next = { ...route.query }; delete next.country
+  void router.replace({ path: route.path, query: next, hash: route.hash })
+}, { immediate: true })
 watch(() => props.id, () => {
   contextEpoch++; detailEpoch++; detailController?.abort(); joinController?.abort(); stopPoll()
   detail.value = null; detailReading.value = false; detailError.value = ''; joining.value = false; joinError.value = ''; joinFeedback.value = ''; joinNeedsRead.value = false; pollAttempts = 0
@@ -55,22 +72,52 @@ watch(() => props.id, () => {
   else void loadList()
 }, { immediate: true, flush: 'sync' })
 
-function date(value: string | null | undefined) {
+function date(value: string | null | undefined, compact = false) {
   if (!value) return '未注明'
   const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? '时间不可读' : new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(parsed)
+  if (Number.isNaN(parsed.getTime())) return '时间不可读'
+  const year = parsed.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined
+  return new Intl.DateTimeFormat('zh-CN', compact ? { year, month: 'numeric', day: 'numeric' } : { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(parsed)
+}
+function listingDate(job: Opportunity) {
+  if (job.sourceUpdatedAt && (!job.postedAt || Date.parse(job.sourceUpdatedAt) > Date.parse(job.postedAt))) return `${date(job.sourceUpdatedAt, true)}更新`
+  return job.postedAt ? `${date(job.postedAt, true)}发布` : ''
 }
 function stale(value: string | null) { return !!value && Number.isFinite(Date.parse(value)) && Date.parse(value) < Date.now() - 7 * 86400000 }
 function count(value: number | undefined) { return value === undefined ? '—' : value.toLocaleString('zh-CN') }
 function sourceUrl(job: Opportunity) { try { const url = new URL(job.sourceUrl); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '' } catch { return '' } }
 function sourceLabel(job: Opportunity) { return job.sourceLinkKind === 'board' ? '去来源列表查找' : '去原站' }
-const cityLabels: Record<string, string> = { beijing: '北京', shanghai: '上海', shenzhen: '深圳', guangzhou: '广州', hangzhou: '杭州', chengdu: '成都', chongqing: '重庆', wuhan: '武汉', nanjing: '南京', suzhou: '苏州', tianjin: '天津', xian: '西安', xiamen: '厦门', zhuhai: '珠海', changsha: '长沙', hefei: '合肥', ningbo: '宁波', fuzhou: '福州', wuchang: '武昌', dongguan: '东莞', foshan: '佛山', wuxi: '无锡' }
-function locationLabel(value: string) { const translated = cityLabels[value.toLowerCase()]; return translated ? `${translated}（${value}）` : value }
-function countryLabel(value: string) { try { return new Intl.DisplayNames(['zh-CN'], { type: 'region' }).of(value) ?? value } catch { return value } }
+function sourceName(value: string) { return value.replace(/^开放快照\s*·\s*/, '') }
+const choices = computed<Record<PickerKey, FilterChoice[]>>(() => {
+  const options = (rows: { value: string; count: number }[] | undefined) => (rows ?? []).map(row => ({ ...row, label: row.value }))
+  return {
+    location: options(facets.value?.locations),
+    company: options(facets.value?.companies),
+    category: options(facets.value?.categories),
+    sourceId: (overview.value?.sources ?? []).map(source => ({ value: source.id, label: sourceName(source.name), count: source.total })),
+    availability: Object.entries(availabilityNames).map(([value, label]) => ({ value, label })),
+  }
+})
+const featuredCities = computed(() => choices.value.location.slice(0, 6))
+const selectedCity = computed(() => result.value?.canonicalLocation || query.value.location)
+function choiceLabel(key: PickerKey) {
+  const selected = key === 'location' ? selectedCity.value : query.value[key]
+  return choices.value[key].find(choice => choice.value === selected)?.label ?? ''
+}
+function choose(value: string) {
+  if (picker.value) filter(picker.value, value)
+  picker.value = null
+}
+function switchView(companies: boolean) {
+  if (companies === companyView.value) return
+  picker.value = null; moreFilters.value = false
+  void router.push({ path: '/opportunities', query: companies ? { view: 'companies' } : {} })
+}
 
 function detailLink(job: Opportunity) { return { path: `/opportunities/${encodeURIComponent(job.id)}`, query: { ...route.query } } }
 function updateQuery(patch: Record<string, string | number | boolean | undefined>, resetPage = true) {
   const next = { ...route.query }
+  delete next.country
   if (resetPage) delete next.page
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined || value === '' || value === false || key === 'page' && value === 1 || key === 'availability' && value === 'all') delete next[key]
@@ -81,18 +128,17 @@ function updateQuery(patch: Record<string, string | number | boolean | undefined
 function filter(key: string, value: string | boolean) { void updateQuery({ [key]: value, q: searchText.value.trim() || undefined }) }
 function clearFilters() { void router.push({ path: '/opportunities', query: companyView.value ? { view: 'companies' } : {} }) }
 function chooseCompany(company: string) { void updateQuery({ company, view: undefined, q: undefined }) }
-function optionsContain(values: { value: string }[] | undefined, value: string | undefined) { return !value || !!values?.some(item => item.value === value) }
 async function loadMetadata() {
   const epoch = ++metadataEpoch, controller = new AbortController(); metadataController?.abort(); metadataController = controller
-  metadataLoading.value = true; metadataError.value = ''; overview.value = null; facets.value = null
-  const [summary, filters] = await Promise.allSettled([
-    api<OpportunityOverview>('/api/opportunities/overview', { signal: controller.signal }),
-    api<OpportunityFilters>('/api/opportunities/filters', { signal: controller.signal }),
-  ])
-  if (!alive || epoch !== metadataEpoch || controller.signal.aborted) return
-  if (summary.status === 'fulfilled') overview.value = summary.value
-  if (filters.status === 'fulfilled') facets.value = filters.value
-  const errors = [summary, filters].flatMap(response => response.status === 'rejected' ? [errorMessage(response.reason)] : []).filter(Boolean)
+  metadataLoading.value = true; metadataError.value = ''
+  const current = () => alive && epoch === metadataEpoch && !controller.signal.aborted
+  const summary = api<OpportunityOverview>('/api/opportunities/overview', { signal: controller.signal })
+    .then(value => { if (current()) overview.value = value })
+  const filters = props.id ? Promise.resolve() : api<OpportunityFilters>('/api/opportunities/filters', { signal: controller.signal })
+    .then(value => { if (current()) facets.value = value })
+  const responses = await Promise.allSettled([summary, filters])
+  if (!current()) return
+  const errors = responses.flatMap(response => response.status === 'rejected' ? [errorMessage(response.reason)] : []).filter(Boolean)
   metadataError.value = [...new Set(errors)].join(' '); metadataLoading.value = false
 }
 async function loadList() {
@@ -139,7 +185,9 @@ async function joinOpportunity(action: 'join' | 'application' = 'join') {
     const response = await api<OpportunityJoinResult>(`/api/opportunities/${encodeURIComponent(job.id)}/${action}`, { method: 'POST', body: JSON.stringify({ expectedRevision: revision }), signal: controller.signal })
     if (!alive || context !== contextEpoch || controller.signal.aborted || props.id !== id || detail.value?.id !== job.id) return
     detail.value = { ...detail.value, bookmark: response.bookmark }
-    joinFeedback.value = action === 'application' ? response.created ? '已新增待投递记录，继续使用现有目标岗位。' : '已找到现有投递记录，没有重复建立。' : response.bookmark.state === 'ready' ? response.created ? '已加入个人求职流程，可以继续准备。' : '个人求职资料已就绪，可以继续准备。' : response.bookmark.state === 'pending' ? '已收到加入回执，正在核对处理进度；不会自动重复提交。' : '上次加入尚未完成，请核对错误后决定是否继续。'
+    if (action === 'application') {
+      joinFeedback.value = response.created ? '待投递记录已建立。' : '已找到你之前的投递记录。'
+    }
     void loadMetadata(); pollAttempts = 0; pollBookmark()
   } catch (cause) {
     if (alive && context === contextEpoch && !controller.signal.aborted) {
@@ -152,36 +200,338 @@ onMounted(() => { void loadMetadata() })
 onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++; detailEpoch++; stopPoll(); metadataController?.abort(); listController?.abort(); detailController?.abort(); joinController?.abort() })
 </script>
 
+
 <template>
   <div class="opportunities-page">
-    <header class="page-header"><div><p class="eyebrow">FIND A PLACE FOR YOUR NEXT CHAPTER</p><h1>{{ id ? '把机会，看得更清楚。' : '岗位大全' }}</h1><p>{{ id ? '核对原文与来源，再决定是否放进自己的求职准备。' : '从企业招聘来源与开放快照里，找到值得认真准备的方向。浏览不需要 AI Key。' }}</p></div><div class="page-actions"><RouterLink v-if="id" class="button secondary small" :to="{ path: '/opportunities', query: { ...route.query } }"><ArrowLeft :size="14"/>返回岗位列表</RouterLink><button type="button" class="button secondary small" :disabled="metadataLoading || listLoading || detailReading || joining" @click="refresh"><RefreshCw :size="14"/>刷新{{ id ? '岗位' : '目录' }}</button></div></header>
-    <section class="opportunity-metrics" aria-label="本站岗位统计"><div><span>本站总收录</span><strong>{{ count(overview?.total) }}</strong></div><div><span>来源仍列出</span><strong>{{ count(overview?.active) }}</strong></div><div><span>收录企业</span><strong>{{ count(overview?.companies) }}</strong></div><div><span>我的加入记录</span><strong>{{ count(overview?.saved) }}</strong></div></section>
-    <p v-if="metadataError" class="error" role="alert">来源统计或筛选目录读取未完成：{{ metadataError }} <button class="text-button" :disabled="metadataLoading" @click="loadMetadata">重新读取</button></p>
-    <details v-if="overview" class="opportunity-sources" :open="sourceIssues || undefined"><summary><span>{{ sourceIssues ? '部分来源尚未就绪或需要留意更新时间' : '查看来源与快照时间' }}</span><span>{{ overview.sources.length }} 个来源 <ChevronDown :size="13"/></span></summary><p>本站同步时间、上游快照和源采集时间分别记录。收录不等于已逐条实时核验官网，请以来源的最新信息为准。</p><div class="opportunity-source-grid"><article v-for="source in overview.sources" :key="source.id"><div class="opportunity-source-title"><strong>{{ source.name }}</strong><span :class="{ warning: ['partial', 'failed'].includes(source.status) }">{{ sourceStatusNames[source.status] }}</span></div><p>{{ source.kind === 'official' ? '官网来源' : '开放快照' }} · {{ source.license }} · 本站 {{ count(source.total) }} 条</p><dl><div><dt>上游快照</dt><dd>{{ date(source.snapshotAt) }}{{ stale(source.snapshotAt) ? ' · 已超过 7 天' : '' }}</dd></div><div><dt>本站成功同步</dt><dd>{{ date(source.lastSuccessAt) }}{{ stale(source.lastSuccessAt) ? ' · 已超过 7 天' : '' }}</dd></div></dl><p v-if="source.error" class="source-failure">{{ source.error }}</p></article></div></details>
     <template v-if="!id">
-      <section class="card opportunity-filter-card" aria-label="岗位筛选"><div class="opportunity-view-tabs" role="group" aria-label="浏览方式"><button type="button" :class="{ active: !companyView }" :aria-pressed="!companyView" @click="updateQuery({ view: undefined })">按岗位</button><button type="button" :class="{ active: companyView }" :aria-pressed="companyView" @click="updateQuery({ view: 'companies' })">按公司</button></div><form class="opportunity-search" @submit.prevent="updateQuery({ q: searchText.trim() || undefined })"><label><Search :size="16"/><input v-model="searchText" :aria-label="companyView ? '搜索公司名称' : '搜索岗位、公司或职责'" :placeholder="companyView ? '搜索公司名称…' : '岗位、公司或职责关键词…'" maxlength="300"/></label><button class="button small">搜索</button></form>
-        <div v-if="!companyView" class="opportunity-filter-grid"><label><span>国家 / 地区</span><select :value="query.country || ''" @change="filter('country', ($event.target as HTMLSelectElement).value)"><option value="">全部</option><option v-if="!optionsContain(facets?.countries, query.country)" :value="query.country">{{ countryLabel(query.country || '') }} · 当前筛选</option><option v-for="item in facets?.countries || []" :key="item.value" :value="item.value">{{ countryLabel(item.value) }}（{{ item.count }}）</option></select></label><label><span>城市 / 地点</span><select :value="query.location || ''" @change="filter('location', ($event.target as HTMLSelectElement).value)"><option value="">全部</option><option v-if="!optionsContain(facets?.locations, query.location)" :value="query.location">{{ locationLabel(query.location || '') }} · 当前筛选</option><option v-for="item in facets?.locations || []" :key="item.value" :value="item.value">{{ locationLabel(item.value) }}（{{ item.count }}）</option></select></label><label><span>公司</span><select :value="query.company || ''" @change="filter('company', ($event.target as HTMLSelectElement).value)"><option value="">全部</option><option v-if="!optionsContain(facets?.companies, query.company)" :value="query.company">{{ query.company }} · 当前筛选</option><option v-for="item in facets?.companies || []" :key="item.value" :value="item.value">{{ item.value }}（{{ item.count }}）</option></select></label><label><span>岗位方向</span><select :value="query.category || ''" @change="filter('category', ($event.target as HTMLSelectElement).value)"><option value="">全部</option><option v-if="!optionsContain(facets?.categories, query.category)" :value="query.category">{{ query.category }} · 当前筛选</option><option v-for="item in facets?.categories || []" :key="item.value" :value="item.value">{{ item.value }}（{{ item.count }}）</option></select></label><label><span>招聘类型</span><select :value="query.recruitmentType || ''" @change="filter('recruitmentType', ($event.target as HTMLSelectElement).value)"><option value="">全部</option><option v-for="(name, value) in recruitmentNames" :key="value" :value="value">{{ name }}</option></select></label><label><span>来源</span><select :value="query.sourceId || ''" @change="filter('sourceId', ($event.target as HTMLSelectElement).value)"><option value="">全部</option><option v-if="query.sourceId && !overview?.sources.some(source => source.id === query.sourceId)" :value="query.sourceId">{{ query.sourceId }} · 当前筛选</option><option v-for="source in overview?.sources || []" :key="source.id" :value="source.id">{{ source.name }}</option></select></label><label><span>岗位状态</span><select :value="query.availability" @change="filter('availability', ($event.target as HTMLSelectElement).value)"><option value="all">全部状态</option><option v-for="(name, value) in availabilityNames" :key="value" :value="value">{{ name }}</option></select></label><label class="opportunity-saved"><input type="checkbox" :checked="query.savedOnly" @change="filter('savedOnly', ($event.target as HTMLInputElement).checked)"/><span>只看我的加入</span></label></div>
-        <p v-else class="fine-print">公司目录数量为全库“来源仍列出 / 待核实”的收录数，不随岗位筛选变化。点击公司再查看它的岗位。</p><p v-if="!companyView" class="fine-print">招聘类型采用来源字段或标题明确标记；未提供的信息保留为未注明。</p><button v-if="hasFilters" type="button" class="text-button" @click="clearFilters">清除筛选</button>
+      <header class="catalog-header">
+        <div>
+          <h1>岗位大全</h1>
+          <p class="catalog-totals" aria-label="中国岗位统计">国内收录 <strong>{{ count(overview?.total) }}</strong> 个岗位，来自 <strong>{{ count(overview?.companies) }}</strong> 家企业。</p>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="button secondary" aria-controls="catalog-sources" :aria-expanded="showSources" @click="showSources = !showSources">
+            <Building2 :size="17"/> 招聘来源<span v-if="overview">（{{ overview.sources.length }}）</span><span v-if="sourceIssues" class="source-alert" aria-label="部分来源需要核对"></span><ChevronDown :size="15" :class="{ rotated: showSources }"/>
+          </button>
+          <button type="button" class="icon-button refresh-catalog" aria-label="刷新岗位目录" title="刷新岗位目录" :disabled="metadataLoading || listLoading" @click="refresh"><RefreshCw :size="18"/></button>
+        </div>
+      </header>
+      <section v-if="showSources" id="catalog-sources" class="sources-panel" aria-label="招聘来源详情">
+        <p v-if="!overview" class="fine-print">正在读取来源信息…</p>
+        <template v-else>
+          <p class="panel-intro">本次仍由来源列出 {{ count(overview.active) }} 个岗位。打开原招聘页可核对最新状态。</p>
+          <div class="source-grid">
+            <article v-for="source in overview.sources" :key="source.id">
+              <div class="source-heading"><a :href="source.homepage" target="_blank" rel="noopener noreferrer">{{ sourceName(source.name) }} <ExternalLink :size="14"/></a><span>{{ count(source.total) }} 个</span></div>
+              <p>{{ count(source.companies) }} 家企业 · {{ source.kind === 'official' ? '企业官网' : '开放快照' }} · {{ sourceStatusNames[source.status] }}</p>
+              <p>{{ source.kind === 'official' ? '采集' : '快照' }} {{ date(source.snapshotAt) }}{{ stale(source.snapshotAt) ? '（超过七天）' : '' }} · 同步 {{ date(source.lastSuccessAt) }}</p>
+              <p v-if="source.error" class="source-warning">{{ source.error }}</p>
+            </article>
+          </div>
+        </template>
       </section>
-      <div class="opportunity-result-heading"><p>{{ companyView ? '公司目录' : '当前筛选' }} · {{ listLoading || companyView && metadataLoading ? '读取中…' : listError || companyView && !facets ? '读取未完成' : `${count(total)} ${companyView ? '家企业' : '条岗位'}` }}</p><label>每页 <select :value="query.pageSize" aria-label="每页显示数量" @change="updateQuery({ pageSize: Number(($event.target as HTMLSelectElement).value) })"><option v-if="![20, 50, 100].includes(query.pageSize)" :value="query.pageSize">{{ query.pageSize }}</option><option :value="20">20</option><option :value="50">50</option><option :value="100">100</option></select> 条</label></div>
-      <p v-if="listError" class="error" role="alert">{{ listError }} <button class="text-button" :disabled="listLoading" @click="loadList">重新读取岗位</button></p>
-      <div v-if="listLoading || companyView && metadataLoading" class="loading-state"><LoaderCircle class="spin" :size="18"/>正在读取{{ companyView ? '公司目录' : '岗位' }}…</div>
-      <section v-else-if="companyView && facets" class="opportunity-companies"><button v-for="company in visibleCompanies" :key="company.value" type="button" class="card opportunity-company" @click="chooseCompany(company.value)"><span class="company-symbol">{{ company.value.slice(0, 1) }}</span><div><h2>{{ company.value }}</h2><p>全库 {{ count(company.count) }} 条 · 来源仍列出 / 待核实</p></div><ArrowRight :size="15"/></button><div v-if="!visibleCompanies.length" class="card empty-state"><Building2 :size="35"/><h2>没有匹配的公司</h2><p>换个公司名称，或返回第一页查看。</p><button class="button secondary" @click="updateQuery({ page: 1 }, false)">返回第一页</button></div></section>
-      <ul v-else-if="!companyView && result?.items.length" class="opportunity-list"><li v-for="job in result.items" :key="job.id" class="card opportunity-row"><div class="opportunity-row-title"><div><RouterLink :to="detailLink(job)" class="opportunity-title">{{ job.title }}</RouterLink><p class="opportunity-company-name"><Building2 :size="12"/>{{ job.company }}</p></div><strong class="opportunity-salary">{{ job.salary || '薪资未注明' }}</strong></div><div class="opportunity-tags"><span><MapPin :size="11"/>{{ job.locations.map(locationLabel).join('、') || '地点未注明' }}</span><span>{{ recruitmentNames[job.recruitmentType] }}</span><span>{{ job.category || '方向未注明' }}</span><span>{{ job.experience || '经验未注明' }}</span><span>{{ job.education || '学历未注明' }}</span><span :class="['opportunity-state', job.availability]">{{ availabilityNames[job.availability] }}</span><span v-if="job.bookmark?.state === 'ready' && job.bookmark.importedRevision > 0" class="joined-tag">已加入</span><span v-else-if="job.bookmark">{{ job.bookmark.importedRevision === 0 ? '个人副本已删除' : job.bookmark.state === 'pending' ? '加入处理中' : '加入待继续' }}</span></div><p class="opportunity-summary">{{ job.summary || '来源未提供摘要，打开详情核对原文。' }}</p><div class="opportunity-row-footer"><p>{{ job.sourceName }}<span>来源发布 {{ date(job.postedAt) }}</span></p><div><a v-if="sourceUrl(job)" :href="sourceUrl(job)" target="_blank" rel="noopener noreferrer">{{ sourceLabel(job) }} <ExternalLink :size="11"/></a><RouterLink :to="detailLink(job)">查看岗位 <ArrowRight :size="12"/></RouterLink></div></div></li></ul>
-      <section v-else-if="!companyView && result && !listError" class="card empty-state"><FileText :size="36"/><h2>{{ overview?.total === 0 && !hasFilters ? '岗位目录正在准备' : '没有符合当前条件的岗位' }}</h2><p>{{ overview?.total === 0 && !hasFilters ? '尚未有已同步的岗位，来源准备完成后会显示在这里。' : '试着减少筛选条件，换个关键词，或返回第一页。' }}</p><div class="row"><button class="button secondary" @click="clearFilters">清除筛选</button><button class="button secondary" @click="updateQuery({ page: 1 }, false)">返回第一页</button></div></section>
-      <nav v-if="!listLoading && !listError && total > 0" class="opportunity-pagination" aria-label="岗位分页"><button class="button secondary small" :disabled="query.page <= 1" @click="updateQuery({ page: query.page - 1 }, false)">上一页</button><span>第 {{ query.page }} / {{ totalPages }} 页 · 共 {{ count(total) }} {{ companyView ? '家' : '条' }}</span><button class="button secondary small" :disabled="query.page >= totalPages" @click="updateQuery({ page: query.page + 1 }, false)">下一页</button></nav>
+      <p v-if="metadataError" class="error" role="alert">{{ metadataError }} <button class="text-button" @click="loadMetadata">重新读取来源和筛选项</button></p>
+
+      <section class="discovery-tools" aria-label="岗位筛选">
+        <div class="browse-modes">
+          <div class="view-tabs" role="group" aria-label="浏览方式">
+            <button type="button" :aria-pressed="!companyView" @click="switchView(false)">按岗位</button>
+            <button type="button" :aria-pressed="companyView" @click="switchView(true)">按公司</button>
+          </div>
+          <label v-if="!companyView" class="saved-filter"><input type="checkbox" :checked="query.savedOnly" @change="filter('savedOnly', ($event.target as HTMLInputElement).checked)"/><Bookmark :size="15"/> 只看我加入的</label>
+        </div>
+        <form class="opportunity-search" @submit.prevent="updateQuery({ q: searchText.trim() || undefined })">
+          <label>
+            <Search :size="21" aria-hidden="true"/>
+            <input v-model="searchText" type="search" :aria-label="companyView ? '搜索公司名称' : '搜索岗位、公司或职责'" :placeholder="companyView ? '输入公司名称' : '搜索岗位、公司或职责'" maxlength="300"/>
+          </label>
+          <button class="button">搜索</button>
+        </form>
+        <div v-if="!companyView" class="filter-lines">
+          <div class="filter-line city-line">
+            <span class="line-label" id="catalog-city">工作城市</span>
+            <div class="filter-options" role="group" aria-labelledby="catalog-city">
+              <button class="choice-chip" type="button" :aria-pressed="!query.location" @click="filter('location', '')">全国</button>
+              <button v-for="(city, index) in featuredCities" :key="city.value" type="button" :class="['choice-chip', { 'optional-city': index > 2 }]" :aria-pressed="selectedCity === city.value" @click="filter('location', city.value)">{{ city.label }}</button>
+              <button type="button" class="choose-more" aria-haspopup="dialog" :disabled="!facets" :class="{ chosen: selectedCity && !featuredCities.some(city => city.value === selectedCity) }" @click="picker = 'location'">{{ selectedCity && !featuredCities.some(city => city.value === selectedCity) ? choiceLabel('location') || '所选城市' : '更多城市' }} <ChevronDown :size="15"/></button>
+            </div>
+          </div>
+          <div class="filter-line">
+            <span class="line-label" id="catalog-type">招聘类型</span>
+            <div class="filter-options" role="group" aria-labelledby="catalog-type">
+              <button v-for="type in recruitmentTabs" :key="type.value" type="button" class="choice-chip" :aria-pressed="(query.recruitmentType || '') === type.value" @click="filter('recruitmentType', type.value)">{{ type.label }}</button>
+            </div>
+          </div>
+          <div class="more-line">
+            <button type="button" class="more-toggle" :aria-expanded="moreFilters" aria-controls="catalog-more" @click="moreFilters = !moreFilters">
+              <ListFilter :size="16"/> 更多筛选<span v-if="advancedCount">（{{ advancedCount }}）</span><ChevronDown :size="14" :class="{ rotated: moreFilters }"/>
+            </button>
+            <button v-if="hasFilters" type="button" class="reset-filter" @click="clearFilters">清除筛选</button>
+          </div>
+          <div v-if="moreFilters" id="catalog-more" class="advanced-options">
+            <button v-for="key in advancedKeys" :key="key" type="button" aria-haspopup="dialog" :disabled="key === 'sourceId' ? !overview : !facets" :class="{ chosen: query[key] && query[key] !== 'all' }" @click="picker = key">
+              {{ choiceLabel(key) || pickerLabels[key] }} <ChevronDown :size="14"/>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <header class="results-header">
+        <h2>{{ companyView ? '公司目录' : '岗位列表' }} <span v-if="!listLoading && !listError && (companyView ? facets : result)">（{{ count(total) }}）</span></h2>
+        <label>每页 <select :value="query.pageSize" aria-label="每页显示数量" @change="updateQuery({ pageSize: Number(($event.target as HTMLSelectElement).value) })">
+          <option v-if="![20, 50, 100].includes(query.pageSize)" :value="query.pageSize">{{ query.pageSize }}</option>
+          <option v-for="size in [20, 50, 100]" :key="size" :value="size">{{ size }}</option>
+        </select> 条</label>
+      </header>
+      <p v-if="listError" class="error" role="alert">{{ listError }} <button class="text-button" @click="loadList">重新读取岗位</button></p>
+      <div v-if="listLoading || companyView && metadataLoading && !facets" class="loading-state"><LoaderCircle class="spin" :size="18"/>读取中…</div>
+      <section v-else-if="companyView && facets" class="opportunity-companies">
+        <button v-for="company in visibleCompanies" :key="company.value" type="button" class="opportunity-company" @click="chooseCompany(company.value)">
+          <span class="company-initial" aria-hidden="true">{{ company.value.slice(0, 1) }}</span>
+          <span><strong>{{ company.value }}</strong><small>{{ count(company.count) }} 个国内岗位</small></span><ArrowRight :size="16"/>
+        </button>
+        <div v-if="!visibleCompanies.length" class="empty-state"><Building2 :size="28"/><h2>没有匹配的公司</h2><button class="button secondary" @click="clearFilters">查看所有公司</button></div>
+      </section>
+      <ul v-else-if="!companyView && result?.items.length" class="opportunity-list">
+        <li v-for="job in result.items" :key="job.id" class="opportunity-row">
+          <div class="job-heading">
+            <h3><RouterLink class="opportunity-title" :to="detailLink(job)">{{ job.title }}</RouterLink></h3>
+            <span v-if="job.salary" class="job-salary">{{ job.salary }}</span>
+          </div>
+          <p class="job-byline"><strong>{{ job.company }}</strong><span v-if="job.locations.length"><MapPin :size="15"/>{{ job.locations.join('、') }}</span></p>
+          <p v-if="job.summary" class="job-summary">{{ job.summary }}</p>
+          <div class="job-tags">
+            <span v-if="job.recruitmentType !== 'unknown'">{{ recruitmentNames[job.recruitmentType] }}</span>
+            <span v-if="job.category">{{ job.category }}</span><span v-if="job.experience">{{ job.experience }}</span><span v-if="job.education">{{ job.education }}</span>
+            <span :class="['state-tag', job.availability]">{{ availabilityNames[job.availability] }}</span>
+            <span v-if="job.bookmark" class="bookmark-tag"><Bookmark :size="13"/>{{ job.bookmark.state === 'ready' ? '已加入' : job.bookmark.importedRevision === 0 ? '个人副本已删除' : '加入待完成' }}</span>
+          </div>
+          <footer class="job-footer">
+            <span>{{ sourceName(job.sourceName) }}<template v-if="job.postedAt || job.sourceUpdatedAt"> · {{ listingDate(job) }}</template></span>
+            <div><a v-if="sourceUrl(job)" :href="sourceUrl(job)" target="_blank" rel="noopener noreferrer">{{ sourceLabel(job) }} <ExternalLink :size="14"/></a><RouterLink :to="detailLink(job)">查看岗位 <ArrowRight :size="15"/></RouterLink></div>
+          </footer>
+        </li>
+      </ul>
+      <section v-else-if="!companyView && result && !listError" class="card empty-state">
+        <FileText :size="32"/><h2>{{ overview?.total === 0 && !hasFilters ? '岗位目录正在准备' : '没有符合条件的岗位' }}</h2>
+        <p>{{ overview?.total === 0 && !hasFilters ? '完成首次来源同步后，国内岗位将显示在这里。' : '试试其他关键词或减少筛选条件。' }}</p>
+        <button class="button secondary" @click="clearFilters">返回全部岗位</button>
+      </section>
+      <nav v-if="!listLoading && !listError && total > 0" class="opportunity-pagination" aria-label="岗位分页">
+        <button class="button secondary" :disabled="query.page <= 1" @click="updateQuery({ page: query.page - 1 }, false)">上一页</button>
+        <span>第 {{ query.page }} / {{ totalPages }} 页</span>
+        <button class="button secondary" :disabled="query.page >= totalPages" @click="updateQuery({ page: query.page + 1 }, false)">下一页</button>
+      </nav>
+      <CatalogPicker v-if="picker" :title="pickerLabels[picker]" :options="choices[picker]" :selected="picker === 'location' ? selectedCity : query[picker] === 'all' ? '' : query[picker]" @choose="choose" @close="picker = null"/>
     </template>
+
     <template v-else>
-      <p v-if="detailError" class="error" role="alert">{{ detailError }}{{ detail ? ' 以下保留上次读取的同一岗位，请刷新核对。' : '' }} <button class="text-button" :disabled="detailReading || joining" @click="refreshDetail">重新读取</button></p>
+      <div class="detail-toolbar">
+        <RouterLink class="back-link" :to="{ path: '/opportunities', query: route.query }"><ArrowLeft :size="17"/> 返回岗位列表</RouterLink>
+        <button class="icon-button" aria-label="刷新岗位" title="刷新岗位" :disabled="detailReading || joining" @click="refresh"><RefreshCw :size="18"/></button>
+      </div>
+      <p v-if="detailError" class="error" role="alert">{{ detailError }} <button class="text-button" :disabled="detailReading || joining" @click="refreshDetail">重新读取</button></p>
       <div v-if="detailReading && !detail" class="loading-state"><LoaderCircle class="spin" :size="18"/>正在读取岗位详情…</div>
-      <div v-if="detail" class="opportunity-detail-grid"><article class="card opportunity-description"><div class="opportunity-detail-heading"><p class="eyebrow">{{ detail.company }}</p><h2>{{ detail.title }}</h2><div class="opportunity-tags"><span><MapPin :size="12"/>{{ detail.locations.map(locationLabel).join('、') || '地点未注明' }}</span><span>{{ recruitmentNames[detail.recruitmentType] }}</span><span :class="['opportunity-state', detail.availability]">{{ availabilityNames[detail.availability] }}</span></div></div><p v-if="detail.availability !== 'active'" class="notice">{{ detail.availability === 'missing' ? '本轮完整来源快照未发现这个岗位，暂时保留原文；这不等于已确认官网关闭。' : detail.availability === 'closed' ? '来源已标记关闭。已有个人准备记录仍保留，可回到原站核对。' : '来源信息的当前有效性待核实，请先到原站确认招聘状态。' }}</p><dl class="opportunity-facts"><div><dt>薪资</dt><dd>{{ detail.salary || '未注明' }}</dd></div><div><dt>经验</dt><dd>{{ detail.experience || '未注明' }}</dd></div><div><dt>学历</dt><dd>{{ detail.education || '未注明' }}</dd></div><div><dt>岗位方向</dt><dd>{{ detail.category || '未注明' }}</dd></div><div><dt>工作性质</dt><dd>{{ detail.employmentType || '未注明' }}</dd></div></dl><section><h3>岗位原文</h3><pre class="opportunity-source-text">{{ detail.description || '来源未提供岗位正文，请通过来源链接进一步核对。' }}</pre></section><section v-if="detail.requirements.trim()"><h3>岗位要求</h3><pre class="opportunity-source-text">{{ detail.requirements }}</pre></section></article>
-        <aside class="opportunity-detail-side"><section class="card opportunity-join"><p class="eyebrow">YOUR OWN NEXT STEP</p><h2>{{ ready ? '已经放进你的准备里。' : '把这个岗位，变成下一步。' }}</h2><p>点击加入后，将复制这份 JD 到你的个人“目标岗位”，并在投递看板建立待准备记录。不会联系招聘方，也不会调用模型。</p><template v-if="ready"><p class="success"><Check :size="14"/>已加入个人求职流程</p><div class="opportunity-ready-links"><RouterLink v-if="bookmark?.documentId" class="button secondary small" :to="{ path: '/jobs', query: { document: bookmark.documentId } }">查看个人岗位 <ArrowRight :size="13"/></RouterLink><RouterLink v-if="bookmark?.documentId" class="button secondary small" :to="{ path: '/rewrite', query: { job: bookmark.documentId } }">按岗位优化简历 <ArrowRight :size="13"/></RouterLink><RouterLink v-if="bookmark?.documentId" class="button secondary small" :to="{ path: '/interview', query: { job: bookmark.documentId } }">按岗位练面试 <ArrowRight :size="13"/></RouterLink><RouterLink v-if="bookmark?.applicationId" class="button secondary small" :to="{ path: '/applications', query: { application: bookmark.applicationId } }">跟进投递记录 <ArrowRight :size="13"/></RouterLink></div><p v-if="!bookmark?.documentId" class="notice">个人岗位暂不可读，请重新读取核对。</p><template v-else-if="!bookmark?.applicationId"><p class="notice">投递记录已删除，个人岗位仍可用于准备。需要继续跟进时，可新增一条待投递记录。</p><button type="button" class="button secondary small" :disabled="joining || detailReading || joinNeedsRead" @click="joinOpportunity('application')">{{ joining ? '正在记录…' : '重新记录投递' }}</button></template></template><template v-else><p v-if="bookmark?.importedRevision === 0" class="notice">之前的个人岗位副本已删除。重新加入会使用当前公共岗位版本，已有投递阶段由原记录保留。</p><p v-if="frozenRevision && frozenRevision !== detail.revision" class="notice">当前公共岗位为第 {{ detail.revision }} 版。继续操作将沿用上次确认的第 {{ frozenRevision }} 版，不替换你的个人内容。</p><p v-if="bookmark?.state === 'pending'" class="notice">上次加入仍在处理中。页面只自动读取进度，不会自动重复提交。{{ pollAttempts >= pollLimit ? '自动核对已暂告一段落，可以手动读取进度。' : '' }}</p><p v-if="bookmark?.error" class="error" role="alert">{{ bookmark.error }}</p><button type="button" class="button opportunity-join-button" :disabled="!canJoin" @click="joinOpportunity()"><LoaderCircle v-if="joining" class="spin" :size="15"/>{{ joining ? '正在加入…' : bookmark && frozenRevision ? '继续上次操作' : '加入求职进程' }}<ArrowRight v-if="!joining" :size="14"/></button><p v-if="detail.availability === 'closed' && !frozenRevision" class="fine-print">来源已标记关闭，当前不能新加入。已有个人记录仍可查看。</p></template><button type="button" class="text-button" :disabled="detailReading || joining" @click="refreshDetail"><RefreshCw :size="13"/> {{ detailReading ? '读取中…' : '读取加入进度 / 核对回执' }}</button><p v-if="joining" class="fine-print">离开页面不会撤销已发出的加入操作，之后可回来读取回执。</p><p v-if="joinError" class="error" role="alert">{{ joinError }}</p><p v-if="joinFeedback" class="success" role="status">{{ joinFeedback }}</p></section>
-          <section class="card opportunity-origin"><h2>来源与时间</h2><p>{{ detail.sourceName }}<span v-if="currentSource"> · {{ currentSource.kind === 'official' ? '官网来源' : '开放快照' }}</span></p><dl><div><dt>来源发布时间</dt><dd>{{ date(detail.postedAt) }}</dd></div><div><dt>来源修改时间</dt><dd>{{ date(detail.sourceUpdatedAt) }}</dd></div><div><dt>源采集时间</dt><dd>{{ date(detail.fetchedAt) }}</dd></div><div><dt>上游快照时间</dt><dd>{{ date(detail.snapshotAt) }}</dd></div><div><dt>本站成功同步</dt><dd>{{ date(currentSource?.lastSuccessAt) }}</dd></div></dl><a v-if="sourceUrl(detail)" class="button secondary small" :href="sourceUrl(detail)" target="_blank" rel="noopener noreferrer">{{ sourceLabel(detail) }} <ExternalLink :size="13"/></a><p v-else class="notice">来源链接暂不可用，请稍后核对。</p><p class="fine-print">{{ detail.sourceLinkKind === 'board' ? '来源没有提供独立详情页，需要在其职位列表中查找岗位。' : '点击后前往原招聘来源，投递由你在原站完成。' }} 快照收录不等于本站逐条实时核验官网。</p></section></aside>
+      <div v-if="detail" class="detail-layout">
+        <article class="opportunity-description">
+          <header>
+            <p class="detail-company">{{ detail.company }}</p><h1>{{ detail.title }}</h1>
+            <div class="job-tags">
+              <span v-if="detail.locations.length"><MapPin :size="14"/>{{ detail.locations.join('、') }}</span>
+              <span v-if="detail.recruitmentType !== 'unknown'">{{ recruitmentNames[detail.recruitmentType] }}</span>
+              <span :class="['state-tag', detail.availability]">{{ availabilityNames[detail.availability] }}</span>
+            </div>
+          </header>
+          <p v-if="detail.availability !== 'active'" class="notice">{{ detail.availability === 'missing' ? '最近一次完整同步未发现这个岗位，请到原站核对招聘状态。' : detail.availability === 'closed' ? '来源已标记关闭。已有的个人准备记录仍可查看。' : '岗位有效性待核实，请到原站确认招聘状态。' }}</p>
+          <dl v-if="detail.salary || detail.experience || detail.education || detail.category || detail.employmentType" class="job-facts">
+            <div v-if="detail.salary"><dt>薪资</dt><dd>{{ detail.salary }}</dd></div><div v-if="detail.experience"><dt>经验</dt><dd>{{ detail.experience }}</dd></div>
+            <div v-if="detail.education"><dt>学历</dt><dd>{{ detail.education }}</dd></div><div v-if="detail.category"><dt>岗位方向</dt><dd>{{ detail.category }}</dd></div>
+            <div v-if="detail.employmentType"><dt>工作性质</dt><dd>{{ detail.employmentType }}</dd></div>
+          </dl>
+          <section><h2>岗位原文</h2><p class="job-text">{{ detail.description || '来源未提供正文，可前往原招聘页查看。' }}</p></section>
+          <section v-if="detail.requirements.trim()"><h2>任职要求</h2><p class="job-text">{{ detail.requirements }}</p></section>
+        </article>
+        <aside class="detail-aside">
+          <section class="preparation-panel">
+            <h2>求职准备</h2>
+            <template v-if="ready">
+              <p class="success joined-success" role="status"><Check :size="16"/> 已加入个人求职流程</p>
+              <div class="ready-links">
+                <RouterLink v-if="bookmark?.documentId" :to="{ path: '/jobs', query: { document: bookmark.documentId } }">查看个人岗位 <ArrowRight :size="16"/></RouterLink>
+                <RouterLink v-if="bookmark?.documentId" :to="{ path: '/rewrite', query: { job: bookmark.documentId } }">按岗位优化简历 <ArrowRight :size="16"/></RouterLink>
+                <RouterLink v-if="bookmark?.documentId" :to="{ path: '/interview', query: { job: bookmark.documentId } }">按岗位练面试 <ArrowRight :size="16"/></RouterLink>
+                <RouterLink v-if="bookmark?.applicationId" :to="{ path: '/applications', query: { application: bookmark.applicationId } }">跟进投递记录 <ArrowRight :size="16"/></RouterLink>
+              </div>
+              <p v-if="!bookmark?.documentId" class="notice">暂时无法读取个人岗位，请刷新核对。</p>
+              <template v-else-if="!bookmark?.applicationId">
+                <p class="notice">投递记录已删除。可以用现有个人岗位重新记一条。</p>
+                <button class="button secondary" :disabled="joining || detailReading || joinNeedsRead" @click="joinOpportunity('application')">{{ joining ? '正在记录…' : '重新记录投递' }}</button>
+              </template>
+            </template>
+            <template v-else>
+              <p>将本版岗位保存到你的个人空间，建立一条待投递记录，用于改写简历和练习面试。</p>
+              <p v-if="bookmark?.importedRevision === 0" class="notice">个人副本已删除。重新加入会保存当前版本，既有投递进度会保留。</p>
+              <p v-if="frozenRevision && frozenRevision !== detail.revision" class="notice">将继续使用上次确认的第 {{ frozenRevision }} 版；公共岗位现为第 {{ detail.revision }} 版。</p>
+              <p v-if="bookmark?.state === 'pending'" class="notice">加入正在处理中。{{ pollAttempts >= pollLimit ? '可手动读取进度。' : '页面会自动读取进度。' }}</p>
+              <p v-if="bookmark?.error" class="error" role="alert">{{ bookmark.error }}</p>
+              <button class="button join-action" :disabled="!canJoin" @click="joinOpportunity()"><Bookmark v-if="!joining" :size="17"/><LoaderCircle v-else class="spin" :size="17"/>{{ joining ? '正在加入…' : bookmark && frozenRevision ? '继续上次操作' : '加入求职进程' }}</button>
+              <p v-if="detail.availability === 'closed' && !frozenRevision" class="fine-print">该岗位已关闭加入入口。</p>
+            </template>
+            <button v-if="bookmark && !ready || joinNeedsRead" class="text-button receipt-refresh" :disabled="detailReading || joining" @click="refreshDetail"><RefreshCw :size="14"/> 读取加入进度</button>
+            <p v-if="joinError" class="error" role="alert">{{ joinError }}</p><p v-if="joinFeedback" class="success" role="status">{{ joinFeedback }}</p>
+          </section>
+          <section class="origin-panel">
+            <h2>招聘来源</h2><p>{{ sourceName(detail.sourceName) }}</p>
+            <dl><div v-if="detail.postedAt"><dt>岗位发布</dt><dd>{{ date(detail.postedAt) }}</dd></div>
+              <div v-if="detail.sourceUpdatedAt"><dt>岗位更新</dt><dd>{{ date(detail.sourceUpdatedAt) }}</dd></div>
+              <div v-if="detail.fetchedAt"><dt>来源采集</dt><dd>{{ date(detail.fetchedAt) }}</dd></div>
+              <div v-if="detail.snapshotAt"><dt>来源快照</dt><dd>{{ date(detail.snapshotAt) }}</dd></div>
+              <div v-if="currentSource?.lastSuccessAt"><dt>最近同步</dt><dd>{{ date(currentSource.lastSuccessAt) }}</dd></div></dl>
+            <a v-if="sourceUrl(detail)" class="button secondary" :href="sourceUrl(detail)" target="_blank" rel="noopener noreferrer">{{ sourceLabel(detail) }} <ExternalLink :size="15"/></a>
+            <p v-if="detail.sourceLinkKind === 'board'" class="fine-print">来源提供职位列表，请在原站搜索岗位名称。</p>
+          </section>
+        </aside>
       </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.opportunities-page{min-width:0}.opportunity-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:20px;padding:22px 7px}.opportunity-metrics>div{display:flex;flex-direction:column;gap:7px;padding:0 23px;border-right:1px solid var(--line)}.opportunity-metrics>div:last-child{border:0}.opportunity-metrics span{font-size:10px;color:var(--muted)}.opportunity-metrics strong{font-family:Georgia,serif;font-size:29px;font-weight:400;color:var(--ink)}.opportunity-sources{border:1px solid var(--line);border-radius:9px;padding:13px 17px;background:var(--soft);margin:0 0 23px;color:var(--muted);font-size:11px}.opportunity-sources>summary{display:flex;justify-content:space-between;align-items:center;gap:16px;list-style:none}.opportunity-sources>summary>span:last-child{display:flex;gap:9px;align-items:center;font-size:10px}.opportunity-sources>p{font-size:10px;line-height:1.9;margin-top:13px}.opportunity-source-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.opportunity-source-grid>article{background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:13px;min-width:0}.opportunity-source-title{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;font-size:10px}.opportunity-source-title strong{font-weight:500;color:var(--ink)}.opportunity-source-title span{font-size:9px;color:var(--success)}.opportunity-source-title .warning{color:var(--danger)}.opportunity-source-grid article>p{font-size:9px;line-height:1.8;margin:7px 0}.opportunity-source-grid dl,.opportunity-origin dl{margin:10px 0}.opportunity-source-grid dl>div,.opportunity-origin dl>div{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:9px}.opportunity-source-grid dd,.opportunity-origin dd{margin:0;text-align:right;overflow-wrap:anywhere}.source-failure{color:var(--danger)}.opportunity-filter-card{padding:19px 22px;margin-bottom:20px}.opportunity-view-tabs{display:flex;gap:7px;border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:17px}.opportunity-view-tabs>button{font-size:12px;color:var(--muted);background:transparent;border:0;padding:7px 18px;min-height:36px}.opportunity-view-tabs>button.active{background:#eaded0;color:var(--primary)}.opportunity-search{display:flex;gap:12px;align-items:stretch}.opportunity-search>label{display:flex;align-items:center;gap:9px;padding:0 13px;background:var(--canvas);border:1px solid var(--line);border-radius:7px;flex:1;min-width:0;color:var(--muted)}.opportunity-search input{border:0;min-height:41px;min-width:0;width:100%;background:transparent;font-size:12px}.opportunity-filter-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-top:19px}.opportunity-filter-grid>label{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:10px;color:var(--muted)}.opportunity-filter-grid select{min-width:0;width:100%;max-width:100%;background:var(--canvas);border:1px solid var(--line);border-radius:6px;min-height:38px;padding:8px;font-size:11px}.opportunity-filter-grid>.opportunity-saved{flex-direction:row;align-items:center;padding-top:15px;gap:8px}.opportunity-saved input{accent-color:var(--primary)}.opportunity-result-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin:20px 0 15px;font-size:11px;color:var(--muted)}.opportunity-result-heading p{margin:0}.opportunity-result-heading select{padding:4px 8px;border:1px solid var(--line);border-radius:5px;background:var(--surface);font-size:11px;margin:0 5px}.opportunity-list{list-style:none;padding:0;margin:0;display:grid;gap:14px}.opportunity-row{padding:22px 24px}.opportunity-row-title{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}.opportunity-title{font-size:17px;font-family:var(--serif);line-height:1.7;overflow-wrap:anywhere}.opportunity-title:hover{color:var(--primary)}.opportunity-company-name{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted);margin:7px 0 0}.opportunity-salary{font-size:12px;font-weight:500;color:var(--primary);max-width:30%;overflow-wrap:anywhere;text-align:right;line-height:1.8}.opportunity-tags{display:flex;gap:6px;flex-wrap:wrap;margin:15px 0 12px}.opportunity-tags>span{display:flex;align-items:center;gap:4px;font-size:9px;line-height:1.7;border:1px solid var(--line);border-radius:4px;padding:3px 7px;background:var(--soft);color:var(--muted);max-width:100%;overflow-wrap:anywhere}.opportunity-tags>.active,.opportunity-tags>.joined-tag{background:#edf3ed;color:var(--success);border-color:#dce7da}.opportunity-tags>.unknown,.opportunity-tags>.missing{background:#f7eee0;color:#9b754b;border-color:#ead9bd}.opportunity-tags>.closed{color:var(--muted);background:#eeece7}.opportunity-summary{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11px;color:var(--muted);line-height:1.9;margin:0 0 16px}.opportunity-row-footer{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;padding-top:13px;border-top:1px solid var(--line)}.opportunity-row-footer>p{font-size:9px;color:var(--muted);margin:0;line-height:1.9}.opportunity-row-footer>p>span{display:block}.opportunity-row-footer>div{display:flex;gap:19px;align-items:center;flex-wrap:wrap}.opportunity-row-footer a{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--primary)}.opportunity-pagination{display:flex;align-items:center;justify-content:center;gap:21px;margin:26px 0 12px;color:var(--muted);font-size:11px}.opportunity-companies{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.opportunity-company{display:flex;align-items:center;gap:14px;text-align:left;padding:20px;width:100%;background:var(--surface)}.opportunity-company>div{flex:1;min-width:0}.opportunity-company h2{font-size:13px;font-weight:500;margin:0 0 6px;line-height:1.8}.opportunity-company p{font-size:9px;color:var(--muted);line-height:1.8;margin:0}.company-symbol{display:grid;place-items:center;width:38px;height:38px;background:var(--soft);border:1px solid var(--line);border-radius:8px;color:var(--primary);font-family:var(--serif);font-size:19px;flex-shrink:0}.opportunity-companies>.empty-state{grid-column:1/-1}.opportunity-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 285px;gap:22px;align-items:start}.opportunity-description{padding:27px}.opportunity-detail-heading{padding-bottom:12px;margin-bottom:20px;border-bottom:1px solid var(--line)}.opportunity-detail-heading>.eyebrow{letter-spacing:1px;font-size:11px}.opportunity-detail-heading h2{font-family:var(--serif);font-size:27px;font-weight:400;line-height:1.6;margin-bottom:12px}.opportunity-facts{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:22px 0;padding:16px;background:var(--soft);border-radius:8px}.opportunity-facts div{min-width:0}.opportunity-facts dt{font-size:9px;color:var(--muted);margin-bottom:5px}.opportunity-facts dd{font-size:11px;margin:0;line-height:1.9;overflow-wrap:anywhere}.opportunity-description>section{margin-top:26px}.opportunity-description h3{font-size:13px;font-weight:500}.opportunity-source-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12px;line-height:2;color:var(--body);margin:0}.opportunity-detail-side{position:sticky;top:20px;display:grid;gap:17px}.opportunity-detail-side>.card{padding:21px}.opportunity-join h2{font-family:var(--serif);font-size:23px;line-height:1.6;font-weight:400;margin-bottom:14px}.opportunity-join>p:not(.eyebrow,.error,.success,.notice){font-size:11px;line-height:1.9;color:var(--muted)}.opportunity-join .eyebrow{font-size:9px;letter-spacing:1.6px}.opportunity-join .notice{font-size:10px;padding:11px 12px}.opportunity-join .error,.opportunity-join .success{font-size:10px}.opportunity-join-button{width:100%;font-size:11px}.opportunity-join>.text-button{font-size:10px;display:flex;gap:7px;align-items:center;margin-top:9px}.opportunity-ready-links{display:grid;gap:8px}.opportunity-ready-links>.button{justify-content:space-between;font-size:10px}.opportunity-origin h2{font-size:13px}.opportunity-origin>p{font-size:11px;color:var(--muted)}.opportunity-origin dt{color:var(--muted)}.opportunity-origin>.button{width:100%;margin-top:9px;font-size:10px}.opportunity-origin>.fine-print{font-size:9px;line-height:1.9;margin-bottom:0}.empty-state>.row{justify-content:center}@media(max-width:1100px){.opportunity-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.opportunity-detail-grid{grid-template-columns:minmax(0,1fr) 250px;gap:17px}.opportunity-description{padding:23px}.opportunity-metrics>div{padding:0 17px}}@media(max-width:900px){.opportunity-detail-grid{grid-template-columns:1fr}.opportunity-detail-side{position:static;grid-template-columns:1fr 1fr}.opportunity-source-grid{grid-template-columns:1fr}.opportunity-origin{align-self:start}}@media(max-width:600px){.opportunity-metrics{padding:17px 0;row-gap:21px;grid-template-columns:repeat(2,minmax(0,1fr))}.opportunity-metrics>div:nth-child(2){border:0}.opportunity-metrics strong{font-size:27px}.opportunity-filter-card{padding:17px}.opportunity-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.opportunity-filter-grid>.opportunity-saved{padding-top:17px;font-size:10px}.opportunity-row{padding:20px 18px}.opportunity-row-title{gap:12px;flex-direction:column}.opportunity-salary{max-width:100%;text-align:left}.opportunity-title{font-size:19px}.opportunity-row-footer{align-items:flex-start;flex-direction:column}.opportunity-companies{grid-template-columns:1fr}.opportunity-pagination{gap:10px;font-size:10px}.opportunity-detail-side{grid-template-columns:1fr}.opportunity-detail-heading h2{font-size:25px}.opportunity-description{padding:21px}.opportunity-source-grid dl>div{align-items:flex-start}.opportunity-sources{padding:13px}.opportunity-sources>summary{font-size:10px}.opportunity-sources>summary>span:last-child{font-size:9px;white-space:nowrap}.opportunity-result-heading{font-size:10px}}
+.opportunities-page { min-width: 0; container: discovery / inline-size; }
+.catalog-header, .results-header, .browse-modes, .job-heading, .job-footer, .detail-toolbar, .source-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+}
+.catalog-header { align-items: flex-start; margin-bottom: clamp(1.25rem, 2.4vw, 2rem); }
+.catalog-header h1, .opportunity-description h1 { margin: 0; color: var(--ink); font: 400 var(--text-page)/1.34 var(--serif); overflow-wrap: anywhere; }
+.catalog-totals { margin: .5rem 0 0; color: var(--muted); font-size: var(--text-body); line-height: 1.65; }
+.catalog-totals strong { color: var(--body); font-weight: 550; font-variant-numeric: tabular-nums; }
+.header-actions, .filter-options, .advanced-options, .more-line, .job-tags, .job-byline, .job-footer>div, .detail-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.header-actions { flex-wrap: nowrap; }
+.header-actions .button, .refresh-catalog { flex-shrink: 0; }
+.source-alert { width: .5rem; height: .5rem; border-radius: 50%; background: #a07530; }
+.rotated { transform: rotate(180deg); }
+.sources-panel, .discovery-tools, .opportunity-row, .opportunity-company, .opportunity-description, .preparation-panel, .origin-panel {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+}
+.sources-panel { padding: 1.25rem 1.5rem; margin-bottom: 1rem; }
+.panel-intro { margin: 0 0 1rem; color: var(--body); }
+.source-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1.25rem; }
+.source-grid article { border-top: 1px solid var(--line); padding-top: .8rem; min-width: 0; }
+.source-grid p { color: var(--muted); font-size: var(--text-secondary); margin: .35rem 0 0; line-height: 1.65; }
+.source-grid .source-warning { color: #805c24; }
+.source-heading { align-items: baseline; flex-wrap: wrap; gap: .35rem; }
+.source-heading a { color: var(--primary); font-size: var(--text-body); font-weight: 500; }
+.source-heading span { font-size: var(--text-secondary); }
+.discovery-tools { padding: 0 clamp(1rem, 1.6vw, 1.6rem) 1rem; }
+.browse-modes { gap: .5rem; border-bottom: 1px solid var(--line); }
+.view-tabs { display: flex; gap: 1.5rem; }
+.view-tabs button { border-radius: 0; min-height: 48px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--text-body); padding: .65rem .1rem; margin-bottom: -1px; }
+.view-tabs button[aria-pressed="true"] { color: var(--primary); font-weight: 600; border-color: var(--primary); }
+.saved-filter { display: flex; align-items: center; gap: .4rem; min-height: 44px; cursor: pointer; color: var(--body); font-size: var(--text-secondary); }
+.saved-filter input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--primary); }
+.opportunity-search { display: flex; align-items: stretch; gap: .65rem; margin: 1.1rem 0 .75rem; }
+.opportunity-search label { display: flex; align-items: center; flex: 1; min-width: 0; gap: .7rem; min-height: 48px; padding: 0 .9rem; color: var(--muted); background: var(--canvas); border: 1px solid #d8d0c5; border-radius: 8px; }
+.opportunity-search label:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+.opportunity-search svg { flex-shrink: 0; }
+.opportunity-search input { border: 0; outline: 0; min-width: 0; width: 100%; color: var(--ink); background: transparent; font-size: var(--text-body); }
+.opportunity-search .button { min-width: 5.25rem; font-size: var(--text-body); }
+.filter-lines { display: grid; gap: .35rem; }
+.filter-line { display: grid; grid-template-columns: 4.5rem minmax(0,1fr); align-items: baseline; gap: .5rem; }
+.line-label { color: var(--muted); font-size: var(--text-secondary); }
+.filter-options { gap: .15rem .35rem; }
+.choice-chip, .choose-more, .more-toggle, .reset-filter, .advanced-options button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 38px; border: 1px solid transparent;
+  border-radius: 7px; padding: .4rem .8rem; color: var(--body); background: transparent; font-size: var(--text-control); line-height: 1.4;
+}
+.choice-chip:hover, .choose-more:hover, .more-toggle:hover { background: var(--soft); }
+.choice-chip[aria-pressed="true"], .choose-more.chosen, .advanced-options .chosen { color: var(--primary); background: #f3e6db; font-weight: 550; }
+.more-line { justify-content: space-between; margin-top: .45rem; border-top: 1px solid var(--line); padding-top: .45rem; }
+.more-toggle, .reset-filter { padding-left: 0; padding-right: .3rem; min-height: 32px; font-size: var(--text-secondary); }
+.reset-filter { color: var(--primary); }
+.advanced-options { padding-top: .3rem; }
+.advanced-options button { padding: .4rem .7rem; border-color: var(--line); max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.results-header { align-items: baseline; margin: 1.5rem 0 .8rem; }
+.results-header h2 { margin: 0; color: var(--ink); font: 400 var(--text-title-lg)/1.5 var(--serif); }
+.results-header h2 span { font: 400 var(--text-secondary)/1.5 var(--sans, sans-serif); color: var(--muted); }
+.results-header label { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; color: var(--muted); font-size: var(--text-secondary); }
+.results-header select { min-height: 36px; padding: .2rem .4rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: var(--text-control); }
+.opportunity-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 1rem; }
+.opportunity-row { min-width: 0; display: flex; flex-direction: column; padding: 1.25rem 1.4rem .8rem; }
+.job-heading { align-items: baseline; }
+.job-heading h3 { font: 500 var(--text-title-md)/1.55 var(--serif); margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.opportunity-title:hover, .back-link:hover, .source-heading a:hover { color: var(--primary); text-decoration: underline; }
+.job-salary { color: var(--primary); font-weight: 550; font-size: var(--text-body); overflow-wrap: anywhere; }
+.job-byline { margin: .4rem 0 .65rem; gap: .25rem 1rem; color: var(--muted); font-size: var(--text-secondary); overflow-wrap: anywhere; }
+.job-byline strong { color: var(--body); font-weight: 500; font-size: var(--text-body); }
+.job-byline span, .job-tags span, .back-link, .job-footer a, .joined-success, .receipt-refresh { display: inline-flex; align-items: center; gap: .3rem; }
+.job-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: var(--body); font-size: var(--text-body); line-height: 1.65; margin: 0 0 .7rem; }
+.job-tags { gap: .35rem; }
+.job-tags span { max-width: 100%; overflow-wrap: anywhere; border-radius: 5px; background: var(--soft); color: var(--body); padding: .15rem .5rem; font-size: var(--text-caption); line-height: 1.6; }
+.job-tags .active, .job-tags .bookmark-tag { color: #396344; background: #edf2ea; }
+.job-tags .unknown, .job-tags .missing { color: #79591f; background: #f7eedc; }
+.job-footer { margin-top: auto; padding-top: .8rem; align-items: center; flex-wrap: wrap; gap: .3rem 1rem; font-size: var(--text-secondary); }
+.job-footer>span { color: var(--muted); overflow-wrap: anywhere; }
+.job-footer>div { gap: 1rem; }
+.job-footer a { min-height: 38px; color: var(--primary); }
+.job-footer a:last-child { font-weight: 550; }
+.opportunity-companies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+.opportunity-company { display: flex; align-items: center; gap: .8rem; text-align: left; padding: 1.1rem; color: var(--ink); }
+.opportunity-company>span:nth-child(2) { flex: 1; min-width: 0; }
+.opportunity-company strong, .opportunity-company small { display: block; overflow-wrap: anywhere; }
+.opportunity-company strong { font-size: var(--text-body); font-weight: 550; }
+.opportunity-company small { margin-top: .25rem; color: var(--muted); font-size: var(--text-secondary); }
+.company-initial { display: grid; flex: 0 0 2.7rem; height: 2.7rem; place-items: center; border-radius: .55rem; background: var(--soft); color: var(--primary); font: 400 var(--text-title-md)/1 var(--serif); }
+.opportunity-pagination { display: flex; align-items: center; justify-content: center; gap: 1.1rem; margin: 1.5rem 0; color: var(--muted); font-size: var(--text-secondary); }
+.detail-toolbar { margin-bottom: 1rem; }
+.back-link { min-height: 44px; color: var(--primary); font-size: var(--text-control); }
+.detail-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(18rem,25%); align-items: start; gap: 1.25rem; }
+.opportunity-description { padding: clamp(1.25rem, 2.5vw, 2.4rem); }
+.detail-company { font-size: var(--text-body); color: var(--primary); margin: 0 0 .5rem; }
+.opportunity-description .job-tags { margin: 1rem 0 .2rem; }
+.opportunity-description h2, .detail-aside h2 { font: 400 var(--text-title-lg)/1.5 var(--serif); margin: 0 0 .7rem; }
+.opportunity-description section { margin-top: 1.8rem; }
+.job-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--reading-max); margin: 0; color: var(--body); font-size: var(--text-body); line-height: 1.8; }
+.job-facts { display: flex; flex-wrap: wrap; gap: .7rem 2.5rem; padding: .95rem 1.2rem; background: var(--soft); border-radius: 8px; margin: 1.25rem 0; }
+.job-facts dt, .origin-panel dt { color: var(--muted); font-size: var(--text-secondary); }
+.job-facts dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+.detail-aside { display: grid; gap: 1rem; position: sticky; top: 1rem; min-width: 0; }
+.preparation-panel, .origin-panel { min-width: 0; padding: 1.25rem; }
+.preparation-panel>p:not(.notice,.error,.success,.fine-print), .origin-panel>p { font-size: var(--text-body); line-height: 1.65; color: var(--body); }
+.join-action, .origin-panel>.button { width: 100%; }
+.joined-success { margin: 0 0 .7rem; width: 100%; }
+.ready-links { display: grid; }
+.ready-links a { display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: .75rem; border-bottom: 1px solid var(--line); color: var(--ink); font-size: var(--text-control); }
+.ready-links a:hover { color: var(--primary); }
+.receipt-refresh { margin-top: .6rem; }
+.origin-panel dl { display: grid; gap: .5rem; margin: .8rem 0 1.2rem; font-size: var(--text-secondary); }
+.origin-panel dl div { display: flex; justify-content: space-between; gap: .75rem; }
+.origin-panel dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+@container discovery (min-width: 64rem) { .opportunity-list { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@container discovery (max-width: 56rem) {
+  .detail-layout { grid-template-columns: 1fr; }
+  .detail-aside { position: static; grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 600px) {
+  .catalog-header { flex-wrap: wrap; gap: .7rem; }
+  .header-actions { gap: .25rem; }
+  .sources-panel { padding: 1rem; }
+  .discovery-tools { padding: 0 .85rem .55rem; }
+  .view-tabs { gap: 1rem; }
+  .saved-filter { gap: .25rem; }
+  .saved-filter svg { display: none; }
+  .opportunity-search { gap: .4rem; margin-top: .8rem; }
+  .opportunity-search label { padding: 0 .6rem; gap: .35rem; }
+  .opportunity-search .button { min-width: 3.5rem; padding-inline: .65rem; }
+  .filter-line { display: flex; align-items: flex-start; gap: .15rem; flex-direction: column; }
+  .line-label { margin-top: .2rem; }
+  .filter-options { gap: .1rem; }
+  .choice-chip, .choose-more, .more-toggle, .reset-filter, .advanced-options button, .job-footer a, .results-header select { min-height: 44px; }
+  .choice-chip, .choose-more { padding-inline: .55rem; }
+  .city-line .optional-city:not([aria-pressed="true"]) { display: none; }
+  .more-line { margin-top: .1rem; padding-top: .1rem; }
+  .results-header { margin: 1rem 0 .55rem; gap: .3rem; }
+  .opportunity-row { padding: 1rem 1rem .6rem; }
+  .job-heading { flex-wrap: wrap; gap: .15rem; }
+  .detail-aside { grid-template-columns: 1fr; }
+}
 </style>

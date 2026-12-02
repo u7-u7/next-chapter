@@ -44,13 +44,13 @@
 这些接口均需上述登录与空间标记，但浏览、筛选、加入和重新记录投递都不需要模型 Key，不调用 AI。公共岗位内容共享，`bookmark` 只返回当前账号的私人回执；类型见 `shared/opportunities.ts`。
 
 - GET /api/opportunities → `OpportunityPage`：`{items,total,page,pageSize}`。列表含摘要及本人回执，不含完整 JD。
-- GET /api/opportunities/overview → `OpportunityOverview`：`{total,active,companies,saved,sources}`，统计来自本站数据库；saved 是本人的加入回执数，包含未完成记录。
-- GET /api/opportunities/filters → `OpportunityFilters`：countries/companies/locations/categories/recruitmentTypes，每项为 `{value,count}`。数量基于全库 active/unknown 岗位，不随当前筛选改变。
-- GET /api/opportunities/:id → `OpportunityDetail`：含 description/requirements、来源与各类时间、当前账号的 bookmark。会核对 ready 回执关联的私人岗位；确已删除、不可访问或未就绪时撤销该关联，临时依赖故障不当作删除。
+- GET /api/opportunities/overview → `OpportunityOverview`：`{total,active,companies,saved,sources}`，统计范围为国内公共目录。每个来源的 total、active、companies 分别为其国内岗位数、来源仍列出数和去重公司名称数。saved 只统计本人在这个目录内的回执，包含未完成记录。
+- GET /api/opportunities/filters → `OpportunityFilters`：companies/locations/categories/recruitmentTypes，每项为 `{value,count}`。locations 返回中文城市，同一岗位在同一城市只计一次。各项覆盖国内目录的全部状态，countries 保留为空数组以兼容旧客户端。
+- GET /api/opportunities/:id → `OpportunityDetail`：含 description/requirements、来源与各类时间、当前账号的 bookmark。中国目录范围外的公开编号在查询和加入接口返回 404。会核对 ready 回执关联的私人岗位；确已删除、不可访问或未就绪时撤销该关联，临时依赖故障不当作删除。
 - POST /api/opportunities/:id/join `{expectedRevision}` → `OpportunityJoinResult`：`{bookmark,created}`。ready 返回 200，pending 返回 202；明确执行私人 JD 导入和待投递记录创建，不联系招聘方。
 - POST /api/opportunities/:id/application `{expectedRevision}` → 同一结果结构，200。仅在私人岗位已就绪时，明确恢复被删除的投递记录；复用已有投递则 `created=false`，不重新导入 JD，不改变既有跟进阶段。
 
-列表可用参数：`q`（最多 300 字符，搜索岗位名/公司/正文）、`country`、`location`、`company`、`category`、`recruitmentType=social|campus|internship|unknown`、`sourceId`、`availability=active|unknown|missing|closed|all`、`savedOnly=true|false|1|0`、`page`、`pageSize`。默认 all / 第 1 页 / 每页 20 条；page 为 1–100000，pageSize 为 1–100。除关键词外，分类、公司和地点等按返回字段精确筛选；非法或额外参数返回 422。所有 :id 均为 UUID。
+列表可用参数：`q`（最多 300 字符，搜索岗位名/公司/正文）、`location`、`company`、`category`、`recruitmentType=social|campus|internship|unknown`、`sourceId`、`availability=active|unknown|missing|closed|all`、`savedOnly=true|false|1|0`、`page`、`pageSize`。默认 all / 第 1 页 / 每页 20 条；page 为 1–100000，pageSize 为 1–100。除关键词外，分类、公司和地点等按返回字段精确筛选；非法或额外参数返回 422。所有 :id 均为 UUID。旧参数 `country` 不再切换目录范围。能唯一识别的旧城市拼写仍可筛选，如 `location=Shanghai`，此时列表另返回 `canonicalLocation: "上海"`。列表按来源发布或更新的周倒序，同周用稳定的岗位 ID 分页。
 
 `expectedRevision` 在两个写接口中都必须为正整数，但含义不同：
 

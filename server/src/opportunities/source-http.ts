@@ -3,8 +3,9 @@ import https from 'node:https'
 import { Readable, Transform } from 'node:stream'
 import { AppError } from '../errors.js'
 import { providerAddressAllowed } from '../provider-transport.js'
+import { sourceResponseLimit, stapplyPolicies } from './source-policy.js'
 
-const slices = new Set(['feishu_hire', 'jd', 'bytedance', 'beisen_legacy'])
+const slices = new Set(Object.keys(stapplyPolicies))
 export interface SourceHttpOptions { signal: AbortSignal; maxBytes: number; timeoutMs?: number }
 export interface SourceResponse { body: Readable; status: number; contentLength: number | null }
 export type SourceHttp = (url: string, options: SourceHttpOptions) => Promise<SourceResponse>
@@ -15,7 +16,7 @@ export function validateSourceUrl(raw: string): URL {
   try { url = new URL(raw) } catch { throw new AppError(502, 'job_source_url', '岗位来源地址不符合已注册配置。') }
   if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.port && url.port !== '443' || /[\\\x00-\x20\x7f]/.test(raw)) throw new AppError(502, 'job_source_url', '岗位来源地址不符合已注册配置。')
   const csv = /^\/jobs\/v1\/([^/]+)\/jobs\.csv$/.exec(url.pathname)
-  const storage = url.hostname === 'storage.stapply.ai' && !url.search && (url.pathname === '/jobs/v1/manifest.json' || !!csv && slices.has(csv[1] ?? ''))
+  const storage = url.hostname === 'storage.stapply.ai' && !url.search && (url.pathname === '/jobs/v1/manifest.json' || url.pathname === '/jobs/v1/moka/companies.csv' || !!csv && slices.has(csv[1] ?? ''))
   const tencent = url.hostname === 'careers.tencent.com' && url.pathname === '/tencentcareer/api/post/Query' && raw.length <= 3000
   if (!storage && !tencent) throw new AppError(502, 'job_source_url', '岗位来源地址不在已注册的公开接口中。')
   return url
@@ -40,6 +41,7 @@ async function publicAddress(url: URL, signal: AbortSignal) {
 
 export const sourceHttp: SourceHttp = async (raw, options) => {
   const url = validateSourceUrl(raw)
+  const maxBytes = Math.min(options.maxBytes, sourceResponseLimit(url))
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 90_000)])
   const address = await publicAddress(url, signal)
   signal.throwIfAborted()
@@ -55,13 +57,13 @@ export const sourceHttp: SourceHttp = async (raw, options) => {
       const status = response.statusCode ?? 502
       const length = response.headers['content-length'] ? Number(response.headers['content-length']) : null
       const encoding = response.headers['content-encoding']
-      if (status < 200 || status >= 300 || encoding && encoding !== 'identity' || length !== null && (!Number.isSafeInteger(length) || length > options.maxBytes)) {
+      if (status < 200 || status >= 300 || encoding && encoding !== 'identity' || length !== null && (!Number.isSafeInteger(length) || length > maxBytes)) {
         response.destroy(); request.destroy(); cleanup()
         reject(new AppError(502, status >= 300 && status < 400 ? 'job_source_redirect' : 'job_source_response', status >= 300 && status < 400 ? '岗位来源发生跳转，本次读取已停止。' : '岗位来源响应状态或大小不符合要求。'))
         return
       }
       let bytes = 0
-      const bounded = new Transform({ transform(chunk: Buffer, _encoding, done) { bytes += chunk.length; done(bytes > options.maxBytes ? new AppError(502, 'job_source_size', '岗位来源内容超过本次读取上限。') : null, chunk) } })
+      const bounded = new Transform({ transform(chunk: Buffer, _encoding, done) { bytes += chunk.length; done(bytes > maxBytes ? new AppError(502, 'job_source_size', '岗位来源内容超过本次读取上限。') : null, chunk) } })
       body = bounded
       response.on('error', error => bounded.destroy(error))
       response.on('aborted', () => bounded.destroy(new AppError(502, 'job_source_interrupted', '岗位来源传输被中断，内容未确认完整。')))
