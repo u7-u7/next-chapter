@@ -1,5 +1,6 @@
 import pg from 'pg'
 import { config } from './config.js'
+import { applyOpportunityMigration } from './opportunities/migration.js'
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 8, connectionTimeoutMillis: 5000 })
 export async function initializeDatabase() {
   // The app owns this schema only. RAG tables and migrations remain service-owned.
@@ -44,6 +45,7 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS app_sessions_owner ON job_assistant.sessions(owner,updated_at DESC);
     CREATE INDEX IF NOT EXISTS app_tasks_owner ON job_assistant.tasks(owner,created_at DESC);
     CREATE INDEX IF NOT EXISTS app_applications_owner ON job_assistant.applications(owner,updated_at DESC);`)
+  await applyOpportunityMigration(pool)
 }
 export async function recoverInterruptedTasks() {
   await pool.query("UPDATE job_assistant.tasks SET status='interrupted',error='服务重启中断了本次任务，请核对已有输出后重新发起。',updated_at=now() WHERE status IN ('queued','running')")

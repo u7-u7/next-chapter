@@ -24,6 +24,12 @@ const starter = '请根据我选中的简历和目标岗位开始一次模拟面
 let alive = true, controller: AbortController | undefined, sessionController: AbortController | undefined
 watch([message, selectedIds], () => { consent.value = false }, { deep: true })
 watch(() => [settings.value?.preferences.revision, provider.value?.revision], () => { consent.value = false })
+function applyJobIntent() {
+  if (sessionId.value || typeof route.query.task === 'string' || typeof route.query.job !== 'string') return
+  const job = documents.value.find(item => item.id === route.query.job && item.kind === 'job' && item.status === 'ready')
+  if (job) selectedIds.value = [...selectedIds.value.filter(id => documents.value.some(item => item.id === id && item.kind === 'resume')), job.id]
+}
+watch(() => route.query.job, applyJobIntent)
 watch(() => route.query.session, value => {
   const id = typeof value === 'string' ? value : ''
   if (id === sessionId.value) return
@@ -47,7 +53,7 @@ async function load() {
   try {
     const [r, j, s] = await Promise.all([api<{ documents: RagDocument[] }>('/api/documents?kind=resume', { signal: request.signal }), api<{ documents: RagDocument[] }>('/api/documents?kind=job', { signal: request.signal }), api<Settings>('/api/settings', { signal: request.signal })])
     if (!alive || request.signal.aborted) return
-    documents.value = [...r.documents, ...j.documents]; settings.value = s
+    documents.value = [...r.documents, ...j.documents]; settings.value = s; applyJobIntent()
     await loadSessions(); if (sessionId.value) await loadSession(sessionId.value)
   } catch (cause) { if (alive && !request.signal.aborted) error.value = errorMessage(cause) }
   finally { if (alive && !request.signal.aborted) loading.value = false }

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type {
   RagDocument, RagDocumentKind, RagDocumentText, RagHit, RagJobInput,
   RagSearchResult, RagSelection, RagSession, RagUser,
@@ -20,6 +20,16 @@ export class RagError extends Error {
     super(message)
     this.name = 'RagError'
   }
+}
+
+
+function jobPublicationKey(operationKey: string): string {
+  // UUIDv5 in the URL namespace keeps native document/index operations independent and repeatable.
+  const namespace = Buffer.from('6ba7b8119dad11d180b400c04fd430c8', 'hex')
+  const bytes = createHash('sha1').update(namespace).update(`urn:next-chapter:job-index:${operationKey}`).digest().subarray(0, 16)
+  bytes[6] = (bytes[6]! & 15) | 80; bytes[8] = (bytes[8]! & 63) | 128
+  const hex = bytes.toString('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 function object(value: unknown): NativeObject {
@@ -270,15 +280,21 @@ export class RagClient {
     throw new RagError('解析仍在进行，请稍后刷新资料。', 504, 'extraction_pending')
   }
 
-  private async publish(document: RagDocument, extractionRunId?: string): Promise<RagDocument> {
+  private async publish(document: RagDocument, extractionRunId?: string, idempotencyKey: string = randomUUID()): Promise<RagDocument> {
     await this.data('/career/knowledge/sources', { json: {
       document_kind: document.kind, document_id: document.id, version_id: document.versionId,
       ...(extractionRunId ? { extraction_run_id: extractionRunId } : {}),
-      explicit_confirm: true, idempotency_key: randomUUID(),
+      explicit_confirm: true, idempotency_key: idempotencyKey,
     } })
-    const current = await this.document(document.id, document.kind)
-    if (current.status !== 'ready') throw new RagError('原件已保存，但个人检索索引尚未就绪。', 503, 'index_not_ready')
-    return current
+    const deadline = Date.now() + 10000
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const current = await this.document(document.id, document.kind)
+      if (current.status === 'ready') return current
+      if (current.status === 'failed' || Date.now() >= deadline) break
+      // Publication may enqueue indexing; only read its durable state, never publish it again.
+      await new Promise(resolve => setTimeout(resolve, 250))
+    }
+    throw new RagError('原件已保存，但个人检索索引尚未就绪。', 503, 'index_not_ready')
   }
 
   async uploadResume(file: Blob, title: string, filename = 'resume.pdf'): Promise<RagDocument> {
@@ -300,12 +316,18 @@ export class RagClient {
     }
   }
 
-  async createJob(input: RagJobInput): Promise<RagDocument> {
+  async createJob(input: RagJobInput, idempotencyKey?: string): Promise<RagDocument> {
     const mutation = await this.data('/career/jobs', { json: {
-      title: input.title, text: input.text, company: input.company ?? '', location: '', idempotency_key: randomUUID(),
+      title: input.title, text: input.text, company: input.company ?? '', location: '', idempotency_key: idempotencyKey ?? randomUUID(),
     } })
     const document = normalizeDocument(object(mutation.document), [])
-    try { return await this.publish(document) }
+    try {
+      if (idempotencyKey) {
+        const existing = await this.document(document.id, 'job')
+        if (existing.status === 'ready') return existing
+      }
+      return await this.publish(document, undefined, idempotencyKey ? jobPublicationKey(idempotencyKey) : undefined)
+    }
     catch (cause) {
       if (!(cause instanceof RagError)) throw cause
       return { ...document, status: 'failed', error: cause.message }

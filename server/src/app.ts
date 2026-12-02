@@ -12,6 +12,9 @@ import { providerDefinitionSchema } from './provider-config.js'
 import { activityCounts, approve, deleteApplication, getApproved, getSession, listApplications, listApproved, listSessions, saveApplication } from './store.js'
 import { AiService } from './ai/service.js'
 import { exportApproved } from './exports.js'
+import * as opportunities from './opportunities/store.js'
+import { readOpportunityDetail } from './opportunities/read.js'
+import { joinOpportunity, recordOpportunityApplication, invalidateSavedDocument } from './opportunities/join.js'
 import { getResumeTemplate } from '../../shared/resume-templates.js'
 
 interface Actor { owner: string; user: User; rag: RagClient }
@@ -19,6 +22,13 @@ declare module 'fastify' { interface FastifyRequest { actor: Actor | null } }
 const modelKind = z.enum(['resume', 'job'])
 const idSchema = z.string().uuid()
 const preferenceSchema = z.object({ expectedRevision: z.number().int().min(0), providerId: z.string(), modelId: z.string(), allowAi: z.boolean(), dailyLimit: z.number().int().min(0).max(10000) }).strict()
+const opportunityQuerySchema = z.object({
+  q: z.string().trim().max(300).optional(), country: z.string().max(300).optional(), location: z.string().max(2000).optional(),
+  company: z.string().max(2000).optional(), category: z.string().max(300).optional(), sourceId: z.string().max(100).optional(),
+  recruitmentType: z.enum(['social', 'campus', 'internship', 'unknown']).optional(), availability: z.enum(['active', 'unknown', 'missing', 'closed', 'all']).default('all'),
+  savedOnly: z.enum(['true', 'false', '1', '0']).optional().transform(value => value === 'true' || value === '1'),
+  page: z.coerce.number().int().min(1).max(100000).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20),
+}).strict()
 const applicationSchema = z.object({ company: z.string().trim().min(1).max(120), role: z.string().trim().min(1).max(120), status: z.enum(['saved', 'applied', 'interview', 'offer', 'closed']), notes: z.string().max(5000).default(''), nextAt: z.iso.datetime().nullable().default(null) })
 
 function actor(request: FastifyRequest): Actor {
@@ -142,6 +152,19 @@ export async function createApp() {
     const { expectedRevision, ...body } = preferenceSchema.parse(request.body)
     return putPreferences(actor(request).owner, expectedRevision, body)
   })
+  app.get('/api/opportunities', request => opportunities.list(actor(request).owner, opportunityQuerySchema.parse(query(request))))
+  app.get('/api/opportunities/overview', request => opportunities.overview(actor(request).owner))
+  app.get('/api/opportunities/filters', request => { actor(request); return opportunities.filters() })
+  app.get('/api/opportunities/:id', request => { const current = actor(request); return readOpportunityDetail(current.owner, current.rag, idSchema.parse(param(request))) })
+  app.post('/api/opportunities/:id/join', async (request, reply) => {
+    const current = actor(request), body = z.object({ expectedRevision: z.number().int().min(1) }).strict().parse(request.body)
+    const result = await joinOpportunity(current.owner, current.rag, idSchema.parse(param(request)), body.expectedRevision)
+    return reply.status(result.bookmark.state === 'pending' ? 202 : 200).send(result)
+  })
+  app.post('/api/opportunities/:id/application', async request => {
+    const current = actor(request), body = z.object({ expectedRevision: z.number().int().min(1) }).strict().parse(request.body)
+    return recordOpportunityApplication(current.owner, current.rag, idSchema.parse(param(request)), body.expectedRevision)
+  })
   app.get('/api/documents', async request => ({ documents: await actor(request).rag.listDocuments(modelKind.parse(query(request).kind)) }))
   app.post('/api/documents', uploadResume)
   app.post('/api/jobs', request => actor(request).rag.createJob(z.object({ title: z.string().trim().min(1).max(120), text: z.string().min(1).max(20000), company: z.string().max(120).optional() }).strict().parse(request.body)))
@@ -153,6 +176,7 @@ export async function createApp() {
     const active = await pool.query<{ id: string }>("SELECT id FROM job_assistant.tasks WHERE owner=$1 AND status IN ('queued','running') AND input->'documentIds' @> $2::jsonb", [current.owner, JSON.stringify([id])])
     for (const task of active.rows) await ai.cancel(current.owner, task.id)
     await current.rag.deleteDocument(id, kind)
+    if (kind === 'job') await invalidateSavedDocument(current.owner, id)
     await pool.query(`DELETE FROM job_assistant.approved WHERE owner=$1 AND (resume_id=$2 OR task_id IN
       (SELECT id FROM job_assistant.tasks WHERE owner=$1 AND input->'documentIds' @> $3::jsonb))`, [current.owner, id, JSON.stringify([id])])
     await pool.query("UPDATE job_assistant.tasks SET output='',citations='[]',error='引用的资料已删除。',updated_at=now() WHERE owner=$1 AND input->'documentIds' @> $2::jsonb", [current.owner, JSON.stringify([id])])

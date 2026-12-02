@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Plus, Search, List, Columns3, Pencil, Trash2, X, LoaderCircle, RefreshCw, BriefcaseBusiness, CalendarClock, ArrowUpRight } from '@lucide/vue'
+import { useRoute } from 'vue-router'
 import type { Application } from '../../../shared/contracts'
 import { api, ApiError, errorMessage } from '../lib/api'
 import { formatDate, localDateTime } from '../lib/format'
+const route = useRoute()
 const applications = ref<Application[]>([]), loading = ref(true), saving = ref(false), deleting = ref(''), error = ref(''), formError = ref(''), feedback = ref('')
 const view = ref<'board' | 'list'>(window.innerWidth < 700 ? 'list' : 'board'), search = ref(''), editorOpen = ref(false), editing = ref<Application | null>(null)
 const company = ref(''), role = ref(''), status = ref<Application['status']>('saved'), notes = ref(''), nextAt = ref('')
@@ -13,6 +15,11 @@ const stages: { id: Application['status']; name: string; color: string }[] = [
 const filtered = computed(() => applications.value.filter(item => `${item.company} ${item.role}`.toLowerCase().includes(search.value.trim().toLowerCase())))
 const activeCount = computed(() => applications.value.filter(item => item.status !== 'closed').length)
 let alive = true, controller: AbortController | undefined
+watch(() => [route.query.application, loading.value], () => {
+  if (loading.value || typeof route.query.application !== 'string') return
+  const item = applications.value.find(item => item.id === route.query.application)
+  if (item && editing.value?.id !== item.id) open(item)
+})
 function label(value: Application['status']) { return stages.find(item => item.id === value)?.name || value }
 async function load() {
   controller?.abort(); controller = new AbortController(); const request = controller

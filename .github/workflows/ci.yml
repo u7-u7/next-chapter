@@ -21,3 +21,5 @@ jobs:
         env:
           PDF_VALIDATION_PYTHON: python
       - run: python scripts/start-rag.py --help
+      - run: npm run jobs:migrate -- --help
+      - run: npm run jobs:sync -- --help

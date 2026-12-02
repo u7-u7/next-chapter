@@ -2,7 +2,7 @@
 
 独立 Web 与 Node.js BFF；WeKnora 仅通过服务端适配器提供认证、私有资料存储和 RAG，Pi SDK 是唯一 AI 调用层。浏览器不接触底层服务凭据或模型 Key 的旧值。
 
-所有响应直接返回 JSON 数据（不包 success/data）；错误为 `{error:{code,message}}`，所有 /api 请求使用同源 HttpOnly 会话 Cookie。客户端 fetch 使用 credentials: include。运行端口：Web 16200，BFF 18100。
+所有响应直接返回 JSON 数据（不包 success/data）；错误为 `{error:{code,message}}`。除 `/api/auth/*` 外，接口均需有效的同源 HttpOnly `chapter_session` Cookie 和当前账号的 `X-User-Scope: <tenantId>:<userId>`，标记只绑定请求意图，不能替代登录。客户端 fetch 使用 `credentials: include`；未登录返回 401，空间不匹配返回 409，写请求还校验 Origin。运行端口：Web 16200，BFF 18100。
 
 ## 认证
 
@@ -38,6 +38,28 @@
 - POST /api/rag/search `{query,documentIds?:string[]}` → `{query,hits:RagHit[]}`。
 
 每次资料操作由当前用户的底层认证执行，不借 owner token。上传表单应说明资料会建立仅个人可用的检索索引。
+
+## 岗位大全
+
+这些接口均需上述登录与空间标记，但浏览、筛选、加入和重新记录投递都不需要模型 Key，不调用 AI。公共岗位内容共享，`bookmark` 只返回当前账号的私人回执；类型见 `shared/opportunities.ts`。
+
+- GET /api/opportunities → `OpportunityPage`：`{items,total,page,pageSize}`。列表含摘要及本人回执，不含完整 JD。
+- GET /api/opportunities/overview → `OpportunityOverview`：`{total,active,companies,saved,sources}`，统计来自本站数据库；saved 是本人的加入回执数，包含未完成记录。
+- GET /api/opportunities/filters → `OpportunityFilters`：countries/companies/locations/categories/recruitmentTypes，每项为 `{value,count}`。数量基于全库 active/unknown 岗位，不随当前筛选改变。
+- GET /api/opportunities/:id → `OpportunityDetail`：含 description/requirements、来源与各类时间、当前账号的 bookmark。会核对 ready 回执关联的私人岗位；确已删除、不可访问或未就绪时撤销该关联，临时依赖故障不当作删除。
+- POST /api/opportunities/:id/join `{expectedRevision}` → `OpportunityJoinResult`：`{bookmark,created}`。ready 返回 200，pending 返回 202；明确执行私人 JD 导入和待投递记录创建，不联系招聘方。
+- POST /api/opportunities/:id/application `{expectedRevision}` → 同一结果结构，200。仅在私人岗位已就绪时，明确恢复被删除的投递记录；复用已有投递则 `created=false`，不重新导入 JD，不改变既有跟进阶段。
+
+列表可用参数：`q`（最多 300 字符，搜索岗位名/公司/正文）、`country`、`location`、`company`、`category`、`recruitmentType=social|campus|internship|unknown`、`sourceId`、`availability=active|unknown|missing|closed|all`、`savedOnly=true|false|1|0`、`page`、`pageSize`。默认 all / 第 1 页 / 每页 20 条；page 为 1–100000，pageSize 为 1–100。除关键词外，分类、公司和地点等按返回字段精确筛选；非法或额外参数返回 422。所有 :id 均为 UUID。
+
+`expectedRevision` 在两个写接口中都必须为正整数，但含义不同：
+
+- **join**：首次加入或 `importedRevision=0` 的重新导入，传当前公共岗位 revision；failed/pending 且已有 `importedRevision>0` 时必须传上次冻结的导入版本，继续同一份快照。ready 重放接受现有导入版或当前公共版，核对并返回既有回执，不自动补建已删除的投递记录。版本不匹配返回 409，来源 closed 且无旧快照时拒绝新加入。
+- **application**：必须传 ready 回执的 `importedRevision`，核对其已保存快照及私人岗位后再写入；不能用已变化的公共目录 revision 代替。私人岗位缺失、未就绪、导入版本或关联变化均返回 409。
+
+`join.created` 表示首次建立该账号与岗位的加入回执；重试或删除私人副本后的再导入仍可能为 false。`application.created` 表示本次新建投递记录。是否完成以 `bookmark.state` 和个人入口 ID 为准，不能单看 created。客户端收到 pending 或未知写结果后应 GET 详情核对，不自动重发 POST；明确继续时后端租约与稳定的 RAG 幂等编号防止重复创建。
+
+availability 的 active 表示来源仍列出，不代表本站逐条实时核验；采集时间超过 7 天的 active 对外变为 unknown。完整可信快照缺席可标 missing，同步失败不推定 closed。`snapshotAt`、`fetchedAt` 和来源 `lastSuccessAt` 分别是上游快照、源采集、本站成功同步时间。sourceLinkKind=board 的 URL 是来源列表入口，不能标成独立详情页。Web 不提供任意来源配置或启动同步接口；维护命令见 README。
 
 ## AI 与会话
 

@@ -131,3 +131,55 @@ test('dependency failures propagate instead of being converted to a successful r
     await assert.rejects(f.client().document(f.documentId, 'resume'), error => error instanceof RagError && error.status === 503)
   } finally { f.restore() }
 })
+
+test('a stable job import recovers an acknowledged-lost publication without another private document or index', async () => {
+  const original = globalThis.fetch, keys: string[] = [], publications: string[] = []
+  const documentId = '00000000-0000-4000-8000-000000000111', versionId = '00000000-0000-4000-8000-000000000222'
+  let created = 0, published = false
+  const document = { id: documentId, kind: 'job', title: 'SYNTHETIC role', company: 'SYNTHETIC', revision: 1, current_version_id: versionId }
+  globalThis.fetch = async (input, options) => {
+    const path = new URL(String(input)).pathname
+    let data: unknown
+    if (path === '/api/v1/career/jobs' && options?.method === 'POST') {
+      const value = JSON.parse(String(options.body)) as { idempotency_key: string }
+      if (!keys.includes(value.idempotency_key)) created++
+      keys.push(value.idempotency_key); data = { document }
+    } else if (path === `/api/v1/career/jobs/${documentId}`) data = { document, versions: [{ id: versionId, source_kind: 'manual', extracted_text: 'A real import snapshot.' }] }
+    else if (path === '/api/v1/career/knowledge/sources' && options?.method === 'POST') {
+      publications.push((JSON.parse(String(options.body)) as { idempotency_key: string }).idempotency_key)
+      published = true
+      throw new Error('Controlled lost acknowledgement after durable publication')
+    } else if (path === '/api/v1/career/knowledge/sources') data = published ? [{ policy_id: 'synthetic-policy', generation: 1, index_state: 'published', authority: 'authorized', source: { document_id: documentId, version_id: versionId } }] : []
+    else throw new Error('Unexpected controlled import route')
+    return new Response(JSON.stringify({ success: true, data, total: Array.isArray(data) ? data.length : undefined }))
+  }
+  try {
+    const client = new RagClient('http://controlled.invalid', 'SYNTHETIC-PRIVATE-TOKEN')
+    const operation = '00000000-0000-4000-8000-000000000333', input = { title: 'SYNTHETIC role', company: 'SYNTHETIC', text: 'A real import snapshot.' }
+    assert.equal((await client.createJob(input, operation)).status, 'failed')
+    assert.equal((await client.createJob(input, operation)).status, 'ready')
+    assert.equal(created, 1); assert.deepEqual(keys, [operation, operation]); assert.equal(publications.length, 1)
+    assert.notEqual(publications[0], operation, 'native document and publication operations use separate stable identities')
+  } finally { globalThis.fetch = original }
+})
+
+test('publication waits for queued indexing to become readable without issuing another publication', async () => {
+  const original = globalThis.fetch
+  const id = '00000000-0000-4000-8000-000000000777', version = '00000000-0000-4000-8000-000000000888'
+  const record = { id, kind: 'job', title: 'SYNTHETIC', company: '', revision: 1, current_version_id: version }
+  let publications = 0, sourceReads = 0
+  globalThis.fetch = async (input, options) => {
+    const path = new URL(String(input)).pathname
+    let data: unknown
+    if (path === '/api/v1/career/jobs' && options?.method === 'POST') data = { document: record }
+    else if (path === `/api/v1/career/jobs/${id}`) data = { document: record, versions: [{ id: version, source_kind: 'manual', extracted_text: 'Queued source snapshot' }] }
+    else if (path === '/api/v1/career/knowledge/sources' && options?.method === 'POST') { publications++; data = { index_state: 'pending' } }
+    else if (path === '/api/v1/career/knowledge/sources') { sourceReads++; data = sourceReads > 1 ? [{ policy_id: 'p', generation: 1, index_state: 'published', authority: 'authorized', source: { document_id: id, version_id: version } }] : [] }
+    else throw new Error('Unexpected controlled indexing request')
+    return new Response(JSON.stringify({ success: true, data, total: Array.isArray(data) ? data.length : undefined }))
+  }
+  try {
+    const document = await new RagClient('http://controlled.invalid', 'SYNTHETIC').createJob({ title: 'SYNTHETIC', text: 'Queued source snapshot' })
+    assert.equal(document.status, 'ready'); assert.equal(publications, 1); assert.equal(sourceReads, 2)
+  } finally { globalThis.fetch = original }
+})

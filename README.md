@@ -11,6 +11,7 @@ Web 不依赖 WeKnora 前端。资料存储、解析和私有 RAG 通过外部 W
 ## 当前功能
 
 - 独立登录和注册，每个账号拥有自己的资料空间。
+- 岗位大全：关键词、公司、地点、方向、招聘类型与来源筛选，分页浏览和来源时间说明；明确加入后关联个人目标岗位与待投递记录。
 - PDF / DOCX 简历上传、JD 录入、原文查看和个人资料检索。
 - 求职对话、文字模拟面试、多轮追问与复盘。
 - 按简历和岗位生成建议，人工编辑确认后保存批准稿，导出 PDF、DOCX、Markdown。
@@ -20,7 +21,7 @@ Web 不依赖 WeKnora 前端。资料存储、解析和私有 RAG 通过外部 W
 - 主动获取模型或手填 ID，复制公开配置、个人 Key 保存/替换/删除、连接测试；默认模型与每日请求上限单独保存。
 - 真实任务输出、取消、历史恢复、重复提交幂等和私有引用。
 
-DeepSeek 已使用真实个人 Key 验证。其他预设接入 Pi SDK，但尚未使用真实供应商 Key 验收。当前 RAG 已接通私有关键词检索，向量/混合检索没有开启；扫描件 OCR、异常字体编码修复、语音面试、招聘网站自动投递与抓取不在此版本范围内。
+DeepSeek 已使用真实个人 Key 验证。其他预设接入 Pi SDK，但尚未使用真实供应商 Key 验收。当前 RAG 已接通私有关键词检索，向量/混合检索没有开启。岗位同步限于已注册的开放快照和腾讯公开招聘来源；BOSS 登录采集、任意招聘站批量抓取、自动网申、扫描件 OCR、异常字体编码修复与语音面试未开启。
 
 ## 添加自己的模型服务
 
@@ -38,6 +39,8 @@ DeepSeek 已使用真实个人 Key 验证。其他预设接入 Pi SDK，但尚�
 flowchart LR
   Web[独立 Vue Web] --> BFF[Node.js TypeScript BFF]
   BFF --> PG[PostgreSQL job_assistant schema]
+  Sources[注册的岗位快照与官网来源] --> Sync[手动岗位同步]
+  Sync --> PG
   BFF --> Pi[Pi Agent Core 与 Pi AI]
   Pi --> Model[当前用户选择的模型服务]
   BFF --> RAG[WeKnora Career 私有资料与 RAG API]
@@ -45,7 +48,7 @@ flowchart LR
   Tool --> RAG
 ```
 
-前端为 Vue 3、TypeScript、Vite；后端为 Fastify、TypeScript；Pi 使用当前维护的 `@earendil-works/pi-agent-core` / `@earendil-works/pi-ai`。业务元数据放在 PostgreSQL 的独立 `job_assistant` schema，不修改 RAG 的表，也不为业务层另建第二个数据库。
+前端为 Vue 3、TypeScript、Vite；后端为 Fastify、TypeScript；Pi 使用当前维护的 `@earendil-works/pi-agent-core` / `@earendil-works/pi-ai`。业务元数据和公共岗位目录放在 PostgreSQL 的独立 `job_assistant` schema，不修改 RAG 的表，也不另建第二个数据库。
 
 ## 本地运行
 
@@ -68,9 +71,28 @@ npm run dev
 npm run dev:web
 ```
 
-打开 [本地 Web](http://127.0.0.1:16200)。API 默认监听 `127.0.0.1:18100`，Web 通过同源代理访问 `/api`。首次使用在页面注册账号，然后进入 API Key 页连接自己的模型；开启资料发送许可后，每次生成仍需确认选中的资料。
+打开 [本地 Web](http://127.0.0.1:16200)。API 默认监听 `127.0.0.1:18100`，Web 通过同源代理访问 `/api`。注册登录后即可浏览岗位大全、整理个人资料，无需模型 Key。使用 AI 时再到 API Key 页连接自己的模型；开启资料发送许可后，每次生成仍需确认选中的资料。
 
 已有兼容 RAG 服务时，无需运行本项目的 RAG 启动器。需要隔离开发后端时，按 [外部依赖准备说明](docs/RAG_SETUP.md) 准备源码、Go、Redis 和 Python reader，再运行 `npm run rag:local`。该流程未在全新机器上完整验收，不能当作无依赖的一键安装器。
+
+## 岗位目录准备与同步
+
+应用启动会在现有数据库的 `job_assistant` 中幂等初始化 `opportunity_sources`、`opportunities`、`opportunity_bookmarks` 三张表。个人项目使用本地数据库流程，不依赖公司工具。已有应用基础表初始化后，也可用命令单独执行岗位迁移：
+
+```sh
+npm run jobs:migrate
+npm run jobs:sync -- --source stapply-jd
+npm run jobs:sync -- --all
+npm run jobs:sync -- --status
+```
+
+同步目前由维护者手动运行，没有自动定时任务，也没有面向普通 Web 用户的同步入口。可选来源为 `stapply-feishu`、`stapply-jd`、`stapply-bytedance`、`stapply-beisen-legacy`、`tencent`；可重复传入 `--source` 选择多个，或用 `--all` 同步全部注册来源。快照按 manifest 检查字段、大小和 SHA-256，不下载上游全量岗位文件；同步和状态查询均不调用模型。
+
+“岗位大全”是本站收录的来源快照，不是全网实时招聘库。页面分别展示上游快照、源采集和本站同步时间；旧采集数据会标为待核实，完整来源扫描缺席只标为本轮未发现，失败不等于岗位下线。岗位总数以本站 API 为准，字段缺失显示未注明，原站链接是列表入口时会明确提示。
+
+加入会复制用户确认的 JD 版本到私人目标岗位，并创建手动跟进记录，不向招聘方投递。重复操作复用个人回执，公共岗位更新不覆盖已保存正文或投递阶段；处理中只读取进度，不自动重发。删除私人岗位后可重新确认当前版本导入；只删除投递记录时可明确点击重新记录，继续使用已有私人岗位。
+
+公开快照的许可与来源见 [开源数据调研](docs/research/2026-12-02-open-job-sources.md) 和 [第三方说明](THIRD_PARTY_NOTICES.md)。数据存于本机数据库，不随源码仓库分发；实际入库和截图见 [岗位大全验收](docs/acceptance/2026-12-02-opportunities.md)。
 
 ## 本地开发 Key
 
