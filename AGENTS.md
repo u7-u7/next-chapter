@@ -8,7 +8,7 @@
 
 ## 第一次启动
 
-在 macOS、Linux 或已接入 Docker Desktop 的 WSL 2 中打开终端。需要 Git、Python 3.9+ 和带 Compose 的本地 Docker Engine。首次构建会从公开的镜像仓库、npm、Go 模块代理和 Python 软件包索引下载依赖。后续启动会复用本机镜像与构建缓存。
+在 macOS、Linux 或已接入 Docker Desktop 的 WSL 2 中打开终端。需要 Git、Python 3.9+ 和带 Compose 的本地 Docker Engine。首次构建会从公开的镜像仓库、npm、Go 模块代理和 Python 软件包索引下载依赖，建议为镜像和编译缓存预留约 30 GB 可用磁盘。后续启动会复用本机镜像与构建缓存。
 
 ```sh
 git clone https://github.com/u7-u7/next-chapter.git

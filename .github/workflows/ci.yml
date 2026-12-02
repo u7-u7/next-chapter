@@ -34,6 +34,11 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Make space for Go build caches and parser images on the disposable runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
       - run: python3 scripts/local.py up
       - run: python3 .github/scripts/local-stack-smoke.py
       - if: failure()
