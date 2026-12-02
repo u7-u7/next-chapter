@@ -21,5 +21,9 @@ jobs:
         env:
           PDF_VALIDATION_PYTHON: python
       - run: python scripts/start-rag.py --help
+      - name: Validate the single-clone local stack
+        run: |
+          python scripts/local.py init
+          docker compose --env-file .runtime/local/stack.env config --quiet
       - run: npm run jobs:migrate -- --help
       - run: npm run jobs:sync -- --help

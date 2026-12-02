@@ -1,0 +1,146 @@
+# scripts/local.py prepares the per-checkout credentials and config used below.
+services:
+  postgres:
+    image: paradedb/paradedb:v0.25.11-pg17
+    environment:
+      POSTGRES_DB: next_chapter
+      POSTGRES_USER: next_chapter
+      POSTGRES_PASSWORD: ${NC_LOCAL_DB_PASSWORD:?Use scripts/local.py up}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "next_chapter", "-d", "next_chapter"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: ${NC_LOCAL_REDIS_PASSWORD:?Use scripts/local.py up}
+    command: ["sh", "-ec", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - queue:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  rag:
+    build:
+      context: ./vendor/weknora-career
+      dockerfile: ../../deploy/career.Dockerfile
+    init: true
+    environment:
+      DB_DRIVER: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: next_chapter
+      DB_USER: next_chapter
+      DB_PASSWORD: ${NC_LOCAL_DB_PASSWORD:?Use scripts/local.py up}
+      RETRIEVE_DRIVER: postgres
+      REDIS_ADDR: redis:6379
+      REDIS_DB: "0"
+      REDIS_PASSWORD: ${NC_LOCAL_REDIS_PASSWORD:?Use scripts/local.py up}
+      STREAM_MANAGER_TYPE: redis
+      JWT_SECRET: ${NC_LOCAL_JWT_SECRET:?Use scripts/local.py up}
+      SYSTEM_AES_KEY: ${NC_LOCAL_SYSTEM_AES_KEY:?Use scripts/local.py up}
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      GIN_MODE: release
+      FRONTEND_BASE_URL: http://127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}
+      DISABLE_REGISTRATION: "false"
+      WEKNORA_AUTH_DEFAULT_TENANT_MODE: create_personal
+      STORAGE_TYPE: local
+      LOCAL_STORAGE_BASE_DIR: /data/files
+      CAREER_REQUIRE_PERSONAL_API_KEY: "true"
+      CAREER_NATIVE_INDEX_ENABLED: "true"
+      CAREER_PRIVATE_DOCREADER_ADDR: http://127.0.0.1:15060
+      CAREER_PRIVATE_DOCREADER_TRANSPORT: httpv1
+      CAREER_PRIVATE_DOCREADER_TOKEN: ${NC_LOCAL_READER_TOKEN:?Use scripts/local.py up}
+      WEKNORA_SANDBOX_MODE: disabled
+      WEKNORA_SANDBOX_DOCKER_ENABLED: "false"
+      ENABLE_GRAPH_RAG: "false"
+      NEO4J_ENABLE: "false"
+      LOG_LEVEL: warn
+      LLM_DEBUG_LOG: "false"
+      CONCURRENCY_POOL_SIZE: "2"
+      WEKNORA_ASYNQ_CORE_CONCURRENCY: "2"
+      WEKNORA_ASYNQ_POSTPROCESS_CONCURRENCY: "1"
+      WEKNORA_ASYNQ_ENRICHMENT_CONCURRENCY: "1"
+      WEKNORA_ASYNQ_MAINTENANCE_CONCURRENCY: "1"
+      WEKNORA_ASYNQ_SHARED_CONCURRENCY: "1"
+      WEKNORA_WIKI_ASYNQ_CONCURRENCY: "1"
+    volumes:
+      - documents:/data/files
+      - ./.runtime/local/career.yaml:/app/config/config.yaml:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/career-healthcheck"]
+      interval: 5s
+      timeout: 4s
+      start_period: 60s
+      retries: 40
+
+  reader:
+    build:
+      context: ./vendor/weknora-career
+      dockerfile: ../../deploy/reader.Dockerfile
+    init: true
+    # The Career protocol uses authenticated HTTP on literal loopback.
+    network_mode: service:rag
+    depends_on:
+      rag: {condition: service_started, restart: true}
+    environment:
+      CAREER_PRIVATE_DOCREADER_TOKEN: ${NC_LOCAL_READER_TOKEN:?Use scripts/local.py up}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client,json,os;
+          c=http.client.HTTPConnection('127.0.0.1',15060,timeout=3);
+          c.request('GET','/health',headers={'Authorization':'Bearer '+os.environ['CAREER_PRIVATE_DOCREADER_TOKEN']});
+          r=c.getresponse(); assert r.status==200 and json.load(r)=={'service':'career-private-docreader/v2','ready':True}
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 30
+
+  web:
+    build: .
+    init: true
+    environment:
+      HOST: 0.0.0.0
+      PORT: "18100"
+      APP_ORIGIN: http://127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}
+      DATABASE_URL: postgresql://next_chapter:${NC_LOCAL_DB_PASSWORD:?Use scripts/local.py up}@postgres:5432/next_chapter
+      RAG_BASE_URL: http://rag:8080
+      APP_ENCRYPTION_KEY: ${NC_LOCAL_APP_KEY:?Use scripts/local.py up}
+    ports:
+      - "127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}:18100"
+    volumes:
+      - job-cache:/app/.runtime
+    depends_on:
+      rag: {condition: service_healthy}
+      reader: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:18100/health').then(async r=>{if(!r.ok||!(await r.json()).ready)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+volumes:
+  database:
+  queue:
+  documents:
+  job-cache:

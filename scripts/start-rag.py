@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Prepare or start an isolated Career-compatible RAG dependency for Next Chapter.
+"""Start the optional native Career RAG path from bundled or explicit source.
 
-The Web/BFF project does not contain the backend fork. Source preparation is
-explicit, pinned, and never resets an existing checkout or stops a live service.
+Docker Compose is the quick-start path. This native helper reads the bundled
+vendor/weknora-career snapshot by default, never clones a private repository,
+and never resets a checkout or replaces an already running service.
 """
 
 from __future__ import annotations
@@ -24,17 +25,20 @@ import time
 import urllib.parse
 import urllib.request
 
+from career_config import render_config
+
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKEND_REPOSITORY = "https://github.com/u7-u7/weknora-career.git"
-BACKEND_COMMIT = "db0955b4ab3518ec62641f974ad4aa9829e0ee56"
+BACKEND_COMMIT = "3713023d11aaae83439d2099aa9e0e2ab766063c"
+BUNDLED_SOURCE = ROOT / "vendor/weknora-career"
 CONTAINER = "career-assistant-rag-postgres"
 VOLUME = "career-assistant-rag-postgres-data"
 IMAGE = "paradedb/paradedb:v0.25.11-pg17"
 READER_PORT = 15060
-READER_ORIGINAL_SHA256 = "c51c812602ef1e57901f38d79ecf48ec9f84ce44b69349f55f1e625da7a304c1"
-READER_MACOS_SHA256 = "cbefcd1f404f5ed3236cdcee43b3407d7a14b223a23ee94d4a7d3cd5dd479698"
-MANAGED_SOURCE_RECORD = "next-chapter-source.json"
+COMPATIBLE_READER_SHA256 = {
+    "cbefcd1f404f5ed3236cdcee43b3407d7a14b223a23ee94d4a7d3cd5dd479698",  # Earlier explicit developer source.
+    "b4d436751b516e2fe86d6c4e76786f0242f5e51edca554c6a1af5a6018b465de",  # Bundled main snapshot + recorded macOS compatibility fix.
+}
 
 
 @dataclass(frozen=True)
@@ -165,79 +169,65 @@ def write_application_environment(config, runtime):
 
 
 
-def managed_source_record():
-    return {"manager": "next-chapter-rag-starter", "repository": BACKEND_REPOSITORY, "baseline": BACKEND_COMMIT}
+def source_for(options, state):
+    if options.source is not None:
+        return options.source.expanduser().resolve()
+    explicit = os.environ.get("WEKNORA_SOURCE")
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    migrations = state / "migrations"
+    if (state / "runtime.env").is_file() and migrations.is_symlink():
+        target = migrations.resolve()
+        candidate = target.parent
+        if target.name != "migrations" or not target.is_dir() or not (candidate / "config/config.yaml").is_file():
+            raise RuntimeError("The existing native runtime's recorded source is unavailable. Restore it or choose --source explicitly; it was not replaced with vendor automatically.")
+        return candidate
+    return BUNDLED_SOURCE.resolve()
 
 
-def is_managed_source(config):
-    expected = ROOT / ".runtime/weknora"
-    if config.source != expected or not (config.source / ".git").is_dir() or (config.source / ".git").is_symlink():
-        return False
-    try:
-        record = json.loads((config.source / ".git" / MANAGED_SOURCE_RECORD).read_text())
-        return record == managed_source_record()
-    except (OSError, ValueError):
-        return False
+def bundled_snapshot(source):
+    record = json.loads((source / "NEXT_CHAPTER_SNAPSHOT.json").read_text())
+    if not isinstance(record, dict) or record.get("sourceCommit") != BACKEND_COMMIT:
+        raise RuntimeError("The bundled RAG snapshot record does not match the supported source baseline")
+    changes = record.get("modifications", [])
+    if not isinstance(changes, list):
+        raise RuntimeError("The bundled source modification list is invalid")
+    for change in changes:
+        if not isinstance(change, dict):
+            raise RuntimeError("The bundled source modification entry is invalid")
+        name, expected = change.get("path"), change.get("sha256")
+        if not isinstance(name, str) or not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected):
+            raise RuntimeError("The bundled source modification record is invalid")
+        target = (source / name).resolve()
+        if not target.is_relative_to(source) or hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+            raise RuntimeError("A recorded bundled source modification does not match its file; source was not rewritten")
+    return record
 
 
 def ensure_reader_macos_compatibility(config):
     if sys.platform != "darwin":
         return
     reader = config.source / "docreader/private_service.py"
-    original = reader.read_bytes()
-    digest = hashlib.sha256(original).hexdigest()
-    if digest == READER_MACOS_SHA256:
+    if hashlib.sha256(reader.read_bytes()).hexdigest() in COMPATIBLE_READER_SHA256:
         return
-    patch = ROOT / "integrations/reader-macos.patch"
-    if digest != READER_ORIGINAL_SHA256:
-        raise RuntimeError("The macOS reader source is not an exact known revision. No patch was applied; review the source and integrations/reader-macos.patch or use a compatible Linux reader/RAG service.")
-    if not is_managed_source(config):
-        raise RuntimeError("The pinned reader has a known macOS RLIMIT_AS incompatibility. This is an external or unrecorded checkout and was not modified. Review/apply integrations/reader-macos.patch yourself, use --prepare-source-only for a new managed .runtime/weknora copy, or connect an external Linux reader/RAG service.")
-    if reader.is_symlink() or reader.resolve() != reader:
-        raise RuntimeError("The managed reader path resolves outside its recorded source file; it was not modified")
-    if not patch.is_file():
-        raise RuntimeError("The tracked integrations/reader-macos.patch is missing; the managed reader was not modified")
-    backup = config.state / "reader-macos.original.py"
-    if backup.exists() and backup.read_bytes() != original:
-        raise RuntimeError("An earlier reader source backup differs; it was not overwritten")
-    run(config, ["git", "-C", str(config.source), "--work-tree=" + str(config.source), "apply", "--check", "--include=docreader/private_service.py", str(patch)])
-    if not backup.exists():
-        private_write(backup, original.decode("utf-8"))
-    run(config, ["git", "-C", str(config.source), "--work-tree=" + str(config.source), "apply", "--include=docreader/private_service.py", str(patch)])
-    if hashlib.sha256(reader.read_bytes()).hexdigest() != READER_MACOS_SHA256:
-        raise RuntimeError("The managed macOS reader patch did not produce the exact validated source; startup was stopped")
-    print("Applied the known macOS reader compatibility patch to the recorded managed copy; Linux address-space limits and other parser limits remain in place.", flush=True)
+    raise RuntimeError("This external reader revision has not passed the known macOS compatibility check. No source was modified. Use the bundled vendor/weknora-career reader, review its NEXT_CHAPTER_PATCHES/reader-macos.patch for your external checkout, or connect a compatible Linux RAG/reader service.")
 
 
-def prepare_source(config, allowed):
-    if not config.source.exists():
-        if not allowed:
-            raise RuntimeError("Backend source is missing. Supply --source /path/to/compatible/fork, WEKNORA_SOURCE, or explicitly use --prepare-source.")
-        config.source.parent.mkdir(parents=True, exist_ok=True)
-        temporary = Path(tempfile.mkdtemp(prefix=".weknora-prepare-", dir=config.source.parent))
-        try:
-            print("Fetching the pinned external RAG backend source…", flush=True)
-            run(config, ["git", "init", "--quiet", str(temporary)])
-            run(config, ["git", "-C", str(temporary), "remote", "add", "origin", BACKEND_REPOSITORY])
-            run(config, ["git", "-C", str(temporary), "fetch", "--depth", "1", "origin", BACKEND_COMMIT])
-            run(config, ["git", "-C", str(temporary), "checkout", "--quiet", "--detach", BACKEND_COMMIT])
-            if config.source == ROOT / ".runtime/weknora":
-                private_write(temporary / ".git" / MANAGED_SOURCE_RECORD, json.dumps(managed_source_record()) + "\n")
-            temporary.rename(config.source)
-        finally:
-            if temporary.exists():
-                shutil.rmtree(temporary)
+def prepare_source(config, verify_requested=False):
+    if not config.source.is_dir():
+        raise RuntimeError("RAG source is missing. Restore vendor/weknora-career from this repository or choose --source/WEKNORA_SOURCE. Source preparation no longer clones a private repository.")
     required = ("go.mod", "config/config.yaml", "migrations", "docreader/private_service.py",
                 "internal/router/routes_career_knowledge.go", "internal/router/routes_career_documents.go")
     if any(not (config.source / name).exists() for name in required):
-        raise RuntimeError("The source is not the required Career-compatible RAG backend; unmodified upstream WeKnora is not interchangeable with this adapter")
-    revision = subprocess.run(["git", "-C", str(config.source), "rev-parse", "HEAD"], capture_output=True, text=True)
-    if allowed and (revision.returncode or revision.stdout.strip() != BACKEND_COMMIT):
-        raise RuntimeError("Existing --prepare-source checkout is not at the pinned baseline; it was not reset. Use an explicit --source for a separately validated checkout.")
-    if not allowed and (revision.returncode or revision.stdout.strip() != BACKEND_COMMIT):
-        print("Note: the selected backend differs from the pinned baseline; API compatibility must be verified separately.", flush=True)
-    if is_managed_source(config):
-        ensure_reader_macos_compatibility(config)
+        raise RuntimeError("The source is not the required Career-compatible RAG backend; arbitrary upstream WeKnora versions are not interchangeable with this adapter")
+    if config.source == BUNDLED_SOURCE.resolve():
+        bundled_snapshot(config.source)
+    elif (config.source / "NEXT_CHAPTER_SNAPSHOT.json").is_file():
+        bundled_snapshot(config.source)
+    else:
+        print("Using an explicitly selected or previously recorded external source; compatibility is not replaced or upgraded automatically.", flush=True)
+    if verify_requested:
+        print("Local RAG source checks passed; no clone, fetch, checkout, reset, or source patch was performed.", flush=True)
 
 
 def find_go(config):
@@ -376,13 +366,7 @@ def prepare_config(config):
     for source, target in links:
         if (target.exists() or target.is_symlink()) and (not target.is_symlink() or target.resolve() != source.resolve()):
             raise RuntimeError("Private config/migrations already reference another source or custom files; they were not overwritten. Keep the original --source or reconcile a separate runtime explicitly.")
-    text = (config.source / "config/config.yaml").read_text()
-    for name in ("career_generation", "career_rewrite_generation", "career_interview_generation",
-                 "career_roadmap_generation", "career_answer", "career_agent", "career_embedding"):
-        pattern = re.compile(r"(?m)^" + name + r":.*(?:\n(?![A-Za-z_][A-Za-z0-9_]*:).*)*")
-        block = name + ': {"enabled": false, "allowed_model_ids": [], "timeout_seconds": 30}'
-        text = pattern.sub(lambda _: block, text) if pattern.search(text) else text.rstrip() + "\n\n" + block + "\n"
-    private_write(config.state / "config.yaml", text)
+    private_write(config.state / "config.yaml", render_config(config.source))
     for source, target in links:
         if not target.exists() and not target.is_symlink():
             target.symlink_to(source, target_is_directory=source.is_dir())
@@ -484,13 +468,13 @@ def start_api(config, runtime, binary):
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=Path(os.environ.get("WEKNORA_SOURCE", str(ROOT / ".runtime/weknora"))), help="Compatible external backend checkout (or WEKNORA_SOURCE)")
-    parser.add_argument("--prepare-source", action="store_true", help="Fetch the pinned backend fork if --source does not exist, then continue startup; never reset an existing checkout")
-    parser.add_argument("--prepare-source-only", action="store_true", help="Only fetch/verify the pinned external source; do not write .env, build, or start services")
+    parser.add_argument("--source", type=Path, default=None, help="Explicit compatible source; defaults to WEKNORA_SOURCE, a recorded legacy source, or vendor/weknora-career")
+    parser.add_argument("--prepare-source", action="store_true", help="Compatibility flag: check the selected local source, then continue startup; no download or source changes")
+    parser.add_argument("--prepare-source-only", action="store_true", help="Only check the selected local source; do not write .env, clone, build, or start services")
     parser.add_argument("--state-dir", type=Path, default=default_state(), help="Private runtime directory; recognizes existing earlier runtime state")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env", help="Application environment file; only missing RAG/database/encryption values are appended")
     parser.add_argument("--docker-context", default=None, help="Optional Docker context; otherwise use the user's current Docker configuration")
-    parser.add_argument("--prepare-env-only", action="store_true", help="Only generate private configuration; do not clone, build, connect to Docker, or start services")
+    parser.add_argument("--prepare-env-only", action="store_true", help="Only generate private configuration; do not build, connect to Docker, or start services")
     options = parser.parse_args()
     if options.prepare_env_only and (options.prepare_source or options.prepare_source_only):
         parser.error("--prepare-env-only cannot be combined with source preparation")
@@ -501,14 +485,13 @@ def main():
     options = arguments()
     os.umask(0o077)
     state = options.state_dir.expanduser().resolve()
-    config = Runtime(state, options.source.expanduser().resolve(), options.env_file.expanduser().resolve(), options.docker_context, (state / "runtime.env").is_file())
+    config = Runtime(state, source_for(options, state), options.env_file.expanduser().resolve(), options.docker_context, (state / "runtime.env").is_file())
+    if options.prepare_source_only:
+        prepare_source(config, True)
+        return
     config.state.mkdir(parents=True, exist_ok=True, mode=0o700)
     if config.state.stat().st_mode & 0o077:
         raise RuntimeError("The runtime directory must be private (mode 0700)")
-    if options.prepare_source_only:
-        prepare_source(config, True)
-        print("Pinned external backend source is ready; no services or application environment were changed.", flush=True)
-        return
     (config.state / "files").mkdir(exist_ok=True, mode=0o700)
     runtime = prepare_environment(config)
     write_application_environment(config, runtime)

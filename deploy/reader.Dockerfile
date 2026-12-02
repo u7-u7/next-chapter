@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1.7
+# Context: vendor/weknora-career. Its Parser registry eagerly imports optional engines,
+# so retain the committed dependency lock even though the private endpoint permits PDF/DOCX only.
+FROM golang:1.26-bookworm AS system-libs
+RUN mkdir -p /out/libs /out/notices && \
+    for name in libgomp.so.1 libstdc++.so.6 libgcc_s.so.1; do \
+        library=$(find /lib /usr/lib -name "$name" -print -quit); test -n "$library"; cp -L "$library" /out/libs/; \
+    done && \
+    for package in libgomp1 libstdc++6 libgcc-s1; do \
+        cp --parents "/usr/share/doc/$package/copyright" /out/notices; \
+    done && cp -R --parents /usr/share/common-licenses /out/notices
+FROM python:3.12-slim-bookworm AS build
+ARG UV_VERSION=0.9.18
+ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=4 UV_CONCURRENT_DOWNLOADS=3
+WORKDIR /app
+RUN pip install --no-cache-dir "uv==${UV_VERSION}"
+COPY docreader/pyproject.toml docreader/uv.lock docreader/README.md /app/docreader/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project --project /app/docreader
+COPY docreader/ /app/docreader/
+
+FROM python:3.12-slim-bookworm AS runtime
+COPY --from=system-libs /out/libs/ /opt/reader-libs/
+COPY --from=system-libs /out/notices/ /app/licenses/system/
+RUN printf '/opt/reader-libs\n' >/etc/ld.so.conf.d/career-reader.conf && ldconfig && \
+    printf 'reader:x:10002:10002:Career parser:/home/reader:/usr/sbin/nologin\n' >>/etc/passwd && \
+    printf 'reader:x:10002:\n' >>/etc/group && mkdir -p /home/reader && chown 10002:10002 /home/reader
+WORKDIR /app
+COPY --from=build /app/docreader/ /app/docreader/
+COPY LICENSE THIRD_PARTY_NOTICES.md /app/
+COPY licenses/ /app/licenses/
+ENV HOME=/home/reader PATH=/app/docreader/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 CAREER_PRIVATE_DOCREADER_OCR=false \
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+RUN python -m docreader.private_service --worker health
+USER reader
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
+    CMD python -c "import json,os,urllib.request; q=urllib.request.Request('http://127.0.0.1:15060/health',headers={'Authorization':'Bearer '+os.environ['CAREER_PRIVATE_DOCREADER_TOKEN']}); r=json.load(urllib.request.urlopen(q,timeout=3)); assert r=={'service':'career-private-docreader/v2','ready':True}"
+ENTRYPOINT ["python", "-m", "docreader.private_service"]
+CMD ["--host", "127.0.0.1", "--port", "15060"]

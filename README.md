@@ -1,8 +1,20 @@
 # 下一程 Next Chapter
 
-独立维护的求职助手：整理简历与岗位、用自己的模型 Key 改写简历、练习面试、记录投递。界面采用暖奶油底、陶土橙和中文衬线标题。
+下一程是可自托管的中文求职助手。搜索国内岗位、整理简历、改写和练习面试都在同一工作区进行。模型调用使用每位用户自己的 API Key。
 
-Web 不依赖 WeKnora 前端。资料存储、解析和私有 RAG 通过外部 WeKnora Career API 提供，所有模型推理由 Pi SDK 执行。
+## 克隆并在本机启动
+
+准备 Git、Python 3.9+ 和已启动的 Docker（含 Compose），在终端执行：
+
+```sh
+git clone https://github.com/u7-u7/next-chapter.git
+cd next-chapter
+python3 scripts/local.py up
+```
+
+服务健康后，打开终端打印的地址注册账号。默认是 [本地工作区](http://127.0.0.1:16200)，首次安装遇到端口占用时会选下一个空闲端口。首次启动需要下载公共依赖并编译镜像，后续启动复用构建缓存。项目已包含匹配的后端源码，启动前无需填写模型 Key。
+
+可以直接告诉 AI：「请读根目录 AGENTS.md，在我的电脑上启动下一程，检查所有服务健康后告诉我访问地址。」[完整启动指南、可选岗位导入与排错](AGENTS.md)
 
 ![独立求职工作台](docs/assets/home-desktop.png)
 
@@ -50,9 +62,9 @@ flowchart LR
 
 前端为 Vue 3、TypeScript、Vite；后端为 Fastify、TypeScript；Pi 使用当前维护的 `@earendil-works/pi-agent-core` / `@earendil-works/pi-ai`。业务元数据和公共岗位目录放在 PostgreSQL 的独立 `job_assistant` schema，不修改 RAG 的表，也不另建第二个数据库。
 
-## 本地运行
+## 宿主机开发（可选）
 
-需要 Node.js 24+、PostgreSQL，以及具备 Career 私有 API 的 RAG 服务。当前适配的外部后端基线和可选本地启动方法见 [RAG_SETUP.md](docs/RAG_SETUP.md)；不能直接换成任意上游 WeKnora 版本。
+容器快速启动见上方。开发 Web/BFF 需要 Node.js 24+、PostgreSQL 与兼容的 Career API。本仓库在 [vendor/weknora-career](vendor/weknora-career) 中提供对应源码。已有后端接入、原生启动及私有 reader 配置见 [RAG_SETUP.md](docs/RAG_SETUP.md)。
 
 ```sh
 npm ci
@@ -73,7 +85,7 @@ npm run dev:web
 
 打开 [本地 Web](http://127.0.0.1:16200)。API 默认监听 `127.0.0.1:18100`，Web 通过同源代理访问 `/api`。注册登录后即可浏览岗位大全、整理个人资料，无需模型 Key。使用 AI 时再到 API Key 页连接自己的模型；开启资料发送许可后，每次生成仍需确认选中的资料。
 
-已有兼容 RAG 服务时，无需运行本项目的 RAG 启动器。需要隔离开发后端时，按 [外部依赖准备说明](docs/RAG_SETUP.md) 准备源码、Go、Redis 和 Python reader，再运行 `npm run rag:local`。该流程未在全新机器上完整验收，不能当作无依赖的一键安装器。
+开发机可以连接已有兼容服务，也可以从仓内源码构建原生后端。见[原生开发步骤](docs/RAG_SETUP.md)。
 
 ## 岗位目录准备与同步
 
@@ -125,4 +137,4 @@ PDF 文本映射回归需要 Python 的 `pypdf`。可用 `PDF_VALIDATION_PYTHON=
 
 浏览器使用 HttpOnly Cookie，并以账号空间标记绑定请求意图，防止旧页面草稿在账号变化后提交到另一个空间。原始资料、批准稿和模型建议分开保存；AI 输出不构成事实核验或录用概率。删除原件会撤销其检索资料并清理关联的应用上下文，但不撤销已经下载或已送达供应商的副本。
 
-本仓库不包含 `.env`、账号文件、运行数据或 RAG 后端完整源码。第三方许可和来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本地的账号、岗位快照、简历与密钥保存在各自的安装环境中。下一程原创代码采用 [MIT 许可证](LICENSE)。随附的 Career 后端保留[上游许可](vendor/weknora-career/LICENSE)和[第三方声明](vendor/weknora-career/THIRD_PARTY_NOTICES.md)。字体、地名资料及岗位来源的许可范围见[第三方说明](THIRD_PARTY_NOTICES.md)。

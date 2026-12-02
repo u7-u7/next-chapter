@@ -1,12 +1,46 @@
-# 私有资料存储与检索的外部依赖
+# 资料存储与 RAG 的运行方式
 
-下一程是独立的 Web 与 Node.js BFF 项目。WeKnora 后端是外部依赖，只负责认证、私有资料存储、文档解析和 RAG；AI 推理统一通过独立 Pi SDK 层执行。RAG 后端不接收求职助手用户的模型 Key，其 Career 改写、面试、路线、问答、Agent 和 embedding 模型调用均在本地生成的配置中关闭。
+下一程的 Web 与 Node.js BFF 使用 Pi SDK 执行 AI；WeKnora Career 只提供认证、私有资料存储、解析和检索。用户模型 Key 保存在下一程的个人配置中，不交给 RAG 后端。
 
-**当前适配器需要带 Career 私有 API 的后端 fork，不能直接替换为任意上游 WeKnora 版本。** 已对齐的源码是 [u7-u7/weknora-career](https://github.com/u7-u7/weknora-career)，固定基线 `db0955b4ab3518ec62641f974ad4aa9829e0ee56`。所需接口见本文末尾。完整后端源码不复制进下一程的 Git 历史；可由你单独部署，也可在被忽略的 `.runtime/weknora/` 中准备。
+项目已合入 `vendor/weknora-career`，来源为原后端 main 的固定提交 `3713023d11aaae83439d2099aa9e0e2ab766063c`。来源、兼容基线及具名修改记录在 [NEXT_CHAPTER_SNAPSHOT.json](../vendor/weknora-career/NEXT_CHAPTER_SNAPSHOT.json)。运行时不再从私有仓库下载后端，也不要求 `../app` 或其他旧演示目录存在。
 
-## 直接接入已有 RAG 服务
+这是带 Career 私有接口的版本，不能未经核验就换成任意上游 WeKnora。根项目及 vendor 的许可边界、修改范围和开发协作规则见 [AGENTS.md](../AGENTS.md)；vendor 保留自己的 LICENSE、THIRD_PARTY_NOTICES 和模块身份，不自动改写其来源历史。
 
-已经有兼容后端和 PostgreSQL 时，不需要运行本地启动器。按 `.env.example` 在项目根目录配置：
+## 快速主路径 使用 Docker Compose
+
+常规本地运行以根目录的 Compose 工作区为主：
+
+```sh
+python3 scripts/local.py up
+python3 scripts/local.py status
+```
+
+需要更换 Web 回环端口时，使用 `python3 scripts/local.py up --port 16201`。需要停止时执行 `python3 scripts/local.py stop`，数据保留。具体前置条件、首次启动说明和岗位同步命令以根 [README.md](../README.md) 和 `python3 scripts/local.py --help` 为准。
+
+此路径使用同仓 vendor 构建 RAG 与私有 reader，并运行 PostgreSQL、Redis、RAG、reader 和同源 Web 五个服务。安装口令与主密钥由 `scripts/local.py` 在 `.runtime/local/` 独立生成，复用同一次安装时保留；不读取开发者根 `.env` 作为共享站点的模型 Key，也不迁移旧 native 实例的数据。
+
+`career.yaml` 是由仓库非机密模板生成的配置，不包含数据库口令、reader token 或模型 Key，可以让容器 UID 只读；运行秘密分别通过私有配置传入。生成器同时用于 Compose 与高级原生启动路径。
+
+## 共用配置生成器
+
+[scripts/career_config.py](../scripts/career_config.py) 只依赖 Python 标准库，导出：
+
+```python
+from pathlib import Path
+from career_config import render_config
+
+text = render_config(Path("vendor/weknora-career"))
+```
+
+函数仅读取 `SOURCE/config/config.yaml`，返回确定性的 YAML 字符串，不写文件、不读 `.env`、不访问数据库或网络。调用方负责目标路径与权限：Compose 的非机密配置可以是 `0644`，原生私有状态仍可用 `0600`。
+
+以下八类 Career 模型流程统一生成 `enabled: false`、空模型允许列表和固定超时：编排、文字改写、模拟面试、学习路线、问答、研究 Agent、embedding 和 main 新增的整份简历诊断。其他 namespace、缩进提示词和段尾说明保留；重复的 AI 顶层 key 会明确拒绝。下一程的模型调用继续由 Pi 层负责，不借 RAG 后端的模型配置兜底。
+
+输入应为仓库的非机密模板；如果你在外部 checkout 的 YAML 中自行加入了凭据，应按私有配置管理，不将其当作可公开读取的 Compose 模板。
+
+## 高级路径 接入已有 RAG 与数据库
+
+已有兼容 RAG 服务和 PostgreSQL 时，可以沿用它们，不必启动本项目的 Compose RAG，也不必运行原生初始化器。按 `.env.example` 配置 BFF：
 
 ```dotenv
 RAG_BASE_URL=https://your-career-rag.example
@@ -16,175 +50,108 @@ PORT=18100
 APP_ORIGIN=http://127.0.0.1:16200
 ```
 
-`APP_ENCRYPTION_KEY` 可通过 `openssl rand -hex 32` 单独生成，保存后保持稳定。`.env` 由 Git 忽略，文件权限设为 `0600`，不要提交真实连接信息。
+`RAG_BASE_URL` 是不含 `/api/v1` 的服务根地址。远程 RAG 使用 HTTPS；注册、登录、个人成员关系、文档解析和私有关键词检索需要与适配器兼容。BFF 按每位用户自己的后端会话访问资料，不接受通用 owner token 代替个人授权。
 
-`RAG_BASE_URL` 是服务根地址，不包含 `/api/v1`。远程服务使用 HTTPS；注册、登录、个人空间成员关系、私有解析和关键词检索接口必须可用。BFF 使用每位用户自己的后端登录身份，不接受一个通用 owner token 作为替代。
+`DATABASE_URL` 是 BFF 的服务器数据库连接，可以复用已有 PostgreSQL 数据库，以独立 `job_assistant` schema 保存会话、个人密钥密文、批准稿和投递记录；需要相应 schema/建表权限。RAG 表与迁移由 RAG 服务自行管理。口令等 URI 组成部分中的特殊字符应正确编码。
 
-`DATABASE_URL` 是下一程 BFF 的服务器数据库连接，不是个人 RAG 登录凭据。可复用已有 PostgreSQL 数据库，以独立的 `job_assistant` schema 保存会话、密钥密文、任务、批准稿和投递记录；该连接需要创建这个 schema 和其表的权限。无须仅为本项目再建一个数据库。RAG 自身的表与迁移仍由外部后端管理。连接地址及口令中的特殊字符需要按 PostgreSQL URI 规则编码。
+`APP_ENCRYPTION_KEY` 可用 `openssl rand -hex 32` 单独生成，保存后保持稳定；`.env` 权限设为 `0600` 且不要提交。公开 Web 地址或映射端口变化时，`APP_ORIGIN` 也必须对应实际同源地址。
 
-服务端配置就绪后，按主 README 启动 BFF 与 Web；浏览器只访问同源 `/api`，不直连 RAG、不持有底层 token。
+## 高级路径 原生 RAG 启动器
 
-## 使用本地隔离启动器
+`scripts/start-rag.py` 用于已准备好 Go、Redis 与 Python reader 环境的开发者。它不代替 Compose 快速主路径，不安装或升级全局工具，也不会停止、重启或自动接管现有服务。
 
-启动器适用于 macOS / Linux 开发环境；Windows 请使用具备下列依赖的 WSL 环境，当前脚本未做原生 Windows 验收。它不会全局安装、升级或自动启动 Docker、Go、Redis、Python、uv 等工具。
+### 源码选择与本地核对
 
-需要事先准备：
+新状态默认使用 `vendor/weknora-career`。明确选择外部兼容工作树时：
+
+```sh
+python3 scripts/start-rag.py --source /absolute/path/to/career-compatible-source
+# 或
+WEKNORA_SOURCE=/absolute/path/to/career-compatible-source python3 scripts/start-rag.py
+```
+
+选择顺序是显式 `--source`、`WEKNORA_SOURCE`、正在复用的旧 runtime 中可核对的 migrations 源码链接，最后才是同仓 vendor。旧链接失效时要求恢复或明确指定源码，不悄悄切到新 vendor。配置/迁移链接指向另一份源码或自定义文件时拒绝混用，不覆盖旧文件。
+
+保留的旧参数只做本地核对：
+
+```sh
+python3 scripts/start-rag.py --prepare-source-only --source vendor/weknora-career
+```
+
+它不创建或下载源码，不写 `.env`，不构建，也不启动服务。`--prepare-source` 是兼容参数：核对本地来源后继续正常原生启动；不再执行 clone、fetch、checkout、reset 或补丁写入。缺少 vendor 时应恢复完整仓库检出，而不是补填私仓凭据。
+
+### 原生依赖
 
 | 依赖 | 要求 |
 | --- | --- |
-| Python 启动器 | Python 3.9+，标准库即可 |
-| Git | 准备外部 fork 时使用，需能访问 GitHub |
-| Go 与原生编译工具 | 固定后端基线声明 Go 1.26.0；需要可用的 C 编译/链接工具链及后端要求的原生依赖。构建使用 `career_native_index` tag |
-| Docker | CLI 与正在运行的 engine；能拉取 `paradedb/paradedb:v0.25.11-pg17`，宿主机架构须被该镜像支持 |
-| Redis | 已安装 Redis 7+，`redis-server` 在 PATH 中 |
-| 私有 reader | 后端 `docreader` 的项目虚拟环境；其声明 Python >=3.10.18，推荐使用已准备好的 Python 3.12。依赖按该 fork 的 `docreader/uv.lock` 安装 |
-| 资源与网络 | Go 模块缓存首次构建和 reader 依赖可能需要下载；后端构建与数据库需要足够内存和磁盘，耗时取决于本机缓存 |
+| 启动器 | Python 3.9+，只用标准库 |
+| Go | main 基线声明 Go 1.26.0；需要相应 C 编译/链接工具链，构建使用 `career_native_index` tag |
+| Docker | 正在运行的 engine 和 CLI，用于独占的 ParadeDB 容器；默认当前 context，可传 `--docker-context` |
+| Redis | 已安装 Redis 7+，`redis-server` 位于 PATH |
+| 私有 reader | 所选源码的 docreader 虚拟环境及冻结依赖；推荐已安装 Python 3.12。也可用 `RAG_READER_PYTHON` 指定兼容环境 |
 
-Go 查找顺序是显式 `RAG_GO_BINARY`、PATH、当前机器已有的 `~/.cache/weknora-career/toolchains/go1.26.0/go/bin/go`。缓存仅是可选兼容路径，新机器没有它时不受影响。构建设置 `GOTOOLCHAIN=local`，不会自动下载或升级 Go 工具链；Go 模块仍按外部后端的 `go.mod/go.sum` 正常解析。
+Go 按显式 `RAG_GO_BINARY`、PATH、已有的 `~/.cache/weknora-career/toolchains/go1.26.0/go/bin/go` 查找，缓存路径只是可选兼容；设置 `GOTOOLCHAIN=local`，不会自动下载 Go 工具链。Go 模块按所选源码的 go.mod/go.sum 解析。
 
-### 准备源码与 reader 环境
-
-选择已经存在的兼容源码：
-
-```sh
-export WEKNORA_SOURCE=/absolute/path/to/weknora-career
-```
-
-也可以显式下载固定基线到 `.runtime/weknora`，仅准备源码，不启动任何服务：
-
-```sh
-python3 scripts/start-rag.py --prepare-source-only
-export WEKNORA_SOURCE="$PWD/.runtime/weknora"
-```
-
-该操作从指定 fork 获取固定 commit，不 reset 或切换已有 checkout；若已有目录不是固定基线，会停止并说明原因。由本启动器创建的默认托管副本会记录归属，并在 macOS 上按下节规则应用具名兼容补丁；不改用户管理的外部源码。使用 `--source` / `WEKNORA_SOURCE` 可以明确选择另一个经你单独验证的兼容 checkout；它与固定基线不同时会提示需另行核对 API 兼容。
-
-为该外部源码准备项目虚拟环境。下面命令使用你已安装的 uv 和 Python，关闭 uv 自动下载 Python；没有这些工具时先自行准备受支持版本：
+原生 reader 默认解释器为 `SOURCE/docreader/.venv/bin/python`，保留虚拟环境的入口路径，不把符号链接解析成基础 Python。具备 uv 和受支持 Python 时，可单独在所选源码的 docreader 项目环境安装冻结依赖；这不是启动器自动执行的全局安装：
 
 ```sh
 UV_PYTHON_DOWNLOADS=never uv sync \
-  --project "$WEKNORA_SOURCE/docreader" \
+  --project vendor/weknora-career/docreader \
   --frozen --no-dev --no-install-project \
   --python /absolute/path/to/python3.12
 ```
 
-启动器默认使用 `SOURCE/docreader/.venv/bin/python`，也可用 `RAG_READER_PYTHON=/absolute/path/to/compatible-venv/bin/python` 指定已经安装该 reader 依赖的解释器。它执行的是所选 fork 中的 `docreader/private_service.py`，不要求旧演示项目、旧 reader 或旧二进制存在。reader 仅开放鉴权后的 PDF/DOCX 字节解析路径，不自动开启 OCR、外部 URL 或模型解析。
+macOS 的 vendor reader 已包含具名兼容修改：只有 Linux 设置 `RLIMIT_AS`，CORE、CPU、文件大小、wall-clock 和输入/输出限制保留。main 新增的 OCR 形参与逻辑保留，默认 v2 路径不自动启用 OCR。精确原/后 SHA 与补丁位于 vendor 的 snapshot 记录及 `NEXT_CHAPTER_PATCHES/reader-macos.patch`。
 
-### macOS reader 兼容补丁
+启动器只识别已验证的本地 macOS reader 修订，不再修改 vendor 或用户指定的外部工作树。外部 reader 未兼容时明确停止，要求人工核对修复或接入兼容的 Linux RAG/reader；健康的外部 reader 不会被本地版本检查替换。
 
-固定后端基线的 `docreader/private_service.py` 在 worker 中无条件设置 `RLIMIT_AS=2 GiB`，Darwin 会在部分 Python / 系统组合下抛出 `ValueError`，甚至无法完成 reader 健康检查。跟踪补丁 [integrations/reader-macos.patch](../integrations/reader-macos.patch) 复用已在本机验证过的 `worker_limits()` 修复：只有 Linux 设置地址空间上限；CORE、CPU、文件大小、wall-clock、输入/输出大小及解析进程限制保留。这个变化不增加 OCR、网络或模型权限。
-
-自动处理范围严格限定为同时满足这些条件的托管副本：默认 `.runtime/weknora/` 路径、由 `--prepare-source` / `--prepare-source-only` 实际创建、存在启动器在该副本 `.git/` 中记录的来源归属，且 reader 文件精确匹配已知基线 SHA-256。macOS 上先执行 `git apply --check`，保留原文件备份到 `STATE/reader-macos.original.py`，只应用该 reader 的补丁，并核对补丁后 SHA-256。重复执行识别精确已修复版本，不再次修改。
-
-| reader 状态 | 启动器行为 |
-| --- | --- |
-| 已记录的托管副本，精确原始文件 | Darwin 上应用已知小补丁；Linux 不需要修改 |
-| 精确已修复文件 | 直接识别，不重新应用，也不覆写备份 |
-| 用户 `--source` / `WEKNORA_SOURCE` 指定的外部原始工作树 | 不自动修改；若要在 macOS 启动本地 reader，明确提示先人工修复或改用外部 Linux reader/RAG |
-| 未知内容、已有其他改动或丢失托管归属 | 不模糊匹配，不吞掉应用错误，停止并要求人工核对 |
-
-外部源码由你管理时，可先自行查看补丁，再在所选 checkout 中检查和应用；下面命令属于你明确发起的源码修改，不会由启动器对外部树代做：
+### 原生启动与状态保护
 
 ```sh
-# NEXT_CHAPTER 指向下一程仓库；WEKNORA_SOURCE 指向你自己管理的后端。
-git -C "$WEKNORA_SOURCE" apply --check "$NEXT_CHAPTER/integrations/reader-macos.patch"
-git -C "$WEKNORA_SOURCE" apply "$NEXT_CHAPTER/integrations/reader-macos.patch"
+python3 scripts/start-rag.py
+# 明确指定 Docker context 的示例
+python3 scripts/start-rag.py --docker-context YOUR_CONTEXT
 ```
 
-如果外部 reader 源码与固定基线不同，需要先人工核对兼容性；不能强行忽略 patch 错误。也可以按本文“直接接入已有 RAG 服务”使用兼容的 Linux RAG 服务；已有 runtime 指向外部 reader 且鉴权健康时不启动本地 reader，不需要修改本地 reader 源码。
+新配置使用 PostgreSQL `127.0.0.1:65442`、Redis `127.0.0.1:6402`、私有 reader `127.0.0.1:15060` 和 RAG API `127.0.0.1:18091`。这些是高级原生路径的端口，不是 Compose 的对外服务地址。
 
-补丁来源为 [u7-u7/weknora-career 固定基线的 private_service.py](https://github.com/u7-u7/weknora-career/blob/db0955b4ab3518ec62641f974ad4aa9829e0ee56/docreader/private_service.py)，后端沿用 [Tencent WeKnora 的 MIT 许可及第三方声明](https://github.com/u7-u7/weknora-career/blob/db0955b4ab3518ec62641f974ad4aa9829e0ee56/LICENSE)，其中上游版权声明为 Copyright (C) 2026 Tencent。托管 checkout 保留其 LICENSE 和 THIRD_PARTY_NOTICES；下一程只携带此小型集成补丁，并保留来源与许可归属，具体声明见本项目第三方许可说明。
+原生状态默认位于 `$XDG_STATE_HOME/next-chapter/rag`，未设置 XDG 时为 `~/.local/state/next-chapter/rag`。已有旧 `~/.local/state/weknora-career/studio-rag/runtime.env` 时继续识别该状态，不另造口令。已有 API 只有与 runtime 的进程记录及健康匹配时才复用，不以端口打开就推断属于本项目。
 
-### 启动
+`runtime.env` 中的已有地址、密钥和 token 原样保留。旧配置仍指向 reader `15059` 时，不改成 `15060`、不更换 token、不重启或替换旧进程。恢复该 reader 是独立动作。
 
-```sh
-python3 scripts/start-rag.py --source "$WEKNORA_SOURCE"
-```
+原生启动器为所选源码构建自己的 `STATE/bin/rag-service`；不依赖旧演示二进制。PostgreSQL 容器/卷、镜像、端口、runtime 归属和凭据需匹配，Redis 也要用当前状态口令通过检查。它不会删除卷、杀占用端口的进程或接管别人的同名资源。数据库迁移以实际所选源码为准，不把旧 172 与当前 main 的迁移代际混为一谈。
 
-若已经设置 `WEKNORA_SOURCE`，也可以直接执行 `python3 scripts/start-rag.py`。已有兼容 reader 解释器时，可用 `--prepare-source` 在缺少源码时获取固定 fork 并继续启动；它不是依赖安装器，仍需满足上面的工具和 reader 环境要求。
+根 `.env` 只追加缺少的本地 RAG/数据库/加密设置，不重排、不回显、不覆盖已有模型 Key。现有外部地址与本地 runtime 不匹配时拒绝覆盖；直接接入外部 RAG 的用户不要调用本地初始化器。
 
-默认使用当前用户的 Docker 配置，不写死 OrbStack。需要指定 context 时：
-
-```sh
-python3 scripts/start-rag.py --source "$WEKNORA_SOURCE" --docker-context YOUR_CONTEXT
-```
-
-启动流程为：生成或核对私有配置 → 核对已有 API 是否属于当前 runtime 且健康 → 准备选定源码 → `go build -p 2 -tags career_native_index` 生成自己的 `STATE/bin/rag-service` → 生成关闭后端 AI 的配置 → 核对/启动独占 PostgreSQL、Redis、reader 和 RAG API。
-
-此流程不使用 `../app`，也不依赖旧 `studio/bin/career-studio` 二进制。已记录的旧 API 进程只会被识别为可继续使用的运行实例，不作为新构建输入。
-
-| 组件 | 新配置默认值 |
-| --- | --- |
-| PostgreSQL | `127.0.0.1:65442`，数据库 `career_rag` |
-| 容器 / 卷 | `career-assistant-rag-postgres` / `career-assistant-rag-postgres-data` |
-| Redis | `127.0.0.1:6402`，独立随机口令 |
-| reader | `127.0.0.1:15060`，独立随机 token |
-| RAG API | `127.0.0.1:18091` |
-| 私有状态 | 默认 `$XDG_STATE_HOME/next-chapter/rag`，未设置 XDG 时为 `~/.local/state/next-chapter/rag` |
-
-PostgreSQL 仅绑定 loopback，使用独占卷，不强制 Docker `--platform`。已有容器需通过本项目标签、runtime 身份、镜像、端口、卷及数据库配置匹配检查；不匹配就拒绝操作，不接管同名容器。已有 Redis 必须用本 runtime 的口令通过鉴权检查。端口占用不会触发杀进程、删卷或强制覆盖。
-
-初次启动会应用固定后端自身的数据库迁移（该基线至 172），并把同一个 PostgreSQL 数据库的连接交给 BFF；下一程只管理自己的 `job_assistant` schema。启动成功后的健康检查不等于已完成账号隔离、文档检索或 AI 验收。
-
-### 既有本机环境与配置保护
-
-若旧的 `~/.local/state/weknora-career/studio-rag/runtime.env` 已存在，默认继续识别该状态目录，避免为已运行实例另造口令。`--state-dir` 可以明确选择不同的状态目录，但固定端口与资源名称仍需独占；新目录不意味着可接管旧实例。
-
-已有 `runtime.env` 的地址、密钥和 token 原样保留。特别是原配置仍指向 `15059` 时，启动器不会改成 `15060`、复用新 token、重启或替换旧 reader；先核对已有 reader 的鉴权健康，若它不可用则要求单独恢复该外部依赖。没有自动迁移服务或数据。状态目录中已有配置/迁移链接指向另一份源码时，也会拒绝混用或覆盖；保持原 `--source`，或在单独核对后明确安排新的 runtime。
-
-根 `.env` 只追加缺少的 `RAG_BASE_URL`、`DATABASE_URL`、`APP_ENCRYPTION_KEY`，不会重排或回显已有模型 Key。已有 RAG/数据库地址与本地 runtime 不匹配时拒绝覆盖；如果接入外部 RAG，请直接配置 `.env`，不要调用本地初始化流程。
-
-`runtime.env`、数据库/Redis 配置、reader token、状态日志和二进制放在私有 `STATE` 中。目录要求 `0700`，秘密文件写为 `0600`。`.runtime/`、`.env`、依赖缓存和私有日志不属于 Git 交付。
-
-只想生成配置，不克隆、不构建、不连接 Docker或启动进程时：
+只生成私有配置、不启动服务时：
 
 ```sh
 python3 scripts/start-rag.py --prepare-env-only \
-  --state-dir /private/path/to/rag-state \
+  --state-dir /private/path/to/native-rag-state \
   --env-file /private/path/to/application.env
 ```
 
-`--prepare-source-only` 和 `--prepare-env-only` 各自用途独立。查看全部参数使用 `python3 scripts/start-rag.py --help`。启动失败时检查 STATE 下私有日志；本脚本不擅自清理已经启动的依赖，也不停止仍健康的进程。
+状态目录要求 `0700`，秘密文件写为 `0600`。启动失败时检查 STATE 下私有日志；脚本不擅自清理仍健康的进程。
 
-## 服务端适配器
+## 适配器与私有边界
 
-`server/src/rag/client.ts` 导出 `RagClient`，相关类型在 `types.ts`。每个实例只携带当前用户的后端会话 token。未登录拒绝读取，绝不回退站点 owner token。
+`server/src/rag/client.ts` 使用当前用户的底层会话，依次执行保存原件、真实解析、授权来源和索引发布。只有 published 且 authorized 的来源被视为可检索；失败保留错误，不用假片段代替结果。
 
-```ts
-const session = await new RagClient(baseUrl).login(email, password)
-const rag = new RagClient(baseUrl, session.token)
-const document = await rag.uploadResume(file, title, filename)
-if (document.status !== 'ready' || !document.policyId || !document.generation) {
-  throw new Error(document.error ?? '资料索引尚未就绪')
-}
-const result = await rag.search(query, [
-  { policyId: document.policyId, generation: document.generation },
-])
-```
+搜索仅接受明确选择的 policyId/generation；空选择不扩大到全部资料。命中保留来源版本、Unicode 位置和引用文本。个人简历不放进普通共享知识库，管理员身份也不自动取得另一位用户的私人资料读取权。
 
-上传界面需明确告知“保存并建立仅个人可用的检索索引”。适配器依次保存原件、真实解析、授权来源和建立索引；只有实际 published 的来源返回 `ready`。解析或索引失败保留状态和错误，不用假片段替代结果。
-
-搜索只接受明确选择的 policyId/generation；空选择返回空结果，不自动扩大到全部资料。命中保留来源版本、Unicode 位置、原生 basis/evidence 和精确引用文本。撤权删除先处理个人检索来源，再删除所属原件。
-
-## 需要的后端 API
-
-下表均以服务根目录后的 `/api/v1` 为前缀：
+需要的主要后端路径均以 `/api/v1` 为前缀：
 
 | 用途 | 路径 |
 | --- | --- |
-| 注册、登录和当前用户 | `POST /auth/register`、`POST /auth/login`、`GET /auth/me` |
-| 原件与版本 | `POST/GET /career/resumes`、`POST/GET /career/jobs`、对应 `/:id` |
-| 私有解析 | `POST /career/resumes/:id/versions/:version_id/extractions`，轮询 `/career/extractions/:run_id`，读取 `/output` |
-| 检索能力 | `GET /career/knowledge/capabilities` |
-| 授权索引 | `POST /career/knowledge/sources`，包括固定版本、简历 extraction_run_id、explicit_confirm 和 idempotency_key |
-| 来源状态 | `GET /career/knowledge/sources`，published 且 authorized 才可检索 |
-| 关键词查询 | `POST /career/knowledge/search`，query、top_k、selections 中的 policy_id/generation |
-| 撤权删除 | `DELETE /career/knowledge/sources/:policy_id?expected_generation=...`，随后删除自己的原件与版本 |
+| 认证 | `POST /auth/register`、`POST /auth/login`、`GET /auth/me` |
+| 资料与版本 | `/career/resumes`、`/career/jobs` 及对应 `/:id` |
+| 私有解析 | `/career/resumes/:id/versions/:version_id/extractions`、`/career/extractions/:run_id` 与 `/output` |
+| 授权索引 | `/career/knowledge/capabilities`、`/career/knowledge/sources` |
+| 关键词查询 | `POST /career/knowledge/search`，显式提供 policy_id/generation |
+| 撤权删除 | `DELETE /career/knowledge/sources/:policy_id?expected_generation=...`，随后删除自己的原件 |
 
-所有私有来源接口绑定用户、租户和有效成员关系，普通共享知识库不能替代个人简历资料的访问边界。当前使用私有关键词检索；向量、混合和后端模型问答保持关闭，不能当作已接入功能。
+## 验证范围
 
-## 已有验证与本次变更的范围
+已有本机实例曾通过真实 HTTP 与合成资料核验个人解析、索引发布、引用、跨账号/租户拒绝及撤权删除；这些运行证据与账号保持私有，不作为公共仓库的真实用户数据。
 
-2026-12-01 在先前已配置的本机 RAG 实例中，使用真实 HTTP 和合成资料完成过这些检查：ParadeDB 的 pg_search/vector/pg_trgm 扩展、schema 172、个人关键词能力；合成 JD/DOCX 的解析和 publication；精确 Unicode 位置引用；跨账号/租户 404；撤权删除后旧 selection 拒绝。该轮未调用模型，证据位于私有运行目录，未放入 Git。
-
-**这些记录不能证明新的启动器已在一台全新机器完成安装。** 本次可移植性修整只验证脚本语法、`--help`、临时目录生成配置、重复执行不改密钥、保留既有 15059 配置，以及配置中的关闭 AI 行为；另外在临时托管 Git 副本上检查 macOS 补丁精确应用、二次幂等、外部/未知源码拒绝，以及 Darwin / Linux 的资源限制分支（受控 resource 替身，不实际改变内核限制）。未重新拉取 fork、构建后端、安装 reader 依赖、创建 Docker 资源或重启当前服务。新的首次构建、reader 与完整资料检索流程仍需在满足前置条件的环境单独验收。
+本次合仓适配验证的是脚本语法、`--help`、vendor 本地来源与具名修改摘要、共享配置渲染，以及临时目录中明确源码/历史源码选择和配置保留。没有因此重启现有 native 或 Compose 实例。Compose 全新安装、平台差异和完整资料/模型闭环以本次安装自己的状态检查与验收记录为准，不把历史 native 成功等同于任意机器首次启动成功。
