@@ -57,7 +57,10 @@ mkdir -p /out/runtime /out/system-notices
 ldd /out/career-rag >/out/linked-libraries.txt
 if grep -q 'not found' /out/linked-libraries.txt; then exit 1; fi
 awk '$1 ~ /^\// {print $1} $2=="=>" {print $3}' /out/linked-libraries.txt | while read -r library; do
-    resolved=$(readlink -f "$library"); cp --parents "$resolved" /out/runtime
+    resolved=$(readlink -f "$library")
+    destination="/out/runtime$(dirname "$resolved")"
+    mkdir -p "$destination"
+    cp -L "$library" "$destination/$(basename "$library")"
  done
 for package in libc6 libstdc++6 libgcc-s1 libgomp1; do
     if [ -f "/usr/share/doc/$package/copyright" ]; then
