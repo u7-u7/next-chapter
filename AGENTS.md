@@ -52,6 +52,12 @@ python3 scripts/local.py jobs --status
 
 启动器会记住端口。需要明确指定端口时使用 `up --port`。若构建阶段下载失败，先检查报错对应的公开镜像或软件包索引能否访问，再重跑 `up`。如果五个服务里只有一个不健康，先看该服务的日志。
 
+如果卡在解析器的 Python 依赖下载，可以切到中国科学技术大学 PyPI 镜像。启动器会记住选择，下次直接执行 `up` 即可。镜像提供同一版本的文件，安装时仍按仓内锁文件校验摘要。
+
+```sh
+python3 scripts/local.py up --python-mirror ustc
+```
+
 安装配置位于克隆内的 `.runtime/local/`。其中 `stack.env` 包含数据库口令、安装标识和个人 Key 的加密主密钥，启动器会在重复运行时复用它。请将此文件和本次 Compose 的数据库、文档数据卷一起备份。AI 排查时使用 `status` 和单服务 `logs`，避免把配置文件、展开后的 Compose 配置或用户 API Key 粘贴到聊天或 issue。
 
 宿主机进行前后端热更新，或接入已有兼容后端时，见[开发环境说明](docs/RAG_SETUP.md)。

@@ -31,6 +31,8 @@ services:
     build:
       context: ./vendor/weknora-career
       dockerfile: ../../deploy/career.Dockerfile
+      args:
+        GO_PROXY: ${NEXT_CHAPTER_GO_PROXY:-https://proxy.golang.org,direct}
     init: true
     environment:
       DB_DRIVER: postgres
@@ -89,6 +91,8 @@ services:
     build:
       context: ./vendor/weknora-career
       dockerfile: ../../deploy/reader.Dockerfile
+      args:
+        PYTHON_ARTIFACT_BASE: ${NEXT_CHAPTER_PYTHON_ARTIFACT_BASE:-${NC_LOCAL_PYTHON_ARTIFACT_BASE:-https://files.pythonhosted.org}}
     init: true
     # The Career protocol uses authenticated HTTP on literal loopback.
     network_mode: service:rag

@@ -21,6 +21,7 @@ SOURCE = ROOT / "vendor/weknora-career"
 STATE = ROOT / ".runtime/local"
 ENV_FILE = STATE / "stack.env"
 SERVICES = ("postgres", "redis", "rag", "reader", "web")
+PYTHON_MIRRORS = {"pypi": "https://files.pythonhosted.org", "ustc": "https://mirrors.ustc.edu.cn/pypi"}
 KEY_BYTES = {
     "NC_LOCAL_DB_PASSWORD": 24,
     "NC_LOCAL_REDIS_PASSWORD": 24,
@@ -87,7 +88,7 @@ def encode_state(env):
     return "".join(f"{key}={value}\n" for key, value in env.items())
 
 
-def initialize(port):
+def initialize(port, python_mirror):
     if not (SOURCE / "go.mod").is_file():
         raise ValueError("缺少 vendor/weknora-career，请使用包含后端源码的完整检出")
     config = render_config(SOURCE)
@@ -96,11 +97,17 @@ def initialize(port):
         raise ValueError("本地配置目录不能是符号链接")
     if not ENV_FILE.exists():
         env = {key: secrets.token_hex(size) for key, size in KEY_BYTES.items()}
-        env.update(NC_LOCAL_PROJECT="next-chapter-" + secrets.token_hex(5), NC_LOCAL_PORT=str(port or first_web_port()))
+        env.update(NC_LOCAL_PROJECT="next-chapter-" + secrets.token_hex(5), NC_LOCAL_PORT=str(port or first_web_port()),
+                   NC_LOCAL_PYTHON_ARTIFACT_BASE=PYTHON_MIRRORS[python_mirror or "pypi"])
         write_file(ENV_FILE, encode_state(env), 0o600, first_writer=True)
     env = read_state()
-    if port and env["NC_LOCAL_PORT"] != str(port):
-        env["NC_LOCAL_PORT"] = str(port)
+    updates = {}
+    if port:
+        updates["NC_LOCAL_PORT"] = str(port)
+    if python_mirror:
+        updates["NC_LOCAL_PYTHON_ARTIFACT_BASE"] = PYTHON_MIRRORS[python_mirror]
+    if any(env.get(key) != value for key, value in updates.items()):
+        env.update(updates)
         write_file(ENV_FILE, encode_state(env), 0o600)
     # This file contains public settings only; the unprivileged container UID needs read access.
     path = STATE / "career.yaml"
@@ -146,6 +153,7 @@ def arguments():
     for action, label in (("up", "构建并启动全部服务"), ("init", "只准备安装配置")):
         command = sub.add_parser(action, help=label)
         command.add_argument("--port", type=port_number, help="Web 回环端口，首次默认 16200")
+        command.add_argument("--python-mirror", choices=tuple(PYTHON_MIRRORS), help="选择并记住解析器依赖的下载源")
     sub.add_parser("status", help="检查五个服务和 Web 健康接口")
     sub.add_parser("stop", help="停止此工作区，保留数据")
     logs = sub.add_parser("logs", help="显示选定服务的近期日志")
@@ -161,7 +169,7 @@ def arguments():
 
 def main():
     args = arguments()
-    env = initialize(args.port) if args.action in ("up", "init") else read_state()
+    env = initialize(args.port, args.python_mirror) if args.action in ("up", "init") else read_state()
     if args.action == "init":
         print("本次安装配置已就绪：" + str(STATE))
     elif args.action == "up":

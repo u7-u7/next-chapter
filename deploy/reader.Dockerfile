@@ -15,8 +15,24 @@ ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_HTTP_TIMEOUT=300 UV_HTTP_RETR
 WORKDIR /app
 COPY --from=uv-tool /uv /usr/local/bin/uv
 COPY docreader/pyproject.toml docreader/uv.lock docreader/README.md /app/docreader/
+ARG PYTHON_ARTIFACT_BASE=https://files.pythonhosted.org
+RUN <<'PY'
+python - <<'SCRIPT'
+from pathlib import Path
+import os
+from urllib.parse import urlsplit
+
+base = os.environ["PYTHON_ARTIFACT_BASE"].rstrip("/")
+url = urlsplit(base)
+if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
+    raise SystemExit("PYTHON_ARTIFACT_BASE must be a credential-free HTTPS artifact mirror")
+lock = Path("/app/docreader/uv.lock")
+lock.write_text(lock.read_text().replace("https://files.pythonhosted.org/", base + "/"))
+SCRIPT
+PY
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --project /app/docreader
+# Restore the original source/lock after installing the same checksum-verified artifacts.
 COPY docreader/ /app/docreader/
 
 FROM python:3.12-slim-bookworm AS runtime
