@@ -1,0 +1,34 @@
+{
+  "browser": {
+    "realLogin": true,
+    "trueProfile409": true,
+    "explicitCityChoice": true,
+    "keyboardFocusAndSave": true,
+    "independentChangesMerged": true,
+    "untouchedTagPreserved": true,
+    "applyLocalOnly": true,
+    "reloadedAfterSave": true,
+    "independentGoalsInFirstScope": 2,
+    "realNativeWorkspaceSwitch": true,
+    "priorComparisonErased": true,
+    "sameUserProfilesAreIndependent": true,
+    "goalsInSecondScope": 1,
+    "returnedToOriginalWithoutReplay": true
+  },
+  "peer": {
+    "sameWorkspaceOtherActorProfileNull": true,
+    "otherActorGoalsEmpty": true,
+    "otherActorWritesAndUnknownIDs404": 4,
+    "originalGoalsUnchanged": true
+  },
+  "database": {
+    "profiles": 2,
+    "distinctSpaces": 2,
+    "distinctSubjects": 1,
+    "emptyModelReservations": true,
+    "goalCounts": [
+      1,
+      2
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "frontendCode": "121eb0313e1eb3a215fd03c0eae12654b5d2fd43",
+  "oldFrontendCode": "d24490521ee51e6b1df507c81efb65a549fde6bc",
+  "schema": 180,
+  "scope": "isolated_synthetic_real_auth_server_errors_and_password_keyboard",
+  "tests": {
+    "authAndLocale": 22,
+    "typecheck": true,
+    "productionImage": true
+  },
+  "results": {
+    "old-proof": {
+      "control": {
+        "width": 390,
+        "nextTabWasSubmit": true,
+        "oldPasswordIcon": true,
+        "noNamedControl": true
+      },
+      "rejected": {
+        "formErrorNotPersistent": true,
+        "noFocusOnServerError": true
+      },
+      "actualLogin401": true
+    },
+    "active-auth-ui-proof": {
+      "source": "121eb0313e1eb3a215fd03c0eae12654b5d2fd43",
+      "image": "sha256:0e67af78416c3b4f34ac35fb04c9803681defc42c9c0d4e0827eadbdb28885a7",
+      "backendUntouched": true,
+      "actualExactImage": true
+    },
+    "fixed-proof": {
+      "login401": 401,
+      "oneSuccessfulLogin200": true,
+      "duplicateSignupStatus": 400,
+      "nativeThreeKeyboardToggleTargets": true,
+      "stableToggleLabel": true,
+      "spaceAndEnter": true,
+      "reportServerAlertAndFocus": true,
+      "clearedErrorAfterEditAndModeChange": true,
+      "passwordsMaskedAfterRequests": true,
+      "validOwnerReachedSettings": true,
+      "width": 390,
+      "pageWidth": 390
+    },
+    "cleanup-proof": {
+      "singleRegisteredUser": true,
+      "jwtLoginAndDefaultSettingsReadBack": true,
+      "zeroModelReservations": true,
+      "generatedSecretsAbsentInFiveLogs": true,
+      "temporaryProjectAndVolumesRemoved": true
+    }
+  }
+}

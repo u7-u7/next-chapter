@@ -1,0 +1,77 @@
+{
+  "scope": "synthetic signed-in browser approval and download; local controlled native model transport, not real model quality",
+  "date": "2026-11-05",
+  "source_sha256": "1f4ec038472d02096e97d1e3303cb3c340be2f2004408889db3cf1ae7d2ae75a",
+  "source_bytes": 1200,
+  "source_kind": "DOCX, real private native reader",
+  "setup": "source upload, native extraction and claim review via authenticated API; browser begins at source selection",
+  "fixture_model_calls_for_first_browser_workflow": 1,
+  "approved_versions": [
+    {
+      "review_revision": 1,
+      "pdf_bytes": 24954,
+      "pdf_sha256": "33f011812ab00188d52c334c28146400b4a13204cd1ce6115b9ef8c257071ba5",
+      "docx_sha256": "96c8da6f972ec268ed74f040d9b0894ac390c77d730baa09031bf1b3586e6a9c",
+      "pages": 2,
+      "exact_chinese_body_and_order": true,
+      "a4": true,
+      "no_annotations_or_forms": true,
+      "download_equals_authorized_http_export": true,
+      "block_order": [
+        "project_one",
+        "project_two"
+      ]
+    },
+    {
+      "review_revision": 2,
+      "pdf_bytes": 24959,
+      "pdf_sha256": "5677317ea82d48232e877d2cb635ca1626cb6b344e14e23bd96e9459a063e3ab",
+      "docx_sha256": "6fa4bda818ca3dac23b9140d35a41c383a3b2681805ae363a98b3884e67ddfe0",
+      "pages": 2,
+      "exact_chinese_body_and_order": true,
+      "a4": true,
+      "no_annotations_or_forms": true,
+      "download_equals_authorized_http_export": true,
+      "block_order": [
+        "project_two",
+        "project_one"
+      ]
+    }
+  ],
+  "historical_browser_redownload_sha256": "33f011812ab00188d52c334c28146400b4a13204cd1ce6115b9ef8c257071ba5",
+  "other_synthetic_user_denials": 6,
+  "owner_denials_after_source_delete": 6,
+  "denial_http_status": 404,
+  "download_headers": {
+    "Content-Type": "application/pdf",
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "fixed_browser_second_fixture": {
+    "setup": "separate authenticated API fixture, including controlled generation and approval",
+    "observed_actual_pdf_404": true,
+    "full_ax_notice_present": true,
+    "full_ax_contains_synthetic_paragraphs": false,
+    "full_ax_contains_approved_download": false,
+    "full_ax_contains_proposal_review": false
+  },
+  "not_proven": [
+    "real model rewriting or semantic quality",
+    "complete resume export",
+    "original-layout restoration",
+    "automatic expiry of already downloaded copies",
+    "whole-product responsive or accessibility acceptance"
+  ],
+  "final_browser_fixture": {
+    "setup": "separate third authenticated API fixture",
+    "initial_extraction": "timed_out/execution_timeout, no output",
+    "explicit_extraction_retry": "succeeded; original 30 second deadline unchanged",
+    "model_requests_all_three_fixtures": 3,
+    "actual_pdf_denial": 404,
+    "notice_present": true,
+    "cached_source_proposal_download_absent": true,
+    "false_empty_list_claim_absent": true,
+    "screenshot": "approved-export-source-unavailable-browser.png",
+    "full_ax_sha256": "9b420fa614968c57eba6a41473b6b4ed77efa96f8c5ea91887a13190b47a7f87"
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "date": "2026-11-06",
+  "scope": "application projection worker/API/UI with official OpenViking0.5.3; synthetic memories and controlled model endpoint only",
+  "database": {
+    "existing_local": true,
+    "new_database": false,
+    "migration_before": 165,
+    "migration_after": 166,
+    "dirty": false
+  },
+  "real_openviking_scenarios": [
+    "pending rejected",
+    "preview no embedding",
+    "separate confirmation required",
+    "cross-owner denial",
+    "same-key receipt",
+    "real write/readback/ready",
+    "canonical delivery fact",
+    "revoke and exact-ref read/stat/find absence",
+    "new generation independent",
+    "deletion preview retains cleanup facts",
+    "canonical deletion retires and real cleanup",
+    "history accessible after source deletion"
+  ],
+  "model_calls": {
+    "api_embedding_delta": 2,
+    "browser_embedding_delta": 1,
+    "chat_delta": 0,
+    "real_supplier_calls": 0
+  },
+  "browser": [
+    "actual JWT login",
+    "native confirmation does not authorize projection",
+    "preview exact content/purpose/destination/expiry",
+    "consent checkbox initially unchecked",
+    "explicit projection confirmation",
+    "manual ready readback",
+    "revoke then exact-ref verified",
+    "page reload restores three retired generations"
+  ],
+  "application_restart": {
+    "before_pid": 58046,
+    "after_pid": 59516,
+    "restored_retired_generations": 3,
+    "model_counts_unchanged": true
+  },
+  "regressions": {
+    "career_repository_top_level_pass": 238,
+    "career_repository_fail": 0,
+    "career_repository_skip": 0,
+    "worker_race_top_level_pass": 7,
+    "frontend_focused_pass": 41,
+    "frontend_types": "passed",
+    "frontend_production_build": "passed",
+    "affected_go_vet": "passed",
+    "http_pg_race_helper": "passed via temporary harness, removed afterward"
+  },
+  "not_proven": [
+    "semantic/human quality",
+    "independent query disclosure and recall-to-model",
+    "already-generated ancestor summaries/cache erasure",
+    "unknown write after real application crash",
+    "new Linux clean deployment",
+    "backup/WAL/physical erasure",
+    "full local native-parser chain: macOS RLIMIT_AS failed before new helper"
+  ]
+}

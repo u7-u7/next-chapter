@@ -1,0 +1,75 @@
+{
+  "codeCommit": "108a5302e8eaa3673c4ec07426aa80307b54b9fd",
+  "baselineCodeCommit": "aa1b4cd980fa01b5c2f16e8dfd78bdb18973d99b",
+  "scope": "synthetic_account_isolated_runtime",
+  "results": {
+    "baseline-proof": {
+      "newFormKeptTrigger": true,
+      "recordBackdropExposed": true,
+      "recordFocusOutside": true,
+      "recordEscapeIgnored": true,
+      "itemFocusOutside": true,
+      "itemBackdropExposed": true
+    },
+    "record-browser-proof": {
+      "source": "108a5302e8eaa3673c4ec07426aa80307b54b9fd",
+      "createdViaKeyboard": true,
+      "newFormFocus": true,
+      "completionDetailFocus": true,
+      "keyboardBoardScroll": true,
+      "stageDraftUncommitted": true,
+      "stageCancelRestoredSelect": true,
+      "nativeStageSelectionConfirmedWithKeyboardAndPersisted": true
+    },
+    "drag-proof": {
+      "source": "108a5302e8eaa3673c4ec07426aa80307b54b9fd",
+      "viewport": 1200,
+      "realPointerDragCreatedDraft": true,
+      "cancelPreservedSavedStageAfterReload": true
+    },
+    "items-browser-proof": {
+      "source": "108a5302e8eaa3673c4ec07426aa80307b54b9fd",
+      "openedDetailFocus": true,
+      "todoCreatedAndFocusedStatus": true,
+      "deadlineHintAccessible": true,
+      "editCancelRestoredTrigger": true,
+      "itemDeleteModalAndDescription": true,
+      "backgroundInert": true,
+      "tabAndShiftTab": true,
+      "escapeRestoresTrigger": true,
+      "defaultEnterIsCancel": true,
+      "itemDeletedAndFocusedStatus": true,
+      "applicationStillVisible": true
+    },
+    "application-delete-open": {
+      "recordDeleteModalAndDescription": true,
+      "backgroundInert": true,
+      "width": 390
+    },
+    "record-delete-proof": {
+      "source": "108a5302e8eaa3673c4ec07426aa80307b54b9fd",
+      "actualStaleDeleteHttp": 409,
+      "conflictInsideNativeDialog": true,
+      "escapeAfterConflictRestoredTrigger": true,
+      "refreshedDeleteSucceeded": true,
+      "statusFocusedAfterDeletion": true
+    },
+    "cleanup-proof": {
+      "schema": 180,
+      "deletedOwnerHttp": 404,
+      "deletedPeerHttp": 404,
+      "baselineRemoved": true,
+      "baselineItemCascaded": true,
+      "modelReservationsUnchanged": true,
+      "productionDataUntouched": true,
+      "localDatabaseVolumesPreserved": true
+    },
+    "separateAuthenticatedRequest": {
+      "sameUserIndependentClient": true,
+      "crossOwnerHttp": 404,
+      "revisionBefore": 2,
+      "revisionAfter": 3,
+      "todoDeleteHistoryPersisted": true
+    }
+  }
+}

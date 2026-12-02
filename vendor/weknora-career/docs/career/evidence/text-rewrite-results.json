@@ -1,0 +1,129 @@
+{
+  "api": {
+    "synthetic_only": true,
+    "supplier_calls": 0,
+    "model_requests": 3,
+    "order_original_protocol_succeeded": true,
+    "legacy_success_did_not_block_rewrite": true,
+    "exact_rewrite_final_messages_once": true,
+    "samekey_confirm_did_not_resend": true,
+    "no_rewrite_of_non_narrative_field": true,
+    "unchecked_send_denied": true,
+    "crossowner_intent_not_found": true,
+    "oldclient_review_approval_version_read_denied": true,
+    "pending_requires_decisions": true,
+    "accepted_text_and_rejected_baseline_distinct": true,
+    "semantic_support_not_verified": true,
+    "approved_preview_and_frozen_digest_exact": true,
+    "explicit_legacy_base_order_inherited": true,
+    "explicit_rewrite_base_preserves_prior_accepted_text": true,
+    "source_claims_unchanged": true,
+    "composition_id": "bb5b0a5c-663c-41a4-8df9-38184feeed99",
+    "rewrite_approved_id": "15b99b7b-2b2c-438a-a89b-94e911a9a7b2",
+    "iterated_approved_id": "aa29693d-593a-4632-9f17-a7529123e15f"
+  },
+  "faults": {
+    "synthetic_only": true,
+    "actual_redis_native_http": true,
+    "inflight_explicit_cancel_after_provider_received": true,
+    "late_response_not_published": true,
+    "samekey_cancel_recovery_no_resend": true,
+    "received_then_socket_close_is_unknown": true,
+    "unknown_no_proposal": true,
+    "samekey_unknown_recovery_no_resend": true,
+    "redacted_consumed_intent_bound_to_run": true,
+    "additional_model_requests": 2,
+    "cancel_run_id": "a8efded1-55e1-44a5-9998-ae07a4892f3b",
+    "unknown_run_id": "8f7224a9-3a73-4fa2-8f83-c3fe79ec47b4"
+  },
+  "disabled_recovery": {
+    "same_final_binary": true,
+    "both_senders_disabled": true,
+    "consumed_samekey_history_recovered": true,
+    "redacted_metadata_only": true,
+    "new_model_calls": 0
+  },
+  "browser": {
+    "synthetic_only": true,
+    "run_id": "602a7324-c5a3-4d3b-a8b9-ad3055bdd242",
+    "approved_id": "d689ba5f-1504-4e52-81ce-0f03b7636c8b",
+    "saved_review_revision": 1,
+    "accepted_project_rejected_skill": true,
+    "original_quote_range": [
+      83,
+      138
+    ],
+    "original_claims_unchanged": true,
+    "final_messages_match_new_browser_request": true,
+    "new_browser_model_calls": 1,
+    "total_controlled_model_calls": 6,
+    "earlier_api_same_payload_hash_exists": true,
+    "approval_unknown_then_samekey_recovered_same_version": true,
+    "docx_and_pdf_actual_browser_downloads_verified": true,
+    "complete_approved_body_and_order_exact": true,
+    "new_rewrite_headers_and_pdf_footer_exact": true,
+    "pdf_pages": 1,
+    "semantic_support": "not_verified",
+    "first_approval_metadata_fix_verified": true,
+    "second_review_reverses_acceptance": true,
+    "old_approved_version_unchanged": true,
+    "happy_approved_id": "268f42ac-4e4d-4386-b8a3-cc12e4901a87",
+    "model_calls_after_second_approval": 6
+  },
+  "exports": [
+    {
+      "version": "rewrite",
+      "format": "docx",
+      "bytes": 4037,
+      "sha256": "b12b02f8682c2621421b2f2f278e1ad4378fca8c9600033b4c635a3b512fee9a",
+      "pages": null,
+      "approved_text_order_exact": true,
+      "old_client_without_operation_denied": true
+    },
+    {
+      "version": "rewrite",
+      "format": "pdf",
+      "bytes": 29757,
+      "sha256": "4d3929df30539c7309e0ba8024efb1d91c0da988d71da50d326e35e93ec5096d",
+      "pages": 1,
+      "approved_text_order_exact": true,
+      "old_client_without_operation_denied": true
+    },
+    {
+      "version": "iterated",
+      "format": "docx",
+      "bytes": 4049,
+      "sha256": "4db5ea2375ffca8644de1fb5643710a4ce5b01063c17e6ee2ff5649a43b36fa1",
+      "pages": null,
+      "approved_text_order_exact": true,
+      "old_client_without_operation_denied": true
+    },
+    {
+      "version": "iterated",
+      "format": "pdf",
+      "bytes": 29853,
+      "sha256": "d1f76f0fd18f89b5e664bbf7676c3587a7015bf36572da307b6f9d1699c6a75e",
+      "pages": 1,
+      "approved_text_order_exact": true,
+      "old_client_without_operation_denied": true
+    }
+  ],
+  "migration": {
+    "version_before": 169,
+    "version_after": 170,
+    "dirty": false,
+    "backup_toc_verified": true,
+    "backup_restore_not_performed": true,
+    "old_same_database_test_api_ports_stopped": [
+      18134,
+      18136
+    ],
+    "new_database_created": false,
+    "migration_secret_not_in_process_args": true
+  },
+  "limitations": [
+    "SYNTHETIC loopback response verifies workflow, not real model quality",
+    "Citation existence and literal preservation are not semantic entailment",
+    "Whole ten-module goal remains incomplete; CI/account billing is separate"
+  ]
+}

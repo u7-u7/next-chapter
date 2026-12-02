@@ -1,0 +1,31 @@
+{
+  "control": {
+    "realLogin": true,
+    "pdfMatches": true,
+    "docxMatches": true
+  },
+  "pdf": {
+    "gotAuthorized200BeforeSourceDeletion": true,
+    "metadata404AfterFileResponse": true,
+    "noBrowserBinaryUrl": true,
+    "noDownloadEvent": true,
+    "oldCompositionAndDownloadsCleared": true
+  },
+  "docx": {
+    "gotAuthorized200BeforeSourceDeletion": true,
+    "metadata404AfterFileResponse": true,
+    "noBrowserBinaryUrl": true,
+    "noDownloadEvent": true,
+    "oldCompositionAndDownloadsCleared": true
+  },
+  "backend": {
+    "normalFilesMatchApiHashes": 2,
+    "separateLateFilesPrevented": 2,
+    "postDeleteOwnerReads404s": 8,
+    "crossOwnerControlFiles404s": 2,
+    "initialSyntheticOrderingCalls": 3,
+    "additionalModelCallsForExport": 0,
+    "additionalReservationsForExport": 0,
+    "independentApprovedControlPreserved": true
+  }
+}

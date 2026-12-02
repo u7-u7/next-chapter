@@ -1,0 +1,131 @@
+{
+  "date": "2026-11-06",
+  "scope": "explicit recall candidate selection into separately consented interview model messages",
+  "synthetic_only": true,
+  "openviking": "official0.5.3",
+  "model_receiver": "isolated loopback controlled protocol fixture",
+  "real_supplier_calls": 0,
+  "database": {
+    "existing_local": true,
+    "new_database": false,
+    "before": 167,
+    "after": 168,
+    "dirty": false,
+    "nonrolling_old_api_count_stopped": 3
+  },
+  "checks": {
+    "career_repository_top_pass": 251,
+    "career_repository_fail": 0,
+    "career_repository_skip": 0,
+    "bridge_repository_race_top_pass": 6,
+    "domain_model_race_top_pass": 31,
+    "native_wire_variants": 8,
+    "frontend_related_pass": 75,
+    "frontend_full_types": "passed",
+    "frontend_build": "passed",
+    "affected_go_vet": "passed"
+  },
+  "results": {
+    "smoke": {
+      "synthetic_only": true,
+      "scenarios": [
+        "separate query and model preview",
+        "unchecked model consent no call",
+        "cross-owner model confirmation denied",
+        "query deletion preserves independently frozen model preview",
+        "exact recalled metadata and final messages reach controlled model once",
+        "prior output remains owner readonly"
+      ],
+      "memory_id": "3eb9e7c3-5391-40d9-bfda-189dee5e0753",
+      "projection_id": "54c3461b-d4b2-4a11-82d2-3757f2915e73",
+      "query_id": "f770a382-2d61-4e39-9b2e-d6cccb015821",
+      "session_id": "5161b700-7138-4a31-a2aa-d777e7f60f64",
+      "run_id": "62ce0ac5-909f-486e-b966-7591def427c0",
+      "wire_sha256": "18ce61de2a0902ef8a2718008b56d41c9c08553855698ba4063efb4154b5cf01",
+      "model_calls": 1,
+      "scope_note": "strong fresh-selection and future-transcript denials are recorded with positive controls in denials-results.private.json"
+    },
+    "denials": {
+      "fresh_selection_deleted_query_denied_with_live_grant": true,
+      "preconfirmation_revoke_denied_no_model_call": true,
+      "followup_positive_control_before_revoke": true,
+      "identical_followup_denied_after_revoke": true,
+      "frozen_followup_confirm_denied_after_revoke": true,
+      "prior_output_owner_readonly": true,
+      "additional_model_calls": 1,
+      "historical_session_id": "3e346615-8336-496d-8471-1d356bfe964f",
+      "historical_projection_id": "5c538bf6-e363-428b-adcf-eeb8b058b0bb",
+      "answer_status_correction": "expected201; prior answer committed, resumed read-only without duplicate answer or generation"
+    },
+    "real_query_ttl": {
+      "query_id": "c72383df-6e28-4411-bbec-459b0e884221",
+      "query_expires_at": "2026-11-05T18:36:58.255602Z",
+      "model_intent_id": "afafed8d-d4fb-4196-b913-44d91a22a577",
+      "model_expires_at": "2026-11-05T18:41:33.292425Z",
+      "run_id": "652a7426-27ec-4290-a519-0e0d602ad259",
+      "status": "succeeded",
+      "actual_clock_wait": true,
+      "query_absent_before_model_confirm": true,
+      "new_selection_after_expiry_denied": true,
+      "exact_wire_once": true
+    },
+    "inflight": {
+      "session_id": "f30f0e0e-a1b8-450f-9e2d-7c6d6d7f9310",
+      "run_id": "7d45c016-104f-437d-a41e-33ba6215f1f6",
+      "projection_id": "8b294b01-abab-4f52-8bd6-f0beb5ac1738",
+      "provider_received_before_revocation": true,
+      "first_terminal_status": "unknown",
+      "final_status": "unknown",
+      "error_code": "delivery_unknown",
+      "delivery_may_have_occurred": true,
+      "after_delay_no_questions": true,
+      "output_http": 409,
+      "provider_events": [
+        "received",
+        "socket_write_completed"
+      ],
+      "request_count": 1
+    },
+    "source_erasure": {
+      "memory_id": "6dbfd0b6-6209-4cca-b1fa-9c7d5a912dd3",
+      "session_id": "3e346615-8336-496d-8471-1d356bfe964f",
+      "projection_id": "5c538bf6-e363-428b-adcf-eeb8b058b0bb",
+      "explicit_cascade_included_session": true,
+      "memory_and_session_absent": true,
+      "projection_cleanup_retained": true
+    },
+    "browser": {
+      "browser_session_id": "f568c6d5-7a2e-402a-a7b1-66bbbfa77c41",
+      "run_id": "d8c2de9f-24bc-4ad4-8bf6-3900bcb07d62",
+      "query_id": "a62d59e8-cdc6-46ae-96e4-62b6e35b2685",
+      "query_expires_at": "2026-11-05T18:46:38.710398Z",
+      "model_received_at": 1793904562.950308,
+      "model_received_after_query_expiry": true,
+      "exact_disclosed_input_sha256": "a66343aae607df91d06006534002b2ab430b0d104e6189cd3e4bbe72476a9613",
+      "exact_disclosed_messages_sha256": "582f4190d65ee0eeaa1e0c90b6643fc867624aec4910b9c2cd20aa49f237ef9f",
+      "matching_model_requests": 1,
+      "new_question_count": 1,
+      "query_text_not_in_model_input": true,
+      "source_citation_browser_verified": true,
+      "deleted_memory_supplemental_rows": {
+        "career_interview_intent_projection_links": 0,
+        "career_interview_run_projection_links": 0,
+        "career_interview_session_projection_links": 0
+      },
+      "isolated_model_requests_total": 5
+    },
+    "old_stop": {
+      "all_verified_old_pids_absent": true,
+      "all_old_ports_closed": true,
+      "count": 3
+    }
+  },
+  "not_proven": [
+    "real model/semantic quality",
+    "native general-memory purpose and expiry policy",
+    "consumers other than interview",
+    "generated ancestor-summary/cache/backup erasure",
+    "human-labelled same-condition Native/OpenViking evaluation",
+    "full fifteen-route and recovery matrix"
+  ]
+}

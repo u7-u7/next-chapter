@@ -1,0 +1,65 @@
+{
+  "outage": {
+    "remoteStopped": true,
+    "outageResult": "unknown",
+    "outageError": "provider_failed",
+    "noCandidates": true,
+    "sameRequestReadOnly": true,
+    "nativeKeywordHits": 1,
+    "separateNativeExistingAndNew": true,
+    "controlProjectionReady": true,
+    "currentRecalls404": 2,
+    "workerCleanupPending": {
+      "retired": true,
+      "cleanup": "pending",
+      "error": "cleanup_unavailable",
+      "attempts": 4
+    }
+  },
+  "outageBrowser": {
+    "revokedRecallAndHistoryClearedUnderOpenPage": true,
+    "nativeMemoryCreatedDuringRemoteOutageVisible": true,
+    "withoutManualRecallRefresh": true
+  },
+  "recovery": {
+    "applicationRestartedWhileRemoteStopped": true,
+    "cleanupPendingSurvivedRestart": true,
+    "cleanupVerifiedAfterRemoteRestart": true,
+    "removedExactRef": {
+      "read_status": 404,
+      "metadata_status": 404,
+      "find_status": 200,
+      "read_matches": false,
+      "find_hits": 0
+    },
+    "unaffectedExactRef": {
+      "read_status": 200,
+      "metadata_status": 200,
+      "find_status": 200,
+      "read_matches": true,
+      "find_hits": 1
+    },
+    "revokedReadAndReplay404s": 4,
+    "cleanupExtraEmbeddings": 0,
+    "cleanupExtraReservations": 0,
+    "embeddingSidecarReattachedAfterCleanup": true,
+    "freshControlRecallEmbeddings": 1,
+    "freshControlRecallSucceeded": true,
+    "chatRequests": 0
+  },
+  "recoveredBrowser": {
+    "reloadKeepsRevokedContentAbsent": true,
+    "unaffectedResultReadable": true
+  },
+  "finalStatus": {
+    "rightsChangedMessage": true,
+    "resultRemovedAndHistoryRefreshed": true,
+    "oldSuccessMessageCleared": true
+  },
+  "finalStatusApi": {
+    "statusControlRetired": true,
+    "oldQuery404": true,
+    "extraEmbeddings": 0,
+    "extraReservations": 0
+  }
+}

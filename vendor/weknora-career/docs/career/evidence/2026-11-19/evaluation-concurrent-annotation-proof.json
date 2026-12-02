@@ -1,0 +1,92 @@
+{
+  "frontendCode": "155d8e749ad7a4bcd12a7ae4be1509eaeded1b69",
+  "oldFrontendCode": "e26af5cd13000d64fa1b9bc7f6dcf751e7a4c8d1",
+  "schema": 180,
+  "scope": "synthetic_manual_annotations_and_fixed_report_downloads",
+  "checks": {
+    "frontend": 698,
+    "typecheck": true,
+    "productionBuild": true
+  },
+  "results": {
+    "baseline-browser-proof": {
+      "http409": true,
+      "oldRetryKeptStaleLabel": true,
+      "savedByBrowser": true
+    },
+    "baseline-proof": {
+      "latestPreviouslySavedLabelOverwritten": true,
+      "historicalRevisionStillHasLabel": true
+    },
+    "merged-ui": {
+      "local": true,
+      "remote": true,
+      "expectedBoxes": true,
+      "approvalCleared": true,
+      "width": 390,
+      "pageWidth": 390,
+      "actual409": true,
+      "focusReturnedToDraft": true
+    },
+    "pre-save-proof": {
+      "latestWasUnmodifiedAtRevision2": true
+    },
+    "save-proof": {
+      "source": "155d8e749ad7a4bcd12a7ae4be1509eaeded1b69",
+      "browserConfirmedAndSaved": true
+    },
+    "server-merge-proof": {
+      "bothManualLabelsPreserved": true,
+      "historicalRevisionPreserved": true,
+      "peerRead404": true,
+      "reportR2Eligible": 1,
+      "reportR3Eligible": 2,
+      "r2Precision": 1,
+      "r3Precision": 0.5
+    },
+    "reports-browser-proof": {
+      "reports": {
+        "2": {
+          "actualDownload": true,
+          "annotation": "unlabeled",
+          "precision": 1,
+          "eligibleCases": 1,
+          "missingCount": null,
+          "fullRankingLength": 2,
+          "citationAnswerOffsetVerified": true
+        },
+        "3": {
+          "actualDownload": true,
+          "annotation": "has_relevant_evidence",
+          "precision": 0.5,
+          "eligibleCases": 2,
+          "missingCount": 1,
+          "fullRankingLength": 2,
+          "citationAnswerOffsetVerified": true
+        }
+      },
+      "differentRevisionsNotComparable": true
+    },
+    "overlap-ui": {
+      "draftPresent": true,
+      "saveDisabled": true,
+      "noSilentMerge": true,
+      "width": 390,
+      "pageWidth": 390,
+      "actual409": true,
+      "declinePreservedDraft": true,
+      "explicitReload": true
+    },
+    "overlap-server-proof": {
+      "sameCaseConflictDidNotWrite": true,
+      "questionAndAnnotationStillPaired": true
+    },
+    "cleanup-proof": {
+      "testDatasetsRemoved": 5,
+      "pinnedReports404": 2,
+      "syntheticSourceRemoved": true,
+      "realModelRequests": 0,
+      "queueIdleAndSourceVolumesParked": true
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "data": "synthetic regression",
+  "app_revision": "d32c693d7466968687dd687280b35db380a35c7c",
+  "migration": 175,
+  "actual_retrieval_cases_per_arm": 5,
+  "browser_observations_preserved": 2,
+  "fixed_rankings": true,
+  "source_read_denied_peer": 2,
+  "rejected_inputs": {
+    "wrong_rank": 422,
+    "wrong_k": 422,
+    "absent_run": 404,
+    "budget_unchanged": true
+  },
+  "browser_export_flags": {
+    "native": false,
+    "openviking": true
+  },
+  "no_new_retrieval_budget_for_review_and_exports": true,
+  "cold_restarted_services": 7,
+  "post_restart_file_bytes_equal": true,
+  "deletion_cascaded_both_observations": true,
+  "stale_export_file_created": false,
+  "real_supplier_calls": 0,
+  "model_answer_quality_assessed": false
+}

@@ -1,0 +1,90 @@
+{
+  "scope": "synthetic isolated logical restore",
+  "schema": 177,
+  "app_source": "b57645f61754bf37837557cc347a22e82a5a5edb",
+  "snapshot": {
+    "tables": 194,
+    "sequences": 15,
+    "mode": "postgresql_logical"
+  },
+  "target_redis": {
+    "no_databases_in_keyspace": true,
+    "reason": "fresh_volume_before_app"
+  },
+  "offline": {
+    "initial_preflight_physical_only": true,
+    "after_rollback_fingerprints_equal": true,
+    "validated": true,
+    "rollback": true,
+    "commit": true,
+    "check_result": true,
+    "tables": 194,
+    "sequences": 15,
+    "private_corpora_rebuilt": 2,
+    "schema_matches": true,
+    "acl_matches": true
+  },
+  "initial": {
+    "migration": 177,
+    "status_native": "unknown",
+    "status_openviking": "cancelled",
+    "old_confirmation_same_result": true,
+    "foreign_http_404": 3,
+    "exact_budget_and_receipts_equal": true,
+    "model_reservations_unchanged": true,
+    "source_newer_erasure_visible_in_older_archive": true,
+    "model_sends_disabled": true
+  },
+  "cold": {
+    "migration": 177,
+    "status_native": "unknown",
+    "status_openviking": "cancelled",
+    "old_confirmation_same_result": true,
+    "foreign_http_404": 3,
+    "exact_budget_and_receipts_equal": true,
+    "model_reservations_unchanged": true,
+    "source_newer_erasure_visible_in_older_archive": true,
+    "model_sends_disabled": true
+  },
+  "mobile": {
+    "foundUnknown": true,
+    "nativeHasNoSend": true,
+    "otherCancelled": true,
+    "viewport": 390,
+    "width": 390
+  },
+  "source_after_backup": {
+    "migration": 177,
+    "source_present": false,
+    "dataset_present": false,
+    "answer_present": false
+  },
+  "source_tombstones": {
+    "answer_tombstones": 1,
+    "pair_tombstones": 1
+  },
+  "manual_replay": {
+    "newer_source_erasure_checked": true,
+    "preview_exact": true,
+    "owner_confirmed_on_isolated_target": true,
+    "deleted_reads_404": 5,
+    "post_delete_replay_404": true,
+    "two_tombstones_preserved": true,
+    "budget_exact": true
+  },
+  "stale_browser": {
+    "cleared": true,
+    "cited_body_hidden": true
+  },
+  "restart_after_erasure": {
+    "cold_services": 5,
+    "reads_still_404": 3,
+    "old_confirmation_still_404": true,
+    "budget_exact": true
+  },
+  "cleanup": {
+    "target_removed": true,
+    "no_running_test_containers": true,
+    "source_volumes_retained": true
+  }
+}

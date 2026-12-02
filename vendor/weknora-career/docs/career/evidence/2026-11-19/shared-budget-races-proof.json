@@ -1,0 +1,91 @@
+{
+  "scope": "synthetic concurrent request budget",
+  "schema": 177,
+  "backend_source": "b57645f61754bf37837557cc347a22e82a5a5edb",
+  "frontend_source": "1b86260f1",
+  "concurrent_trials": [
+    {
+      "overlapping_owner_lock_waits": 2,
+      "statuses": {
+        "answer": 409,
+        "openviking_recall": 200
+      },
+      "winner": "openviking_recall",
+      "denied": "answer",
+      "new_provider_ingress_by_flow": {
+        "answer": 0,
+        "openviking_recall": 1
+      },
+      "reservations_added": 1,
+      "remaining_requests": 0,
+      "winning_confirmation_replayed": true,
+      "loser_still_awaiting_with_no_delivery": true,
+      "ledger_equal_after_retries": true
+    },
+    {
+      "overlapping_owner_lock_waits": 2,
+      "statuses": {
+        "answer": 409,
+        "openviking_recall": 200
+      },
+      "winner": "openviking_recall",
+      "denied": "answer",
+      "new_provider_ingress_by_flow": {
+        "answer": 0,
+        "openviking_recall": 1
+      },
+      "reservations_added": 1,
+      "remaining_requests": 0,
+      "owner_budget_utc_date": "2026-11-18",
+      "winning_confirmation_replayed": true,
+      "loser_still_awaiting_with_no_delivery": true,
+      "full_ledger_historical_rows_preserved": true
+    }
+  ],
+  "sequential_reverse": {
+    "overlapping_owner_lock_waits": 0,
+    "statuses": {
+      "answer": 200,
+      "openviking_recall": 409
+    },
+    "winner": "answer",
+    "denied": "openviking_recall",
+    "new_provider_ingress_by_flow": {
+      "answer": 1,
+      "openviking_recall": 0
+    },
+    "reservations_added": 1,
+    "remaining_requests": 0,
+    "owner_budget_utc_date": "2026-11-18",
+    "winning_confirmation_replayed": true,
+    "loser_still_awaiting_with_no_delivery": true,
+    "full_ledger_historical_rows_preserved": true
+  },
+  "mobile": {
+    "budget": true,
+    "utc": true,
+    "describesShared": true,
+    "previousUseRemains": true,
+    "limitZero": true,
+    "documentWidth": 390,
+    "viewport": 390
+  },
+  "zero_budget": {
+    "limit_written_in_browser": 0,
+    "reserved_counts_kept": true,
+    "same_utc_bucket": true,
+    "blocked_functions": [
+      "answer",
+      "openviking_recall"
+    ],
+    "provider_ingress_unchanged": true,
+    "ledger_unchanged": true
+  },
+  "cleanup": {
+    "local_synthetic_sources_removed": true,
+    "source_storage_volumes_parked": true,
+    "personal_permissions_restored": true,
+    "full_ledger_preserved": true,
+    "test_projection_removals_verified": 3
+  }
+}

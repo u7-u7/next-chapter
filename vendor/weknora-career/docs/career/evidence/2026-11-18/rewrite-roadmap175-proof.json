@@ -1,0 +1,63 @@
+{
+  "date": "2026-11-18",
+  "materials_and_model_responses": "SYNTHETIC",
+  "app_source": "8f97cf4a9a27ad33091c836d499786052777fc6c",
+  "ui_source": "3e65a5b75600d526701ece280b9b091b1db776e5",
+  "reader_source": "85dd32127254caeb59a7e8feeb5adb1f7059359c",
+  "schema": {
+    "before": 174,
+    "after": 175,
+    "dirty": false,
+    "old_history_matches": true
+  },
+  "rewrite": {
+    "displayed_reasons": 2,
+    "decisions": [
+      "accepted",
+      "rejected"
+    ],
+    "approved_text_matched": true,
+    "reason_in_exports": false,
+    "export_sha256": {
+      ".docx": "22a99abd9c8c159106196dbf6684f41316fd43d6ebfc9ed6dff90186e7ad26f4",
+      ".pdf": "7e2649c3182d52406d5f8840d2f0d85574643f2f89ae2b3d1d8a42a688cc02fb"
+    },
+    "pdf_pages": 1
+  },
+  "roadmap": {
+    "base_revision": 4,
+    "saved_revision": 5,
+    "task_count": 4,
+    "checkins": 2,
+    "revocations": 1,
+    "only_selected_description_changed": true,
+    "checkins_revocations_and_progress_unchanged": true,
+    "invalid_scope_statuses": {
+      "empty": 422,
+      "null": 422,
+      "duplicate": 422,
+      "unknown": 422,
+      "revoked_checkin": 422,
+      "active_checkin": 422,
+      "stale": 409
+    }
+  },
+  "response_rejections": {
+    "missing_reason_review_http": 404,
+    "outside_scope_output_http": 409,
+    "run_status": "unknown"
+  },
+  "counts": {
+    "budget": 5,
+    "rewrite_recorded": 2,
+    "roadmap_recorded": 2,
+    "rewrite_additional_fixture_permission_failure": 1,
+    "real_suppliers": 0
+  },
+  "cold_restart": {
+    "containers": 7,
+    "matching_response_json": 11,
+    "matching_downloads": 2,
+    "same_confirm_no_extra_send": true
+  }
+}

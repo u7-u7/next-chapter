@@ -1,0 +1,1 @@
+DROP INDEX career_answers_sending_deadline;

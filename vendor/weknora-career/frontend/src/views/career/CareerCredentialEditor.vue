@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import{computed,onMounted,onUnmounted,ref}from 'vue'
+import{onBeforeRouteLeave}from 'vue-router'
+import{careerCredentialsClient}from '@/api/careerCredentials'
+import type{CredentialPage,CredentialMode,CredentialWrite}from '@/types/careerCredentials'
+import{credentialPageValid,credentialStateValid,credentialKeyValid,credentialInputTransport,credentialModeLabel,credentialError}from './credentials'
+import{preferenceStatus}from './preferences'
+import{latestRead,requireSuccess}from './state'
+import{useCareerScope}from './useCareerScope'
+import CareerScopeNotice from './CareerScopeNotice.vue'
+const page=ref<CredentialPage|null>(null),selected=ref(''),keyInput=ref(''),pendingMode=ref<CredentialMode|null>(null),loading=ref(false),busy=ref(false),unknown=ref(false),reconciled=ref(false),error=ref(''),feedback=ref(''),read=latestRead()
+let epoch=0,alive=true
+function clear(){epoch++;read.cancel();page.value=null;selected.value='';keyInput.value='';pendingMode.value=null;loading.value=false;busy.value=false;unknown.value=false;reconciled.value=false;feedback.value=''}
+const{guard:scope,changed:scopeChanged,reload:reloadScope}=useCareerScope(clear),client=careerCredentialsClient(scope)
+const target=computed(()=>page.value?.targets.find(x=>x.model_id===selected.value)),state=computed(()=>page.value?.stored.find(x=>x.model_id===selected.value)||target.value)
+const removed=computed(()=>page.value?.stored.filter(x=>!page.value?.targets.some(t=>t.model_id===x.model_id))||[])
+const secureInput=computed(()=>credentialInputTransport(window.location.protocol,window.location.hostname))
+function fail(e:unknown){error.value=credentialError(e);if([401,403,404].includes(preferenceStatus(e)??0))clear()}
+async function load(){if(!scope.ensureCurrent()||loading.value||busy.value)return;const t=read.start();loading.value=true;error.value='';try{const r=requireSuccess(await client.get(t.signal));if(!credentialPageValid(r.data))throw new Error('invalid credential state');if(t.isCurrent()){page.value=r.data;keyInput.value='';pendingMode.value=null;reconciled.value=unknown.value;feedback.value=unknown.value?'已读取服务器最新配置状态，无法通过状态核实密钥内容。请确认后继续，必要时重新输入替换。':'已读取配置状态，密钥不会回显，也未调用模型。'}}catch(e){if(t.isCurrent())fail(e)}finally{if(t.isCurrent())loading.value=false}}
+function choose(){keyInput.value='';pendingMode.value=null;error.value='';feedback.value=''}
+async function save(mode:CredentialMode){
+ if(!scope.ensureCurrent()||busy.value||loading.value||unknown.value||!state.value)return
+ if(mode==='personal'&&(!target.value||!page.value?.encryption_available||!secureInput.value||!credentialKeyValid(keyInput.value)))return
+ if(mode!=='personal'&&pendingMode.value!==mode)return
+ const id=selected.value,body:CredentialWrite={expected_revision:state.value.revision,mode,api_key:mode==='personal'?keyInput.value:''},cycle=epoch
+ keyInput.value='';pendingMode.value=null;busy.value=true;error.value='';reconciled.value=false
+ try{const r=requireSuccess(await client.put(id,body));if(!credentialStateValid(r.data)||r.data.model_id!==id||r.data.revision!==body.expected_revision+1||r.data.mode!==mode)throw new Error('invalid credential update');if(alive&&cycle===epoch&&scope.ensureCurrent()&&page.value){const p=page.value;page.value={...p,stored:[...p.stored.filter(x=>x.model_id!==id),r.data],targets:p.targets.map(x=>x.model_id===id?{...x,...r.data}:x)};feedback.value='配置已保存。没有测试或调用模型；旧发送预览需要重新核对。'}}
+ catch(e){if(alive&&cycle===epoch&&scope.ensureCurrent()){const s=preferenceStatus(e);unknown.value=![400,401,403,404,409,422].includes(s??0);fail(e)}}
+ finally{body.api_key='';if(alive&&cycle===epoch)busy.value=false}
+}
+function acknowledge(){if(reconciled.value&&!busy.value){unknown.value=false;reconciled.value=false;feedback.value='按最新状态继续；密钥不会恢复，请按需重新输入。'}}
+function discard(){if(!busy.value){keyInput.value='';pendingMode.value=null}}
+onBeforeRouteLeave(()=>{if(busy.value||unknown.value||keyInput.value||pendingMode.value){feedback.value='请先完成配置核对，或清除尚未提交的密钥输入再离开。';return false};return true})
+onMounted(load);onUnmounted(()=>{alive=false;clear()})
+</script>
+<template><section class="career-card credential-editor"><h2>我的模型密钥</h2><CareerScopeNotice v-if="scopeChanged" @reload="reloadScope"/><template v-else><p>个人密钥只用于当前账号、当前空间与所选模型的 Career 调用。服务端加密保存，页面不回显；保存不会测试模型或发送资料，逐次披露与同意仍分别需要。</p><p>此处清除个人密钥不会在供应商处撤销它，也不清除备份或已送达数据。此前公开过的旧密钥请先在供应商处撤销，再输入安全换新的密钥。</p><p v-if="loading" role="status">正在读取密钥配置状态…</p><p v-if="error" role="alert" class="career-error">{{ error }}</p><p v-if="feedback" role="status">{{ feedback }}</p><template v-if="page"><p v-if="!page.encryption_available" role="alert">部署加密配置尚不可用，个人密钥输入已禁用；仍可停用已有配置。</p><p v-if="!secureInput" role="alert">请使用 HTTPS 或本机回环地址访问后再输入个人密钥。</p><p v-if="!page.targets.length">部署尚未提供允许配置个人密钥的模型。仅支持固定目标的对话与文本向量 API Key 模型；签名凭据另行接入。</p><fieldset :disabled="busy||loading||unknown"><label>密钥用于哪个模型<select v-model="selected" @change="choose"><option value="">请选择模型</option><option v-for="t in page.targets" :key="t.model_id" :value="t.model_id">{{ t.model_type==='Embedding'?'文本向量':'对话' }} · {{ t.model_name }} · {{ t.provider }} · {{ t.destination }}</option><option v-for="s in removed" :key="s.model_id" :value="s.model_id">已移除的模型（仍可停用）：{{ s.model_id }}</option></select></label><template v-if="state"><p>修订 {{ state.revision }} · {{ credentialModeLabel(state.mode) }}</p><p v-if="target">密钥发送目标：{{ target.destination }}；模型 {{ target.model_name }}。</p><form v-if="target" @submit.prevent="save('personal')"><label>新的个人 API Key<input v-model="keyInput" type="password" autocomplete="new-password" :spellcheck="false" maxlength="4096" :disabled="!page.encryption_available||!secureInput" /></label><button type="submit" :disabled="!page.encryption_available||!secureInput||!credentialKeyValid(keyInput)">保存或替换个人密钥</button></form><button type="button" @click="pendingMode='blocked';keyInput=''">停用此模型并清除个人密钥</button><button v-if="target" type="button" @click="pendingMode='deployment';keyInput=''">改用部署凭据</button><div v-if="pendingMode" role="alert" class="career-notice"><p>{{ pendingMode==='blocked'?'将停用此账号在此空间对此模型的 Career 调用，并清除当前个人密文。':'将清除当前个人密文，并明确改用部署凭据；是否能调用仍取决于部署配置和个人发送权限。' }} 密钥无法在这里恢复；旧预览与在途本地处理将重新检查凭据修订。</p><button type="button" @click="save(pendingMode)">确认此配置变更</button><button type="button" @click="discard">取消配置变更</button></div></template></fieldset><p v-if="unknown" role="alert">写入结果未确认，不自动重试。读取最新状态后，可明确继续并重新输入替换或停用。</p><button type="button" :disabled="busy||loading" @click="load">读取最新密钥状态</button><button v-if="unknown&&reconciled" type="button" @click="acknowledge">按最新状态继续（密钥需重新输入）</button><button type="button" :disabled="busy" @click="discard">清除未提交的密钥输入</button></template><button v-else type="button" :disabled="loading" @click="load">重试读取密钥状态</button></template></section></template>
+<style scoped>.credential-editor{margin-top:22px;min-width:0}.credential-editor fieldset{border:0;padding:0;min-width:0}.credential-editor label{display:block;margin:14px 0}.credential-editor input,.credential-editor select{display:block;width:100%;max-width:100%;padding:10px;border:1px solid var(--c-line);border-radius:var(--app-radius-md);background:var(--c-surface);color:var(--c-text)}.credential-editor button{padding:8px 12px;margin:5px 8px 5px 0;border:1px solid var(--c-line);border-radius:var(--app-radius-md);background:var(--c-surface);color:var(--c-brand)}.credential-editor button:disabled{opacity:.55}</style>

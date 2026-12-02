@@ -1,0 +1,143 @@
+{
+  "date": "2026-11-05",
+  "scope": "synthetic signed-in browser, native protocol, PostgreSQL and Redis; not real model quality",
+  "source_texts": [
+    {
+      "runes": 130,
+      "sha256": "72f4a4383535e614c41f0cfb03482a135578a3bc128bd7b8ef4b1ef8034abbc5"
+    },
+    {
+      "runes": 33,
+      "sha256": "4737a547259c8fac6378d250e8c95372415acd255f59a547e8216e5f0a2a6100"
+    }
+  ],
+  "modes": [
+    {
+      "mode": "project",
+      "status": "ended",
+      "revision": 8,
+      "messages": 6,
+      "submitted_answers": 3,
+      "skipped": 0,
+      "operations": [
+        "question",
+        "question",
+        "followup",
+        "review"
+      ],
+      "run_statuses": [
+        "succeeded",
+        "succeeded",
+        "succeeded",
+        "succeeded"
+      ],
+      "validated_outputs": 4,
+      "rune_citations_verified": true,
+      "zero_and_insufficient_distinct": true
+    },
+    {
+      "mode": "behavior",
+      "status": "ended",
+      "revision": 6,
+      "messages": 4,
+      "submitted_answers": 2,
+      "skipped": 0,
+      "operations": [
+        "question",
+        "followup",
+        "review"
+      ],
+      "run_statuses": [
+        "succeeded",
+        "succeeded",
+        "succeeded"
+      ],
+      "validated_outputs": 3,
+      "rune_citations_verified": true,
+      "zero_and_insufficient_distinct": true
+    },
+    {
+      "mode": "hr",
+      "status": "ended",
+      "revision": 8,
+      "messages": 6,
+      "submitted_answers": 2,
+      "skipped": 1,
+      "operations": [
+        "question",
+        "question",
+        "question",
+        "followup",
+        "review"
+      ],
+      "run_statuses": [
+        "unknown",
+        "succeeded",
+        "succeeded",
+        "succeeded",
+        "succeeded"
+      ],
+      "validated_outputs": 4,
+      "rune_citations_verified": true,
+      "zero_and_insufficient_distinct": true
+    },
+    {
+      "mode": "tech",
+      "status": "ended",
+      "revision": 6,
+      "messages": 4,
+      "submitted_answers": 2,
+      "skipped": 0,
+      "operations": [
+        "question",
+        "followup",
+        "review"
+      ],
+      "run_statuses": [
+        "succeeded",
+        "succeeded",
+        "succeeded"
+      ],
+      "validated_outputs": 3,
+      "rune_citations_verified": true,
+      "zero_and_insufficient_distinct": true
+    }
+  ],
+  "provider_requests_total": 17,
+  "all_received_user_inputs_match_captured_browser_disclosure_hashes": true,
+  "cross_tenant_other_user_denials": 34,
+  "cancellation": {
+    "received_before_explicit_cancellation": true,
+    "run_status": "cancelled",
+    "session_status": "cancelled",
+    "messages_after_late_response": 0,
+    "output_status": 409,
+    "actual_response_hold_seconds": 25,
+    "observed_hold_seconds": 25.011,
+    "cancelled_before_response_socket_completion": true,
+    "socket_completion_is_not_client_acknowledgment": true,
+    "first_hold_task_completed_before_cancel_and_is_not_counted_as_cancellation": true
+  },
+  "personal_budget": {
+    "utc_date": "2026-11-05",
+    "reserved_requests": 20,
+    "remaining_requests": 10,
+    "daily_limit": 30,
+    "scope": "synthetic owner only; not token or currency cost measurement"
+  },
+  "browser_reload": {
+    "ended_hr": true,
+    "subjective_review": true,
+    "zero_score": true,
+    "insufficient_evidence": true,
+    "unknown_history": true,
+    "injected_bold_elements": 0
+  },
+  "not_proven": [
+    "real supplier quality or semantic support",
+    "real token/currency costs",
+    "API-process crash or Redis restart during an interview run",
+    "whole-product mobile/tablet or accessibility acceptance",
+    "all unknown-confirmation/cancellation browser matrices"
+  ]
+}

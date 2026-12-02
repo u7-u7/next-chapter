@@ -1,0 +1,23 @@
+{
+  "data": "synthetic regression",
+  "app_revision": "3641396fd320e8f8afd7fc9603311f9fc236ad7c",
+  "migration_before": 175,
+  "migration_after": 176,
+  "backup_toc_checked": true,
+  "same_model_parameters_on_wire": true,
+  "separately_approved_arms": 2,
+  "fixture_post_requests": 2,
+  "answer_reservations": 2,
+  "credential_revision_stale_confirm_http": 409,
+  "empty_arm_locally_saved": true,
+  "readback_added_calls": 0,
+  "cold_services": 7,
+  "cold_pair_equal": true,
+  "post_restart_calls": 0,
+  "browser_mobile_width": 390,
+  "old_deletion_preview_http": 409,
+  "history_deleted_and_budget_preserved": true,
+  "private_view_cleared": true,
+  "real_supplier_calls": 0,
+  "real_answer_quality_assessed": false
+}

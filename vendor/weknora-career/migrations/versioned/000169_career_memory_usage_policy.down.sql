@@ -1,0 +1,11 @@
+LOCK TABLE career_memory_snapshots,career_memory_projection_intents,career_memory_projections,career_interview_intent_projection_links,career_interview_run_projection_links,career_interview_session_projection_links IN ACCESS EXCLUSIVE MODE NOWAIT;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM career_memory_snapshots WHERE content ? 'usage_policy') OR EXISTS(SELECT 1 FROM career_memory_projection_intents) OR EXISTS(SELECT 1 FROM career_memory_projections) OR EXISTS(SELECT 1 FROM career_interview_intent_projection_links) OR EXISTS(SELECT 1 FROM career_interview_run_projection_links) OR EXISTS(SELECT 1 FROM career_interview_session_projection_links) THEN RAISE EXCEPTION 'native memory policy or dependent grants retained';END IF;END $$;
+DROP TRIGGER career_memory_usage_snapshot_guard ON career_memory_snapshots;
+DROP TRIGGER career_memory_usage_projection_guard ON career_memory_projections;
+DROP TRIGGER career_memory_usage_intent_guard ON career_memory_projection_intents;
+DROP TRIGGER career_memory_usage_context_guard ON career_interview_generation_intents;
+DROP TRIGGER career_memory_usage_context_guard ON career_interview_generation_runs;
+DROP TRIGGER career_memory_usage_link_guard ON career_interview_intent_memory_links;
+DROP TRIGGER career_memory_usage_link_guard ON career_interview_run_memory_links;
+ALTER TABLE career_memory_snapshots DROP CONSTRAINT career_memory_usage_policy_shape;
+DROP FUNCTION career_memory_usage_snapshot_guard(),career_memory_usage_projection_guard(),career_memory_usage_intent_guard(),career_memory_usage_context_guard(),career_memory_usage_link_guard(),career_memory_usage_context_valid(TEXT,TEXT,UUID,TIMESTAMPTZ),career_memory_usage_grant_valid(TEXT,UUID,BIGINT,BIGINT,TEXT,TEXT,TIMESTAMPTZ),career_memory_usage_policy_valid(JSONB);

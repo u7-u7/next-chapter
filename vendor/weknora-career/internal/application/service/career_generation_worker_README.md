@@ -1,0 +1,13 @@
+# Composition generation worker — local foundation
+
+`NewCareerGenerationWorker` is a concrete worker, **not registered** in runtime/container or HTTP. Its zero/default configuration is disabled. This patch adds no public Start endpoint or consent UI: an opaque, expiring, server-issued persisted consent intent is still required before any eventual user-facing run creation.
+
+The worker receives canonical JSON containing only a run ID. It rejects caller-bearing contexts, reconstructs the exact reviewed blocks from the repository lease, compares payload and model-configuration fingerprints, and consumes a durable one-send authorization before calling the existing native text-only generator. The in-process Permit is additional protection; it is not a substitute for the database consumption fence. Current owner/membership/source authority comes from repository Claim/ConsumeSend/Complete, not the reconstructed model-selection context.
+
+Each queue task has MaxRetry(0). Reconciliation skips any consumed or possibly delivered attempt. A queue redelivery cannot resend a consumed run. Provider errors/timeouts/panics after send are uncertain; no raw provider body or source text is returned in task errors. Completion uses a bounded separate context so task cancellation does not prevent attempting terminal persistence, but the repository still rejects late/cancelled/deleted/fenced results. Failed terminal persistence is left for durable reconciliation, never automatic vendor replay.
+
+Cancellation of the task context aborts the native HTTP request and deadlines bound execution. A separate database cancellation invalidates result persistence; this foundation does not yet have a live cancellation-notification channel to immediately stop an already executing vendor request. It must not claim a vendor did not receive work merely because the run was cancelled.
+
+The controlled tests use native generator/factory/OpenAI wire serialization with an in-memory HTTP transport and repository/model doubles. They are not live vendor quality evidence, real Redis/Asynq runtime acceptance, real membership/DB integration, or browser acceptance. The repository has separate PostgreSQL tests; complete real-DB worker integration remains a later gate. Generic task inspector privacy and runtime scheduling must be integrated before enabling this task type.
+
+Local verification: `go test -p 1 ./internal/application/service -run '^TestCareerGeneration' -count=1 -v` passed all six top-level tests (including 15 table subcases) using controlled native HTTP transport, with no external request. Log: `/tmp/career-generation-worker-test.log`. This does not exercise the real PostgreSQL repository or Redis.

@@ -1,0 +1,89 @@
+{
+  "date": "2026-11-06",
+  "scope": "native immutable memory purpose/expiry and manual/history/projection gates",
+  "synthetic_only": true,
+  "database": {
+    "existing_local": true,
+    "new_database": false,
+    "new_tables": false,
+    "before": 168,
+    "after": 169,
+    "dirty": false,
+    "nonrolling_old_api_stopped": true
+  },
+  "http": {
+    "synthetic_only": true,
+    "native_manual_without_projection_or_query": true,
+    "storage_only_confirmed_readable_but_not_usable": true,
+    "explicit_policy_model_succeeded": true,
+    "exact_input_and_messages_received": true,
+    "wrong_purpose_denied": true,
+    "actual_clock_policy_expiry_denied_body_retained": true,
+    "edit_clears_policy": true,
+    "reconfirm_new_revision_does_not_renew_old_transcript": true,
+    "fresh_session_new_revision_preview_allowed": true,
+    "prior_output_readonly": true,
+    "old_samekey_policy_receipt_recovered": true,
+    "additional_model_requests": 1,
+    "additional_openviking_embedding_or_chat": 0,
+    "storage_memory_id": "f3d40325-e7f1-4039-85fa-eef392a865c9",
+    "renewed_memory_id": "720d5d34-0e58-4ee3-94df-71ec5b824d57",
+    "wrong_purpose_memory_id": "5c5d36f6-0dd7-4dfa-a714-b757c93dda52",
+    "expired_memory_id": "2d755026-b4ca-4c66-8d27-cfcf51db15bd",
+    "model_session_id": "6a0d206a-5e4d-44ad-b7b9-7271b4e846a4",
+    "run_id": "4d272cb0-430d-4dcc-a3fb-7fdda13ce026"
+  },
+  "no_openviking_configuration": {
+    "api_port": 18130,
+    "no_config_or_keyfile": true,
+    "native_manual_model_succeeded": true,
+    "run_id": "892b2006-bf33-4dd9-a5a1-bb69f9d084d7",
+    "session_id": "6d06b903-755f-4f77-a714-bb5328fa283a",
+    "model_requests_added": 1,
+    "openviking_model_counts_unchanged": true
+  },
+  "browser": {
+    "memory_id": "f3220da3-5b43-467a-af01-6625b36d537b",
+    "storage_only_revision": 2,
+    "policy_revision": 4,
+    "usage_policy": {
+      "purposes": [
+        "interview_practice"
+      ],
+      "use_until": "2026-11-06T19:50:00Z"
+    },
+    "body_unchanged_across_reconfirmation": true,
+    "run_id": "debfade0-d066-4cac-a386-3ae56d57220b",
+    "session_id": "540ba5ce-498f-45a7-adae-7cf393ce173c",
+    "status": "succeeded",
+    "model_input_sha256": "4e0261375db8f5f64c550a4ec87e5d0ba98f7c047d5d27a83d7b90e1395ec747",
+    "messages_sha256": "6332230337e47d626e0dbc200617b5d226329052cb5ee44d1f45b59940c4961b",
+    "matching_requests": 1,
+    "no_recall_or_projection_dependency": true,
+    "question_count": 1,
+    "literal_output_and_source_quote_browser_checked": true
+  },
+  "checks": {
+    "career_repository_top_pass": 261,
+    "career_repository_fail": 0,
+    "career_repository_skip": 0,
+    "native_and_bridge_race_top_pass": 16,
+    "rules_domain_model_race_top_pass": 45,
+    "exact_native_wire_variants": 16,
+    "frontend_related_pass": 85,
+    "frontend_full_types": "passed",
+    "frontend_build": "passed",
+    "affected_go_vet": "passed"
+  },
+  "known_check_limits": [
+    "parallel maintenance DB suite collided with existing global trigger-count test; unchanged sequential rerun passed",
+    "initial Python3.9 harness could not parse short fractional RFC3339; finalPython3.12 run passed"
+  ],
+  "not_proven": [
+    "real supplier/human semantic quality",
+    "consumers other than interview",
+    "generated ancestor-summary/cache/backup erasure",
+    "human-labelled same-condition Native/OpenViking evaluation",
+    "full product and recovery matrix"
+  ]
+}

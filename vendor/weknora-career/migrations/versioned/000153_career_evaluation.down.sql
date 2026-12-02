@@ -1,0 +1,12 @@
+LOCK TABLE career_evaluation_datasets,career_evaluation_snapshots,career_evaluation_evidence,career_evaluation_observations,career_evaluation_receipts IN ACCESS EXCLUSIVE MODE;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM career_evaluation_datasets) OR EXISTS(SELECT 1 FROM career_evaluation_snapshots) OR EXISTS(SELECT 1 FROM career_evaluation_evidence) OR EXISTS(SELECT 1 FROM career_evaluation_observations) OR EXISTS(SELECT 1 FROM career_evaluation_receipts) THEN RAISE EXCEPTION 'refuse to discard private evaluation or deletion receipts';END IF;END $$;
+DROP TABLE career_evaluation_receipts;
+DROP TABLE career_evaluation_observations;
+DROP FUNCTION career_evaluation_observation_tombstone();
+DROP TABLE career_evaluation_evidence;
+DROP FUNCTION career_evaluation_dependency_delete();
+DROP TABLE career_evaluation_snapshots;
+DROP FUNCTION career_evaluation_immutable();
+DROP TABLE career_evaluation_datasets;
+DROP FUNCTION career_evaluation_revision_guard();
+DROP FUNCTION career_evaluation_tombstone();

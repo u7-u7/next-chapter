@@ -1,0 +1,53 @@
+{
+  "frontendCode": "d24490521ee51e6b1df507c81efb65a549fde6bc",
+  "scope": "synthetic_browser_client_validation_on_clean_compose",
+  "tests": {
+    "auth": 7,
+    "typecheck": true,
+    "productionImageBuilt": true
+  },
+  "results": {
+    "baseline-proof": {
+      "login": {
+        "width": 390,
+        "bothErrorsVisible": true,
+        "noErrorDescriptions": true,
+        "firstInvalidNotFocused": true,
+        "noLoginRequest": true
+      },
+      "registration": {
+        "width": 390,
+        "mismatchVisible": true,
+        "noErrorDescription": true,
+        "confirmFieldNotFocused": true,
+        "noSignupRequest": true
+      }
+    },
+    "active-auth-ui-proof": {
+      "source": "d24490521ee51e6b1df507c81efb65a549fde6bc",
+      "image": "sha256:f6ef7be3a16b409c31d1d9a180ea0cee6a950a0401613158c4b9ef42abc407e3",
+      "backendUntouched": true,
+      "actualExactImage": true
+    },
+    "fixed-proof": {
+      "source": "d24490521ee51e6b1df507c81efb65a549fde6bc",
+      "loginNativeErrors": 2,
+      "loginFocusFollowsFirstInvalid": true,
+      "clearedErrorReferencesWhenCorrected": true,
+      "registerMismatchWasFocusAndDescribed": true,
+      "noInvalidPosts": true,
+      "realRegistrationAndLogin": true,
+      "actualWidth": 390,
+      "pageWidth": 390,
+      "authenticatedPath": "/career/settings",
+      "activeModelPermission": false
+    },
+    "cleanup-proof": {
+      "singleRegisteredUser": true,
+      "jwtLoginAndDefaultSettingsReadBack": true,
+      "zeroModelReservations": true,
+      "generatedSecretsAbsentInFiveLogs": true,
+      "temporaryProjectAndVolumesRemoved": true
+    }
+  }
+}

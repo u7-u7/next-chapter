@@ -1,0 +1,86 @@
+{
+  "frontendCode": "fa2a103e4029b9ceb1fba870066f9ff5856b5539",
+  "testScope": "isolated_synthetic_browser_and_postgresql",
+  "checks": {
+    "frontend": 693,
+    "typecheck": true,
+    "productionBuild": true
+  },
+  "results": {
+    "oldUI": {
+      "actualFirstStatus": 409,
+      "oldRebaseKeptStaleRemoteTask": true,
+      "actualSecondSave": true
+    },
+    "oldAPI": {
+      "staleRequestRejected": true,
+      "oldRetryLostConcurrentTaskDescription": true,
+      "checkinStillStored": true,
+      "oldCode": "108a5302e"
+    },
+    "mergeReview": {
+      "actualInitialHttp": 409,
+      "focusMovedOnConflict": true,
+      "focusMovedToMergedDraft": true,
+      "viewport": 390,
+      "local": true,
+      "remote": true,
+      "previousCompletionLocked": true,
+      "newApprovalRequired": true,
+      "oldConflictCleared": true
+    },
+    "beforeSave": {
+      "r3UnchangedAfterOnlyLoadingMerge": true
+    },
+    "progress": {
+      "source": "fa2a103e4029b9ceb1fba870066f9ff5856b5539",
+      "browserConfirmationSaved": true,
+      "progressReadAfterReload": true,
+      "previousCheckinShown": true,
+      "viewport": 390,
+      "scrollWidth": 390,
+      "sourceTaskA": true,
+      "sourceTaskC": true
+    },
+    "newlyCompleted": {
+      "actualInitialHttp": 409,
+      "viewport": 390,
+      "declinePreservedDraft": true,
+      "confirmedReloadRestoredCompletedSnapshot": true,
+      "draftStillPresent": true,
+      "explicitSaveDisabled": true,
+      "missingAdopt": true,
+      "serverCompletionNamed": true
+    },
+    "server": {
+      "localTaskAndRemoteTaskBothSaved": true,
+      "taskOrderUnchanged": true,
+      "allCheckinAndRevocationFactsKept": true,
+      "olderServerRevisionUnmodified": true,
+      "completedTaskDraftNeverPersisted": true,
+      "crossOwnerStatus": 404,
+      "mergedRevision": 4,
+      "blockedRevision": 2
+    },
+    "revokeUI": {
+      "width": 390,
+      "pageWidth": 390,
+      "taskReturnedToPlanned": true,
+      "oldEventStillVisible": true,
+      "reasonRetained": true
+    },
+    "revokeServer": {
+      "revision": 5,
+      "originalCheckinAndMergedTasksRetained": true,
+      "explicitRevocationPersisted": true,
+      "previousRevisionStillCompleted": true
+    },
+    "cleanup": {
+      "syntheticPlanCountRemoved": 3,
+      "currentAndHistoricalReads404": true,
+      "modelReservationsUnchanged": true,
+      "realProviderRequests": 0,
+      "isolatedSourceVolumesPreserved": true
+    }
+  }
+}

@@ -1,0 +1,282 @@
+name: Career native owner corpus checks
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'internal/models/api/**'
+      - 'internal/models/embedding/**'
+      - 'internal/application/repository/career_native_index*'
+      - 'internal/application/repository/career_evaluation*'
+      - 'internal/application/service/career_evaluation*'
+      - 'internal/handler/career_evaluation*'
+      - 'internal/router/*career_evaluation*'
+      - 'internal/container/career_evaluation*'
+      - 'internal/config/career_evaluation*'
+      - 'internal/types/career_evaluation*'
+      - 'internal/types/interfaces/career_evaluation*'
+      - 'internal/careerevaluation/**'
+      - 'migrations/versioned/000171*'
+      - 'migrations/versioned/000172*'
+      - 'internal/application/repository/career_native_private*'
+      - 'internal/application/repository/career_knowledge*'
+      - 'internal/application/repository/career_preferences*'
+      - 'internal/application/repository/career_credentials*'
+      - 'internal/application/service/career_credentials*'
+      - 'internal/handler/career_credentials*'
+      - 'internal/router/*career_credentials*'
+      - 'internal/container/career_credentials*'
+      - 'internal/container/career_generation*'
+      - 'internal/container/career_interview_generation*'
+      - 'internal/container/career_roadmap_generation*'
+      - 'internal/types/career_credentials*'
+      - 'internal/types/interfaces/career_credentials*'
+      - 'internal/types/model.go'
+      - 'internal/application/careermodelsnapshot/**'
+      - 'internal/application/repository/career_generation*'
+      - 'internal/application/repository/career_interview_generation*'
+      - 'internal/application/repository/career_roadmap_generation*'
+      - 'internal/application/service/career_preferences*'
+      - 'internal/handler/career_preferences*'
+      - 'internal/router/*career_preferences*'
+      - 'internal/container/career_preferences*'
+      - 'internal/types/career_preferences*'
+      - 'internal/types/interfaces/career_preferences*'
+      - 'internal/application/service/career_knowledge*'
+      - 'internal/handler/career_knowledge*'
+      - 'internal/router/*career_knowledge*'
+      - 'internal/container/career_knowledge*'
+      - 'internal/config/career_native_index*'
+      - 'internal/config/career_embedding*'
+      - 'internal/application/repository/career_embedding*'
+      - 'internal/application/service/career_embedding*'
+      - 'internal/application/repository/career_answer*'
+      - 'internal/application/service/career_answer*'
+      - 'internal/application/service/career_agent*'
+      - 'internal/application/repository/career_agent*'
+      - 'internal/application/service/career_send_watch.go'
+      - 'internal/handler/career_agent*'
+      - 'internal/router/*career_agent*'
+      - 'internal/config/career_agent*'
+      - 'internal/container/career_agent*'
+      - 'internal/agent/tools/**'
+      - 'internal/application/careeranswermodel/**'
+      - 'internal/application/careeragentmodel/**'
+      - 'internal/infrastructure/careeragent/**'
+      - 'internal/infrastructure/careeranswer/**'
+      - 'internal/infrastructure/careerjson/**'
+      - 'internal/config/career_answer*'
+      - 'internal/handler/career_answer*'
+      - 'internal/router/*career_answer*'
+      - 'internal/container/career_answer*'
+      - 'internal/types/career_answer*'
+      - 'internal/types/career_agent*'
+      - 'internal/types/interfaces/career_answer*'
+      - 'internal/types/interfaces/career_agent*'
+      - 'internal/application/repository/career_vector*'
+      - 'internal/application/service/career_vector*'
+      - 'internal/types/career_vector*'
+      - 'internal/types/interfaces/career_vector*'
+      - 'internal/handler/career_vector*'
+      - 'internal/router/*career_vector*'
+      - 'internal/types/career_embedding*'
+      - 'internal/types/interfaces/career_embedding*'
+      - 'internal/handler/career_embedding*'
+      - 'internal/router/*career_embedding*'
+      - 'internal/types/career_knowledge*'
+      - 'internal/types/interfaces/career_knowledge*'
+      - 'internal/application/repository/retriever/postgres/**'
+      - 'internal/infrastructure/careerstructure/**'
+      - 'internal/application/service/career_native_index*'
+      - 'internal/types/career_native_index*'
+      - 'internal/types/interfaces/career_native_index*'
+      - 'migrations/versioned/000136*'
+      - 'migrations/versioned/000137*'
+      - 'migrations/versioned/000149*'
+      - 'migrations/versioned/000150*'
+      - 'migrations/versioned/000157*'
+      - 'migrations/versioned/000158*'
+      - 'migrations/versioned/000159*'
+      - 'migrations/versioned/000160*'
+      - 'migrations/versioned/000161*'
+      - 'migrations/versioned/000162*'
+      - 'migrations/versioned/000163*'
+      - 'migrations/versioned/000164*'
+      - 'migrations/versioned/000165*'
+      - 'migrations/versioned/000166*'
+      - 'migrations/versioned/000167*'
+      - 'migrations/versioned/000168*'
+      - 'migrations/versioned/000169*'
+      - '.github/workflows/career-native-index.yml'
+permissions:
+  contents: read
+concurrency:
+  group: career-native-index-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  native-index:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GOMAXPROCS: '2'
+      GOMEMLIMIT: '6GiB'
+      # Disposable service fixture; never a production credential.
+      PGPASSWORD: career_native_ci_only
+      CAREER_TEST_POSTGRES_DSN: 'host=127.0.0.1 port=5432 user=career_native_ci dbname=career_native_ci sslmode=disable'
+      CAREER_NATIVE_INDEX_TEST_POSTGRES_DSN: 'host=127.0.0.1 port=5432 user=career_native_ci dbname=career_native_ci sslmode=disable'
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.25.11-pg17
+        env:
+          POSTGRES_USER: career_native_ci
+          POSTGRES_PASSWORD: career_native_ci_only
+          POSTGRES_DB: career_native_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U career_native_ci -d career_native_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Go version from the committed module
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install native build headers and PostgreSQL client
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libsqlite3-dev postgresql-client
+      - name: Initialize and record the actual native engine
+        run: |
+          psql "$CAREER_NATIVE_INDEX_TEST_POSTGRES_DSN" -X -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pg_search; CREATE EXTENSION IF NOT EXISTS vector;'
+          psql "$CAREER_NATIVE_INDEX_TEST_POSTGRES_DSN" -X -v ON_ERROR_STOP=1 -c "SELECT version(); SELECT extname,extversion FROM pg_extension WHERE extname IN ('pg_search','vector');"
+          docker image inspect paradedb/paradedb:v0.25.11-pg17 --format '{{json .RepoDigests}}'
+          git rev-parse HEAD
+          go version
+      - name: Real native statistics, Chinese search, rebuild and durable storage tests
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          test -n "$CAREER_TEST_POSTGRES_DSN"
+          test -n "$CAREER_NATIVE_INDEX_TEST_POSTGRES_DSN"
+          go test -p 1 -tags career_native_index -count=1 -json ./internal/application/repository ./internal/application/repository/retriever/postgres ./internal/application/service ./internal/handler ./internal/router ./internal/container -run '^TestCareer(AgentHTTP|AgentProduction|AgentStore|AgentAction|AgentTools|EvaluationNative|Answer|Vector|Embedding|Credentials|Preferences|NativeIndex|NativeKnowledge|Knowledge|IntegrationPostgresReconnect|OwnerIndexNative)' | tee native-index-results.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          events=[json.loads(line) for line in Path('native-index-results.json').read_text().splitlines()]
+          required={
+            'TestCareerNativeIndexRuntimeClockSkewKeepsPublishAndCleanupMonotonic',
+            'TestCareerEvaluationNativeFullBatchAndManifestStatistics',
+            'TestCareerEvaluationNativeCanonicalPoliciesAndHistoricalRevision',
+            'TestCareerEvaluationNativeAllCatalogAndExactQueryBounds',
+            'TestCareerEvaluationNativeSelectedSourceFreshnessAndRetiredRegistry',
+            'TestCareerEvaluationNativeGrantDeadlineInterruptsBuild',
+            'TestCareerEvaluationNativeCancellationAndDriverFailureRollBackAllDDL',
+            'TestCareerAgentHTTPNativeThreeTurnsExactDisclosureHistoryAndDelete',
+            'TestCareerAgentHTTPNativeStrictConsentCASAndIndependentDisable',
+            'TestCareerAgentHTTPNativeResumeSavedLocalActionNeverSends',
+            'TestCareerAgentHTTPNativeClientDisconnectPreservesKnownLocalAction',
+            'TestCareerAgentHTTPNativeWatchCancelsLateRevocationAndNoOutput',
+            'TestCareerAgentHTTPNativeUnknownAndMalformedOutputNeverResend',
+            'TestCareerAgentHTTPNativeConfirmedVectorAndHybridQueryWithoutEmbeddingResend',
+            'TestCareerAgentProductionBundleIndependentOptInAndNoCycle',
+            'TestCareerAgentStorePostgresDurableActionObservationAndFinalCitation',
+            'TestCareerAgentStorePostgresPreviewCASNonceAndSharedFinalBudget',
+            'TestCareerAgentStorePostgresAnswerAndAgentCompeteForLastBudget',
+            'TestCareerAgentStorePostgresActiveSendLimitAndExplicitRelease',
+            'TestCareerAgentStorePostgresPreferenceCredentialCancelAndUnknownFences',
+            'TestCareerAgentStorePostgresSourceAndIdentityCascadeRetainsDeliveryFacts',
+            'TestCareerAgentStorePostgresMigrationGuardsAndWholeFileRollback',
+            'TestCareerAgentStoreNativeModelAndToolsUseDurableAdmission',
+            'TestCareerAgentToolsNativeOwnerEvidenceRevocationAndGlobalReadiness',
+            'TestCareerAgentActionNativeSearchReadThenCitedFinal',
+            'TestCareerAgentToolsPrivateBindingStrictArgumentsAndSourceLoss',
+            'TestCareerAgentToolsConfirmedQueryCannotExpandSourceSelection',
+            'TestCareerKnowledgeReadinessReflectsActualDirectAnswerWithoutCycleOrSend',
+            'TestCareerAnswerPostgresConsentReplayOriginalQuotesAndDurableRead',
+            'TestCareerAnswerPostgresNoEvidenceNeverConsumesOrInventsAnswer',
+            'TestCareerAnswerPostgresConcurrentConfirmationAndFinalBudget',
+            'TestCareerAnswerPostgresCancelUnknownAndPreferenceFences',
+            'TestCareerAnswerPostgresSourceAndIdentityInvalidation',
+            'TestCareerAnswerPostgresMigrationGuardsAndExpiredConsent',
+            'TestCareerAnswerPostgresExtractionDeletionInvalidatesStoredAnswer',
+            'TestCareerAnswerHTTPNativeRetrievalConsentOneChatAndFreeHistory',
+            'TestCareerAnswerHTTPNativeLateRevocationCancelsAndCannotPersist',
+            'TestCareerAnswerHTTPNativeEmptyEvidenceLocalRefusalAndStrictInput',
+            'TestCareerAnswerHTTPNativeVectorAndHybridReuseConfirmedQuery',
+            'TestCareerAnswerHTTPNativeCredentialBlockBeforeAndAfterAdmission',
+            'TestCareerAnswerProductionBundleIndependentOptInAndNoNetwork',
+            'TestCareerVectorQueryNativeExactHybridIsolationAndSourceDeletion',
+            'TestCareerVectorQueryNativeCredentialAndMembershipInvalidation',
+            'TestCareerVectorQueryHTTPPreviewQueryOnlyAndFreeResultReplay',
+            'TestCareerVectorQueryProductionBundleConstructsWithoutNetwork',
+            'TestCareerEmbeddingNativeConsentBudgetVectorsAndDeletion',
+            'TestCareerEmbeddingNativePreferenceChangeAndConcurrentFinalBudget',
+            'TestCareerEmbeddingNativeExpiredConsentUnknownAndExplicitNewAttempt',
+            'TestCareerEmbeddingNativeMembershipUserAndTenantInvalidation',
+            'TestCareerEmbeddingHTTPPrivateKeyConsentAndNativeVectors',
+            'TestCareerEmbeddingHTTPLateCredentialChangeDropsVectors',
+            'TestCareerEmbeddingHTTPCredentialRotationBetweenLookupAndAdmission',
+            'TestCareerNativeIndexStorageEmptyMigrationRollbackAndNoExtensionInstallation',
+            'TestCareerNativeIndexStorageSourceCascadeAndDurablePhysicalCleanup',
+            'TestCareerNativeIndexStoragePrincipalAndTenantInvalidation',
+            'TestCareerNativeIndexStorageRejectsNonisolatedCatalogIdentity',
+            'TestCareerOwnerIndexNativeStatisticsIsolationAndSharedNegativeControl',
+            'TestCareerOwnerIndexNativeCommittedDeletionAndRebuild',
+            'TestCareerOwnerIndexNativeChineseTokenizer',
+            'TestCareerNativeIndexOriginalUnicodeChunks',
+            'TestCareerNativeIndexRuntimePublicationAndReplay',
+            'TestCareerNativeIndexRuntimeIsolationCancellationAndRevocation',
+            'TestCareerNativeIndexRuntimeAtomicFailureAndCatalogIntegrity',
+            'TestCareerNativeIndexRuntimeConcurrentReplayAndLimits',
+            'TestCareerNativeIndexRuntimeExtractedSources',
+            'TestCareerNativeIndexRuntimeSearchSelectionAndDeletion',
+            'TestCareerNativeIndexPurgeStorageMigrationAndNeverPublished',
+            'TestCareerNativeIndexMaintenanceCommittedRebuild',
+            'TestCareerNativeIndexMaintenanceTenantDeletion',
+            'TestCareerNativeIndexMaintenanceStaleLeaseAndNewCorpus',
+            'TestCareerNativeIndexMaintenanceIdentityAndRestrictRetry',
+            'TestCareerNativeIndexMaintenanceRebuildFailureRecovery',
+            'TestCareerNativeIndexMaintenanceRemovedReceiptAnchorsOldCorpus',
+            'TestCareerNativeIndexMaintenanceRejectsRequestAndNestedTransaction',
+            'TestCareerNativeIndexMaintenanceLeaseExpiryRollsBackDrop',
+            'TestCareerNativeIndexMaintenanceWorkerRetriesAndRejectsCaller',
+            'TestCareerNativeIndexMaintenanceLegacyHeapRepair',
+            'TestCareerNativeIndexHeapStorageMigrationRollback',
+            'TestCareerNativeKnowledgeHTTPAndBackgroundFlow',
+            'TestCareerKnowledgeRoutesDenyMachineKeys',
+            'TestCareerKnowledgeProductionConstructorsDefaultOff',
+            'TestCareerIntegrationPostgresReconnectKeepsNamespace',
+            'TestCareerPreferencesPostgresDefaultsCASAndIsolation',
+            'TestCareerPreferencesPostgresBudgetOneReservationAndRevocation',
+            'TestCareerPreferencesPostgresConcurrentBudgetAndOtherWorkflow',
+            'TestCareerPreferencesPostgresAbsentPolicyBlocksSend',
+            'TestCareerPreferencesPostgresMemoryPermissionBlocksInterview',
+            'TestCareerPreferencesPostgresMigrationAndSendBackstop',
+            'TestCareerPreferencesHTTPPersistenceAndStrictShape',
+            'TestCareerPreferencesRoutesDenyMachineKeys',
+            'TestCareerPreferencesPostgresServerClockDoesNotRejectRevision',
+            'TestCareerCredentialsPostgresCipherCASAndIsolation',
+            'TestCareerCredentialsPostgresStrictEncryptionAndMigration',
+            'TestCareerCredentialsPostgresRotationStopsInFlightSend',
+            'TestCareerCredentialsPostgresConcurrentCAS',
+            'TestCareerCredentialsHTTPAndNativeFrozenTransport',
+            'TestCareerCredentialsRoutesDenyMachineKeys',
+          }
+          passed={e.get('Test') for e in events if e.get('Action')=='pass'}
+          assert required<=passed, 'native cases missing'
+          assert not any(e.get('Action') in ('skip','fail') for e in events), 'native cases skipped or failed'
+          print(f'Native corpus checks: {len(required)} required top-level cases; zero skips/failures')
+          PY
+      - name: Vet the same packages with native probes enabled
+        timeout-minutes: 5
+        run: go vet -p 1 -tags career_native_index ./internal/application/repository ./internal/application/repository/retriever/postgres ./internal/application/service ./internal/handler ./internal/router ./internal/container

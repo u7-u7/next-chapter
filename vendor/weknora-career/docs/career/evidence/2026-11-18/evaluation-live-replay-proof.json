@@ -1,0 +1,27 @@
+{
+  "data": "synthetic regression data",
+  "native_engine": "pg_search/0.25.11",
+  "openviking": "0.5.3",
+  "postgres_migration": 175,
+  "case_count": 5,
+  "k": 2,
+  "eligible_cases_per_arm": 3,
+  "catalog_memories": 3,
+  "results_match_offline_recomputation": true,
+  "successful_empty_ranking": true,
+  "excluded_unlabeled_cases": 1,
+  "excluded_confirmed_empty_cases": 1,
+  "budget": {
+    "projection": 3,
+    "retrieval": 5,
+    "after_export_delta": 0
+  },
+  "cold_restarted_services": 7,
+  "restarted_export_equal": true,
+  "peer_reads_denied": 2,
+  "projection_stat_and_read_404": 6,
+  "old_export_after_source_delete": false,
+  "original_volumes_retained": true,
+  "actual_supplier_calls": 0,
+  "answer_quality_assessed": false
+}

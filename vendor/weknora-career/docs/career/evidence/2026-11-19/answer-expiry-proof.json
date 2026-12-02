@@ -1,0 +1,62 @@
+{
+  "scope": "synthetic local interrupted send",
+  "old_app": "bf3d9205148c26dcf1853c86aa496e587d900fe0",
+  "upgraded_app": "b57645f61754bf37837557cc347a22e82a5a5edb",
+  "old_crash": {
+    "fixture_requests_before_sigkill": 1,
+    "exit_137_nonoom": true,
+    "interrupted_http": 502
+  },
+  "old_after_expiry": {
+    "automatic_expiry": false,
+    "expired": true,
+    "status": "sending",
+    "budget_unchanged": true
+  },
+  "upgraded_result": {
+    "before_public_read": true,
+    "status": {
+      "status": "unknown",
+      "code": "expired",
+      "output": false,
+      "sent": true
+    },
+    "untouched_arm": true,
+    "exact_budget_hash_equal": true,
+    "migration": "177:false",
+    "fixture_stopped": true
+  },
+  "owner_and_peer": {
+    "old_confirmation_same_unknown": true,
+    "other_account_404": true,
+    "original_other_arm_pending": true,
+    "budget_unchanged": true
+  },
+  "mobile": {
+    "foundUnknown": true,
+    "nativeHasNoSend": true,
+    "otherAwaited": true,
+    "viewport": 390,
+    "width": 390
+  },
+  "quiet": {
+    "all_quiet_predicates_zero": 26,
+    "answer_predicate": 0,
+    "projected_fixtures_removed": 3,
+    "preserved_budget": true,
+    "personal_transmission_disabled": true,
+    "chat_fixture_never_restarted": true
+  },
+  "official_snapshot": {
+    "version": 177,
+    "verified_objects": 194,
+    "verified_quiet_after_snapshot": true,
+    "held_unknown_and_budget_fingerprints": true
+  },
+  "cleanup": {
+    "original_volumes_preserved": true,
+    "test_material_removed": true,
+    "schema_after": 177,
+    "test_budget_facts_retained": true
+  }
+}

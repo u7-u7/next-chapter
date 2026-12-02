@@ -1,0 +1,98 @@
+{
+  "scope": "SYNTHETIC interview174 fault regression, not supplier quality or full completion",
+  "date": "2026-11-15",
+  "source_commit": "3314da5f70c027c41373b934bb269a230e7c074f",
+  "images": {
+    "app": {
+      "image_id": "sha256:edf478a30206905ab95465ee5dadfc63393ac7437cd7cb66b15279fef532ef03",
+      "source_commit": "3314da5f70c027c41373b934bb269a230e7c074f",
+      "archive_sha256": "bd2146c8882f496fbde0752c16033be1be0eeef0437969f5ecf984488808d857",
+      "phase": "succeeded"
+    },
+    "ui": {
+      "image_id": "sha256:c4f27016ac7d7fcb6fb39e9ed290a03dd7d94b933816460e1845d7b65168b3b7",
+      "source_commit": "3314da5f70c027c41373b934bb269a230e7c074f",
+      "archive_sha256": "af92dd20d7d554379ed753ad75870073be5299f367a9bb9f8f77083af641d8e0",
+      "phase": "succeeded"
+    }
+  },
+  "reader_image": "sha256:7b98028369b3dbba5760b711003b7da7b45255865f49b8f8b4157a050db1bb0c",
+  "actual_supplier_calls": 0,
+  "synthetic_provider_requests": 7,
+  "owner_reservations": 7,
+  "checks": {
+    "sending_SIGKILL_unknown_no_replay": true,
+    "fresh_attempt2_independent_consent": true,
+    "inflight_redis_restart_once": true,
+    "confirm_202_lost_original_recovered": true,
+    "cancel_200_dropped_after_commit": true,
+    "preclaim_negative_reproduced": true,
+    "preclaim_same_run_recovered": true,
+    "old_archived_transport_preserved": true,
+    "old_confirm_same_run": true,
+    "two_processes_ready": true,
+    "simultaneous_two_process_Claim_proven": false,
+    "cancel_UI": {
+      "before": {
+        "unknown": true,
+        "sessionDialogOpened": false
+      },
+      "read": {
+        "unknownMessagePresent": false,
+        "readOnlyMessagePresent": true,
+        "cancelledRun": true
+      },
+      "after": {
+        "sessionActionOpened": true
+      },
+      "routeLeftWithoutDiscardDialog": true
+    },
+    "six_service_cold_restart": true,
+    "cold_browser": {
+      "personalOff": true,
+      "budget7": true,
+      "cancelledCurrent": true,
+      "noUnknownCancel": true
+    }
+  },
+  "cold_baseline": {
+    "sessions": 6,
+    "runs": 10,
+    "run_statuses": {
+      "cancelled": 2,
+      "succeeded": 4,
+      "timed_out": 2,
+      "unknown": 2
+    },
+    "full_history_run_output_preferences_credentials_equal": true
+  },
+  "local_verification": {
+    "frontend_files": 45,
+    "frontend_pass": 659,
+    "frontend_fail": 0,
+    "frontend_skip": 0,
+    "full_frontend_types": "passed",
+    "runtime_worker_model_race": "passed",
+    "runtime_worker_model_vet": "passed",
+    "targeted_router_privacy_container_wiring": "passed",
+    "standard_app_and_ui_Docker_builds": "passed"
+  },
+  "cleanup": {
+    "stock_yaml_exact": true,
+    "source_five_stopped": true,
+    "fixture_removed": true,
+    "forwards_closed": 2,
+    "temporary_swap6GiB_removed": true,
+    "browser25_finished": true,
+    "original173_five_healthy": true,
+    "actual_supplier_calls": 0,
+    "owner_reservations": 7
+  },
+  "limits": [
+    "No real supplier calls, revoked keys or spend authorization",
+    "No simultaneous two-process Claim evidence",
+    "No full fault, busy backup, scale, human quality or monetary cost claim",
+    "Fresh broker copies can accumulate during original unclaimed deadline; scan100 per cycle",
+    "PR45 and PR46 remain formal open/unmerged; main contains PR4-44"
+  ]
+}

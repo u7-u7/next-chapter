@@ -1,0 +1,92 @@
+{
+  "format": "career-full174-upgrade-evidence/v1",
+  "synthetic_only": true,
+  "source_commit": "85dd32127254caeb59a7e8feeb5adb1f7059359c",
+  "platform": "linux/arm64",
+  "images": {
+    "app": "sha256:4c865cfcff20f2958de5c7a109fa8e276b7bf4262591202bbb1e98a25e1340d7",
+    "ui": "sha256:b653b0c69b4d96c6f9f304d962850c607906d80de61bca058d0735fdb72038b2",
+    "private-reader": "sha256:7b98028369b3dbba5760b711003b7da7b45255865f49b8f8b4157a050db1bb0c"
+  },
+  "runtime_go": "go1.26.11",
+  "default_anydoc": true,
+  "BrowserSkill": "bsk 0.3.1",
+  "fresh_initial_source": "4ec4a505d7a696deb6f2301f1343fe505fb27225",
+  "fresh_0_to_174_sql": {
+    "version": 174,
+    "dirty": false,
+    "retention_tables": 3,
+    "cursor": 1,
+    "policies": 0,
+    "model_reservations": 0
+  },
+  "stock_config_sha256": "b32f89a8f713288edaf504b0ee27bbc930e145e15e12cdac81a5175f0f0ac663",
+  "fixed_browser_saved_revision": 2,
+  "full_frontend_CI_pathspec_files": 45,
+  "full_frontend_tests": {
+    "pass": 652,
+    "fail": 0,
+    "skip": 0
+  },
+  "retention_tests_included": 10,
+  "before_upgrade": {
+    "migration": {
+      "dirty": false,
+      "version": 173
+    },
+    "table_count": 186,
+    "sequence_count": 15,
+    "acl_format": "effective-application-grants/v3",
+    "acl_rows": 1915,
+    "schema_format": "application-guards/v3",
+    "schema_definitions": 4567,
+    "native_files": 1,
+    "native_file_bytes": 93,
+    "redis_persistence_files": 4,
+    "redis_archive_bytes": 12677120,
+    "queue_pending": 0,
+    "queue_paused_for_archive": true
+  },
+  "restored_upgrade": {
+    "migration": {
+      "version": 174,
+      "dirty": false,
+      "retention_tables": 3,
+      "cursor": 1,
+      "retention_policy_rows": 0,
+      "reservations": 10
+    },
+    "full_json_equal": 27,
+    "original_downloads_equal": 8,
+    "deleted_still_404_no_store": 7,
+    "same_original_jwt": true,
+    "cold_restart_five_services": true,
+    "cold_full_json_equal": 27,
+    "cold_original_downloads_equal": 8,
+    "normal_browser_original_quote_runes": 24,
+    "browser_decisions": [
+      "accepted",
+      "dismissed",
+      "pending"
+    ],
+    "private_corpora": 0,
+    "index_rebuild_claim": false
+  },
+  "cleanup": {
+    "original_source_remains_173": true,
+    "source_before_thaw_all_fingerprints_equal": true,
+    "source_five_healthy": true,
+    "source_queue_unpaused_empty": true,
+    "temporary_two_stacks_stopped_volumes_retained": true,
+    "own_swap_removed": true,
+    "browser_closed": true
+  },
+  "real_supplier_calls": 0,
+  "full_goal_complete": false,
+  "limitations": [
+    "not a174to174 archive restore with nonempty retention receipts",
+    "not container automatic expiry erasure",
+    "not nonempty vector/hybrid or OV recovery",
+    "not real model quality or human-labelled evaluation"
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "date": "2026-11-05",
+  "scope": "synthetic browser/application regression; not model quality",
+  "reader_protocol": "career-private-docreader/v2",
+  "application_execution_limit_seconds": 30,
+  "private_http_timeout_seconds": 29,
+  "response_delay_seconds": 35,
+  "admission": {
+    "empty_and_oversize_client_refused": true,
+    "corrupt_docx_server_refused": true,
+    "source_count": 1,
+    "native_parse_requests": 0
+  },
+  "fixtures": [
+    {
+      "file": "synthetic-corrupt.docx",
+      "bytes": 33,
+      "sha256": "e97051f8e108fafaf3a5e78e16f12d1c02ce7c7be44d52800e1d8e2b16a23f2f"
+    },
+    {
+      "file": "synthetic-empty.docx",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "synthetic-encrypted.pdf",
+      "bytes": 1399,
+      "sha256": "ef98a87d40dde7e542fda8780173556cf109434c5d2631d0e5ad659388103662"
+    },
+    {
+      "file": "synthetic-malformed.pdf",
+      "bytes": 30,
+      "sha256": "3b2593fb401ad86f18d3c885c0f2c440836c784d197e76ea21b2ffc719bac962"
+    },
+    {
+      "file": "synthetic-mixed.pdf",
+      "bytes": 3974,
+      "sha256": "93691507448f801f21a9c45ec8405b66b6d414d9cf7650bc99f556924b540618"
+    },
+    {
+      "file": "synthetic-oversize.pdf",
+      "bytes": 10485761,
+      "sha256": "b716e586c2081fab89a49289c79102099bb19a62b5039f942cf195c9070fe716"
+    },
+    {
+      "file": "synthetic-scanned.pdf",
+      "bytes": 3405,
+      "sha256": "2c1a3019cc8b5264d5d10a06b4408efeb63a34d864d546d38e697114d4fe4613"
+    },
+    {
+      "file": "synthetic-timeout.docx",
+      "bytes": 36640,
+      "sha256": "400726ee0f501765c97f93b5ebbf12f746a541d652d4a4bacaa431bd9dc71d56"
+    }
+  ],
+  "outcomes": [
+    {
+      "case": "SYNTHETIC Reader TIMEOUT",
+      "attempt": 2,
+      "status": "succeeded",
+      "has_output": true,
+      "error_code": null
+    },
+    {
+      "case": "SYNTHETIC Reader TIMEOUT",
+      "attempt": 1,
+      "status": "timed_out",
+      "has_output": false,
+      "error_code": "execution_timeout"
+    },
+    {
+      "case": "SYNTHETIC Reader MALFORMED",
+      "attempt": 1,
+      "status": "failed",
+      "has_output": false,
+      "error_code": "invalid_file"
+    },
+    {
+      "case": "SYNTHETIC Reader ENCRYPTED",
+      "attempt": 1,
+      "status": "failed",
+      "has_output": false,
+      "error_code": "invalid_file"
+    },
+    {
+      "case": "SYNTHETIC Reader MIXED",
+      "attempt": 1,
+      "status": "failed",
+      "has_output": false,
+      "error_code": "needs_ocr"
+    },
+    {
+      "case": "SYNTHETIC Reader SCANNED",
+      "attempt": 1,
+      "status": "failed",
+      "has_output": false,
+      "error_code": "needs_ocr"
+    }
+  ],
+  "failed_output_and_diagnosis_status": 409,
+  "other_user_successful_output_status": 404,
+  "late_response_kept_first_attempt_timed_out": true,
+  "historical_parent_retry_status": 409,
+  "historical_parent_retry_ui_disabled": true,
+  "new_database_or_schema": false,
+  "limitations": [
+    "OCR not executed",
+    "response delay does not prove native CPU timeout/termination",
+    "no real supplier/model quality measurement",
+    "no mobile or whole PRD acceptance"
+  ]
+}

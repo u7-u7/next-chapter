@@ -1,0 +1,10 @@
+LOCK TABLE career_memories,career_memory_snapshots,career_memory_source_links,career_memory_receipts IN ACCESS EXCLUSIVE MODE;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM career_memories) OR EXISTS(SELECT 1 FROM career_memory_snapshots) OR EXISTS(SELECT 1 FROM career_memory_source_links) OR EXISTS(SELECT 1 FROM career_memory_receipts) THEN RAISE EXCEPTION 'refuse to discard private memory or deletion receipts';END IF;END $$;
+DROP TABLE career_memory_receipts;
+DROP TABLE career_memory_source_links;
+DROP FUNCTION career_memory_dependency_delete();
+DROP TABLE career_memory_snapshots;
+DROP FUNCTION career_memory_immutable();
+DROP TABLE career_memories;
+DROP FUNCTION career_memory_revision_guard();
+DROP FUNCTION career_memory_tombstone();

@@ -1,0 +1,1275 @@
+{
+  "scope": "SYNTHETIC authenticated entry states; not complete business flows, contrast audit or spoken screen-reader testing",
+  "UI_code_commit": "ec37414e6",
+  "configured_widths": [
+    1200,
+    768,
+    390
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "cases": [
+    {
+      "route": "dashboard",
+      "h1": "成长工作台",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 29,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "profile",
+      "h1": "个人档案与目标",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 33,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resumes",
+      "h1": "简历中心",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 45,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-analysis",
+      "h1": "简历原文与证据",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 25,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-editor",
+      "h1": "简历优化准备",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 28,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "jobs",
+      "h1": "岗位库",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 23,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "match",
+      "h1": "岗位匹配",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 28,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "interview",
+      "h1": "面试会话",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 28,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "roadmap",
+      "h1": "30 天学习路线",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 25,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "progress",
+      "h1": "学习打卡",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 24,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "applications",
+      "h1": "求职进度",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 87,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "knowledge",
+      "h1": "个人知识库",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 53,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "memory",
+      "h1": "成长记忆中心",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 28,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "evaluation",
+      "h1": "私有评测中心",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 24,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "settings",
+      "h1": "Career 设置与状态",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "light",
+      "controlCount": 35,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "dashboard",
+      "h1": "成长工作台",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 29,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "profile",
+      "h1": "个人档案与目标",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 33,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resumes",
+      "h1": "简历中心",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 45,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-analysis",
+      "h1": "简历原文与证据",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 25,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-editor",
+      "h1": "简历优化准备",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 28,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "jobs",
+      "h1": "岗位库",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 23,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "match",
+      "h1": "岗位匹配",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 28,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "interview",
+      "h1": "面试会话",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 28,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "roadmap",
+      "h1": "30 天学习路线",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 25,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "progress",
+      "h1": "学习打卡",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 24,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "applications",
+      "h1": "求职进度",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 87,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "knowledge",
+      "h1": "个人知识库",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 53,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "memory",
+      "h1": "成长记忆中心",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 28,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "evaluation",
+      "h1": "私有评测中心",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 24,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "settings",
+      "h1": "Career 设置与状态",
+      "width": 1200,
+      "scrollWidth": 1200,
+      "theme": "dark",
+      "controlCount": 35,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "dashboard",
+      "h1": "成长工作台",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 13,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "profile",
+      "h1": "个人档案与目标",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 17,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resumes",
+      "h1": "简历中心",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 29,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-analysis",
+      "h1": "简历原文与证据",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 9,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-editor",
+      "h1": "简历优化准备",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "jobs",
+      "h1": "岗位库",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 7,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "match",
+      "h1": "岗位匹配",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "interview",
+      "h1": "面试会话",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "roadmap",
+      "h1": "30 天学习路线",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 9,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "progress",
+      "h1": "学习打卡",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 8,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "applications",
+      "h1": "求职进度",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 71,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "knowledge",
+      "h1": "个人知识库",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 37,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "memory",
+      "h1": "成长记忆中心",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "evaluation",
+      "h1": "私有评测中心",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 8,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "settings",
+      "h1": "Career 设置与状态",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "light",
+      "controlCount": 19,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "dashboard",
+      "h1": "成长工作台",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 13,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "profile",
+      "h1": "个人档案与目标",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 17,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resumes",
+      "h1": "简历中心",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 29,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-analysis",
+      "h1": "简历原文与证据",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 9,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-editor",
+      "h1": "简历优化准备",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "jobs",
+      "h1": "岗位库",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 7,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "match",
+      "h1": "岗位匹配",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "interview",
+      "h1": "面试会话",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "roadmap",
+      "h1": "30 天学习路线",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 9,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "progress",
+      "h1": "学习打卡",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 8,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "applications",
+      "h1": "求职进度",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 71,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "knowledge",
+      "h1": "个人知识库",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 37,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "memory",
+      "h1": "成长记忆中心",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "evaluation",
+      "h1": "私有评测中心",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 8,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "settings",
+      "h1": "Career 设置与状态",
+      "width": 768,
+      "scrollWidth": 768,
+      "theme": "dark",
+      "controlCount": 19,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "dashboard",
+      "h1": "成长工作台",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 13,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "profile",
+      "h1": "个人档案与目标",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 17,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resumes",
+      "h1": "简历中心",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 29,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-analysis",
+      "h1": "简历原文与证据",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 9,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-editor",
+      "h1": "简历优化准备",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "jobs",
+      "h1": "岗位库",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 7,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "match",
+      "h1": "岗位匹配",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "interview",
+      "h1": "面试会话",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "roadmap",
+      "h1": "30 天学习路线",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 9,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "progress",
+      "h1": "学习打卡",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 8,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "applications",
+      "h1": "求职进度",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 71,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "knowledge",
+      "h1": "个人知识库",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 37,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "memory",
+      "h1": "成长记忆中心",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "evaluation",
+      "h1": "私有评测中心",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 8,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "settings",
+      "h1": "Career 设置与状态",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "light",
+      "controlCount": 19,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "dashboard",
+      "h1": "成长工作台",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 13,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "profile",
+      "h1": "个人档案与目标",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 17,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resumes",
+      "h1": "简历中心",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 29,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-analysis",
+      "h1": "简历原文与证据",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 9,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "resume-editor",
+      "h1": "简历优化准备",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "jobs",
+      "h1": "岗位库",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 7,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "match",
+      "h1": "岗位匹配",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "interview",
+      "h1": "面试会话",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "roadmap",
+      "h1": "30 天学习路线",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 9,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "progress",
+      "h1": "学习打卡",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 8,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "applications",
+      "h1": "求职进度",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 71,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "knowledge",
+      "h1": "个人知识库",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 37,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "memory",
+      "h1": "成长记忆中心",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 12,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "evaluation",
+      "h1": "私有评测中心",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 8,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    },
+    {
+      "route": "settings",
+      "h1": "Career 设置与状态",
+      "width": 390,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "controlCount": 19,
+      "unnamedCount": 0,
+      "currentNav": 1,
+      "skip": {
+        "mainFocused": true,
+        "outline": "3px"
+      }
+    }
+  ]
+}

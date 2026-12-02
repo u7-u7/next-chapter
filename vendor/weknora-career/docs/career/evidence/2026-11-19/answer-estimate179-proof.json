@@ -1,0 +1,74 @@
+{
+  "scope": "synthetic configured pricing",
+  "schema": 179,
+  "code": "18c3aab4e8249957bb5f6b6a50b9267f7fbe0cf0",
+  "estimate_basis": {
+    "currency": "USD",
+    "prompt_micros_per_million": 2500000,
+    "completion_micros_per_million": 10000000
+  },
+  "usage": {
+    "native": {
+      "prompt_tokens": 731,
+      "completion_tokens": 41,
+      "total_tokens": 772
+    },
+    "openviking": {
+      "prompt_tokens": 902,
+      "completion_tokens": 52,
+      "total_tokens": 954
+    }
+  },
+  "known_estimates": {
+    "native": {
+      "rate": {
+        "currency": "USD",
+        "prompt_micros_per_million": 2500000,
+        "completion_micros_per_million": 10000000
+      },
+      "amount_picos": "2237500000"
+    },
+    "openviking": {
+      "rate": {
+        "currency": "USD",
+        "prompt_micros_per_million": 2500000,
+        "completion_micros_per_million": 10000000
+      },
+      "amount_picos": "2775000000"
+    }
+  },
+  "pricing_restarted": {
+    "preview_a_replayed_after_restart": true,
+    "rate_b_in_active_config": true,
+    "provider_calls": 0,
+    "same_quota_records": true,
+    "restored_services": 6
+  },
+  "mobile_and_export": {
+    "accurate_estimates": 2,
+    "unknown_estimates": 2,
+    "export_confirmed": true,
+    "new_config_quote_visible": true,
+    "viewport": 390,
+    "width": 390
+  },
+  "source_erasure": {
+    "new_quote_b_unsent": true,
+    "earlier_report_still_rate_a": true,
+    "source_deleted_404": 5,
+    "exact_numeric_rates_and_budget_preserved": true,
+    "test_projections_verified_deleted": 3,
+    "chat_calls_total": 4
+  },
+  "stale_browser": {
+    "cleared": true,
+    "no_download": true,
+    "estimate_not_exposed": true
+  },
+  "cleanup": {
+    "local_synthetic_content_removed": true,
+    "budget_and_usage_facts_retained": true,
+    "existing_volumes_parked": true,
+    "schema": 179
+  }
+}

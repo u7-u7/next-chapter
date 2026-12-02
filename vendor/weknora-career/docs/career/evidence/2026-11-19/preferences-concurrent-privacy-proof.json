@@ -1,0 +1,89 @@
+{
+  "frontendCode": "a5a37f84ebb5f35855428c1a3711075109affe1d",
+  "oldFrontendCode": "155d8e749ad7a4bcd12a7ae4be1509eaeded1b69",
+  "schema": 180,
+  "scope": "isolated_synthetic_preference_cas",
+  "checks": {
+    "frontend": 701,
+    "typecheck": true,
+    "productionBuild": true
+  },
+  "results": {
+    "baseline-browser-proof": {
+      "actual409": true,
+      "staleFlagsStayedSelected": true,
+      "explicitSecondSave": true
+    },
+    "old-proof": {
+      "bothPermissionsWereReenabledByBudgetOnlyDraft": true,
+      "reservationsUnchanged": true
+    },
+    "fixed-review-proof": {
+      "bothPermissionsDisabled": true,
+      "sameLocalBudget": 19,
+      "canSubmit": true,
+      "actual409": true,
+      "checkedFields": {
+        "width": 390,
+        "pageWidth": 390,
+        "disabled": true,
+        "conflicts": 0
+      },
+      "explicitSameFieldChoice": false
+    },
+    "untouched-fixed": {
+      "cachedDraftDidNotWrite": true
+    },
+    "fixed-save-proof": {
+      "source": "a5a37f84ebb5f35855428c1a3711075109affe1d",
+      "explicitBrowserSave": true
+    },
+    "verified-fixed": {
+      "serverPrivacyStayedOff": true,
+      "savedChosenLimit": 19,
+      "sameAccountLedgerUnchanged": true,
+      "otherAccountUnchanged": true
+    },
+    "overlap-review-proof": {
+      "bothPermissionsDisabled": true,
+      "sameLocalBudget": 23,
+      "canSubmit": true,
+      "actual409": true,
+      "checkedFields": {
+        "width": 390,
+        "pageWidth": 390,
+        "disabled": true,
+        "conflicts": 2
+      },
+      "explicitSameFieldChoice": true
+    },
+    "untouched-overlap": {
+      "cachedDraftDidNotWrite": true
+    },
+    "overlap-save-proof": {
+      "source": "a5a37f84ebb5f35855428c1a3711075109affe1d",
+      "explicitBrowserSave": true
+    },
+    "verified-overlap": {
+      "serverPrivacyStayedOff": true,
+      "savedChosenLimit": 23,
+      "sameAccountLedgerUnchanged": true,
+      "otherAccountUnchanged": true
+    },
+    "refresh-browser-proof": {
+      "width": 390,
+      "formUnchanged": true,
+      "noReview": true,
+      "saveStillEnabled": true,
+      "cancelReturnedSavedValue": true
+    },
+    "cleanup-proof": {
+      "testAccountOriginalFieldValuesRestored": true,
+      "testRevisionAdvancedFromCASWrites": true,
+      "ledgerUnchanged": true,
+      "otherAccountUnchanged": true,
+      "modelRequestsSent": 0,
+      "isolatedVolumesParked": true
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "scope": "synthetic regression",
+  "code": "bf3d9205148c26dcf1853c86aa496e587d900fe0",
+  "retrieval": {
+    "native": "pg_search/0.25.11",
+    "openviking": "local",
+    "k": 2
+  },
+  "artifact_sha256": "c1fbc587562a1f54b142925f820703a2e0d79cab84e1a817ca8c6b933bb9699c",
+  "findings": {
+    "native": {
+      "case_count": 5,
+      "missed_cases": 0,
+      "empty_successes": 1,
+      "citation_judgments": {
+        "supported": 1,
+        "unsupported": 1,
+        "unreviewed": 0
+      },
+      "macros_recomputed": true
+    },
+    "openviking": {
+      "case_count": 5,
+      "missed_cases": 1,
+      "empty_successes": 0,
+      "citation_judgments": {
+        "supported": 0,
+        "unsupported": 1,
+        "unreviewed": 1
+      },
+      "macros_recomputed": true
+    }
+  },
+  "http": {
+    "owner": 200,
+    "other_account": 404,
+    "swapped_arms": 409,
+    "same_observation": 409,
+    "missing_observation": 404,
+    "query_override": 422,
+    "mixed_answer_provenance": 409,
+    "new_model_calls": 0
+  },
+  "historic_r1_after_r2": {
+    "same_bytes": true,
+    "revision": 1,
+    "current": 2,
+    "viewport": 390,
+    "width": 390
+  },
+  "removed_one_report": {
+    "other_report_intact": true,
+    "dataset_revision": 2,
+    "bundle_http": 404,
+    "requests_unchanged": true
+  },
+  "stale_browser": {
+    "cache_cleared": true,
+    "no_download": true
+  }
+}

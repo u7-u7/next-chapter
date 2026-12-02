@@ -1,0 +1,70 @@
+{
+  "schema": 180,
+  "code_commit": "3e0706aa4326c1086f57f360e118c1a08fea69c3",
+  "fixture": "synthetic_local_only",
+  "utc_date": "2026-11-18",
+  "before": {
+    "reserved_requests": 21,
+    "reported_requests": 6,
+    "reported_failures": 2,
+    "prompt_tokens": 4899,
+    "completion_tokens": 279,
+    "total_tokens": 5178,
+    "estimates": [
+      {
+        "currency": "USD",
+        "amount_picos": "10025000000",
+        "requests": 4
+      }
+    ]
+  },
+  "after": {
+    "reserved_requests": 22,
+    "reported_requests": 7,
+    "reported_failures": 2,
+    "prompt_tokens": 5630,
+    "completion_tokens": 320,
+    "total_tokens": 5950,
+    "estimates": [
+      {
+        "currency": "CNY",
+        "amount_picos": "8984000000",
+        "requests": 1
+      },
+      {
+        "currency": "USD",
+        "amount_picos": "10025000000",
+        "requests": 4
+      }
+    ]
+  },
+  "deleted_metered_count_before": 6,
+  "one_loopback_request": true,
+  "other_account_unchanged": true,
+  "browser": {
+    "bothCurrencies": true,
+    "displayCoverage": true,
+    "failureCoverage": true,
+    "missingCoverage": true,
+    "currentBucket": true,
+    "viewport": 390,
+    "width": 390
+  },
+  "after_cold_restart": {
+    "source_answer_deleted_http": 404,
+    "totals_unchanged_after_delete_and_five_service_restart": true,
+    "one_more_deleted_fact_counted": true,
+    "detailed_day_and_other_usage_match_ledger": true,
+    "provider_stopped": true
+  },
+  "browser_reload": {
+    "same_cny_and_usd_after_delete_and_restart": true,
+    "viewport": 390
+  },
+  "cleanup": {
+    "synthetic_content_removed": true,
+    "source_volumes_parked": true,
+    "summary_unchanged": true,
+    "schema": 180
+  }
+}

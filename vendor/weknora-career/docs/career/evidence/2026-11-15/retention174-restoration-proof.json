@@ -1,0 +1,130 @@
+{
+  "format": "career-retention174-restoration-evidence/v1",
+  "code_commit": "85dd32127254caeb59a7e8feeb5adb1f7059359c",
+  "synthetic_only": true,
+  "real_supplier_calls": 0,
+  "operator_fixture": {
+    "only_retention_flag_enabled_temporarily": true,
+    "backdated_document_rows": 2,
+    "document_age_hours": 49,
+    "actual24hour_wait_claim": false,
+    "scope": "sources/v1"
+  },
+  "legitimate_http_setup": {
+    "native_pdf_parse": 1,
+    "manual_structure_reviews": 2,
+    "match_report": 1,
+    "confirmed_source_linked_memory": 1,
+    "independent_memory": 1
+  },
+  "browser_consent": {
+    "due_sources": 1,
+    "full_impact_objects": 5,
+    "affected_memories": 1,
+    "checkbox_initially_unchecked": true,
+    "observed_actual_confirmation_posts": 1,
+    "original_request_key_private": true
+  },
+  "automatic_erasure": {
+    "deleted_sources": 1,
+    "body_table_absence_counts": {
+      "documents": 0,
+      "versions": 0,
+      "blobs": 0,
+      "extraction_runs": 0,
+      "extraction_outputs": 0,
+      "structures": 0,
+      "structure_snapshots": 0,
+      "matches": 0,
+      "match_snapshots": 0,
+      "memories": 0,
+      "memory_snapshots": 0,
+      "memory_links": 0
+    },
+    "old_source_http404": 10,
+    "fresh_source_preserved": true,
+    "zero_day_jd_and_review_preserved": true,
+    "independent_memory_preserved": true,
+    "native_cleanup_debt": 0,
+    "projection_cleanup_debt": 0,
+    "external_erasure_claim": false
+  },
+  "frozen_database": {
+    "migration": {
+      "dirty": false,
+      "version": 174
+    },
+    "tables": 189,
+    "sequences": 15,
+    "acl_format": "effective-application-grants/v3",
+    "acl_rows": 1929,
+    "schema_format": "application-guards/v3",
+    "schema_definitions": 4647,
+    "disabled_policy_revision": 2,
+    "cumulative_erased_sources": 1,
+    "consumed_authorization_receipts": 1,
+    "live_unconsumed_previews": 0
+  },
+  "paired_storage": {
+    "files": {
+      "archive_bytes": 10240,
+      "regular_files": 1,
+      "contents_bytes": 93
+    },
+    "redis": {
+      "archive_bytes": 14274560,
+      "regular_files": 4,
+      "contents_bytes": 14260875
+    }
+  },
+  "offline_restore": {
+    "strict_preflight": 0,
+    "default_rollback": 0,
+    "commit": 0,
+    "check_result": 0,
+    "private_corpora": 0,
+    "index_rebuild_claim": false
+  },
+  "application_restore": {
+    "identity_scoped_json_equal": 34,
+    "download_length_sha_equal": 9,
+    "deleted404_no_store": 17,
+    "exact_owned_row_groups": 7,
+    "expired_original_browser_receipt_applied1_current_disabled2": true,
+    "different_request_key409": true,
+    "original_upload_key404": true,
+    "cross_owner_preview404": true,
+    "reservation_table_fingerprint_unchanged": true,
+    "new_owner_reservations": 0,
+    "previous_synthetic_reservations_retained": 10,
+    "auto_migrate": false,
+    "stock_retention_enabled": false,
+    "db_version_verified_directly": {
+      "version": 174,
+      "dirty": false
+    },
+    "cold_restart_five_services": true,
+    "cold_same_results": true,
+    "normal_browser_login_after_cold_restart": true
+  },
+  "cleanup": {
+    "source_all189_table15seq_acl_schema_unchanged_before_thaw": true,
+    "both174_stacks_stopped_volumes_retained": true,
+    "original173_five_healthy_untouched": true,
+    "four_owned_forwards_cancelled": true,
+    "temporary_swap_created": false,
+    "browser20_finished": true
+  },
+  "full_goal_complete": false,
+  "remaining": [
+    "independent asset retention",
+    "nonempty vector/hybrid/OpenViking recovery",
+    "busy/inflight fault matrices and backup-after-revocation reconciliation",
+    "real supplier/human-labelled quality and monetary costs"
+  ],
+  "images": {
+    "app": "sha256:4c865cfcff20f2958de5c7a109fa8e276b7bf4262591202bbb1e98a25e1340d7",
+    "ui": "sha256:b653b0c69b4d96c6f9f304d962850c607906d80de61bca058d0735fdb72038b2",
+    "private-reader": "sha256:7b98028369b3dbba5760b711003b7da7b45255865f49b8f8b4157a050db1bb0c"
+  }
+}

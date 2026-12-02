@@ -1,0 +1,11 @@
+import type {MemoryUsagePolicy} from './careerMemory'
+import type {InterviewMemorySelection,InterviewMemoryContext,InterviewDisclosure} from './careerMemoryContext'
+import type { InterviewMode, InterviewMessage } from './careerInterview'
+import type { InterviewSource, SourceReference, AnswerReference, InterviewReview } from '../components/career/interview/evidence'
+export type InterviewOperation = 'question' | 'followup' | 'review'
+export interface InterviewModelInput { operation: InterviewOperation; mode: InterviewMode; session_revision: number; expected_next_sequence: number; sources: InterviewSource[]; transcript: InterviewMessage[]; rubric_version: string; memory_context?: InterviewMemoryContext }
+export interface InterviewIntent { id: string; session_id: string; model_id: string; provider: string; model_name: string; destination: string; model_input: InterviewModelInput; previous_run_id: string | null; parent_run_id: string | null; delivery_warning: boolean; created_at: string; expires_at: string; consumed: boolean; disclosure?: InterviewDisclosure }
+export interface InterviewRun { id: string; intent_id: string; session_id: string; session_revision: number; expected_next_sequence: number; operation: InterviewOperation; status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out' | 'unknown'; error_code: string; model_id: string; previous_run_id: string | null; parent_run_id: string | null; delivery_warning: boolean; delivery_may_have_occurred: boolean; attempt: number; created_at: string; deadline_at: string; finished_at: string | null }
+export interface InterviewOutput { run_id: string; session_id: string; session_revision: number; message_id: string | null; question: { text: string; source_references: SourceReference[]; answer_references: AnswerReference[] } | null; review: InterviewReview | null; created_at: string }
+export interface InterviewGenerationContext { sessionId: string; revision: number; operation: InterviewOperation; modelId: string; selectedMemories?: InterviewMemorySelection[]; expectedUsagePolicies?: Record<string,MemoryUsagePolicy> }
+export interface InterviewGenerationCapabilities { available: boolean; reason: string; models: {id: string; provider: string; model_name: string; destination: string}[] }

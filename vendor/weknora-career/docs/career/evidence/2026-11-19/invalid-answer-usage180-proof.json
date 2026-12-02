@@ -1,0 +1,85 @@
+{
+  "scope": "synthetic rejected provider responses",
+  "schema": 180,
+  "app": "5c753afa3ba8d4ccb86c7f7d0f6988f8a74136b1",
+  "frontend": "18c3aab4e8249957bb5f6b6a50b9267f7fbe0cf0",
+  "responses": [
+    {
+      "status": "unknown",
+      "error_code": "invalid_output",
+      "counts": {
+        "prompt_tokens": 731,
+        "completion_tokens": 41,
+        "total_tokens": 772
+      },
+      "estimated_cost": {
+        "rate": {
+          "currency": "USD",
+          "prompt_micros_per_million": 2500000,
+          "completion_micros_per_million": 10000000
+        },
+        "amount_picos": "2237500000"
+      }
+    },
+    {
+      "status": "unknown",
+      "error_code": "invalid_output",
+      "counts": {
+        "prompt_tokens": 902,
+        "completion_tokens": 52,
+        "total_tokens": 954
+      },
+      "estimated_cost": {
+        "rate": {
+          "currency": "USD",
+          "prompt_micros_per_million": 2500000,
+          "completion_micros_per_million": 10000000
+        },
+        "amount_picos": "2775000000"
+      }
+    },
+    {
+      "status": "unknown",
+      "error_code": "invalid_output",
+      "counts": null,
+      "estimated_cost": null
+    }
+  ],
+  "loopback_requests": 3,
+  "rejected_review_http": 409,
+  "foreign_http": 404,
+  "logs": {
+    "rejected_body_marker_absent_from_app_frontend_and_provider_logs": true
+  },
+  "mobile": {
+    "meteredFailures": 2,
+    "viewport": 390,
+    "width": 390,
+    "ordinaryFailure": true,
+    "hiddenRejectedBody": true,
+    "absentEstimate": true,
+    "unreported": true
+  },
+  "cold": {
+    "five_services_cold_restarted": true,
+    "terminal_failure_replays": 3,
+    "quiet_predicates_zero": 26,
+    "numeric_ledger_unchanged": true,
+    "provider_stopped": true
+  },
+  "deleted": {
+    "deleted_answer_reads_404": 3,
+    "deleted_confirmation_replays_404": 3,
+    "numerical_cost_facts_unchanged": true
+  },
+  "old_browser": {
+    "cleared": true,
+    "pair_contents_hidden": true
+  },
+  "cleanup": {
+    "local_synthetic_content_removed": true,
+    "budget_and_usage_facts_retained": true,
+    "existing_volumes_parked": true,
+    "schema": 180
+  }
+}

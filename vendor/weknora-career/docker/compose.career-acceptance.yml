@@ -1,0 +1,62 @@
+# Local synthetic acceptance infrastructure. The application and frontend run
+# from the current checkout; ordinary WeKnora deployment files remain usable.
+name: weknora-career-acceptance
+
+services:
+  postgres:
+    image: paradedb/paradedb:v0.25.11-pg17
+    environment:
+      POSTGRES_USER: ${DB_USER:?Generate a private acceptance environment first}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Generate a private acceptance environment first}
+      POSTGRES_DB: ${DB_NAME:?Generate a private acceptance environment first}
+    ports:
+      - "127.0.0.1:${DB_PORT:-65433}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      # The entrypoint's temporary init server accepts Unix sockets before it
+      # finishes bootstrap and shuts down. Only the final TCP listener is ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    stop_grace_period: 1m
+
+  redis:
+    image: redis:7.0-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Generate a private acceptance environment first}
+    command: ["sh", "-ec", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6397}:6379"
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  private-reader:
+    profiles: [private-parser]
+    image: weknora-career-private-reader:acceptance
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.career-private-reader
+    # Trusted Linux development host only. The process listens on that host's
+    # loopback; macOS reaches it through an authenticated SSH local forward.
+    # Production remote transport still requires normal HTTPS verification.
+    network_mode: host
+    environment:
+      CAREER_PRIVATE_DOCREADER_TOKEN: ${CAREER_PRIVATE_DOCREADER_TOKEN:?Generate a private acceptance environment first}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    pids_limit: 128
+
+volumes:
+  postgres:
+  redis:

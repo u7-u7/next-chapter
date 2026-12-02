@@ -1,0 +1,18 @@
+{
+  "data": "synthetic regression",
+  "app_revision": "2756c1e1128885f1d7466a50fb251c47269f9680",
+  "migration": 175,
+  "paired_case_count": 5,
+  "exact_browser_messages_and_refs": true,
+  "mobile_width": 390,
+  "successful_empty_native_has_messages": false,
+  "active_run_http": 409,
+  "foreign_scope_http": 404,
+  "unexpected_query_http": 422,
+  "cold_services": 7,
+  "cold_inputs_equal": true,
+  "post_delete_refused": true,
+  "preview_model_budget_delta": 0,
+  "real_supplier_calls": 0,
+  "product_send_endpoint_added": false
+}

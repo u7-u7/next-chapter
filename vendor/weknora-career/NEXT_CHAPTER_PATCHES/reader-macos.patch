@@ -1,0 +1,29 @@
+--- a/docreader/private_service.py
++++ b/docreader/private_service.py
+@@ -140,14 +140,22 @@
+         raise Rejected("invalid_file") from None
+ 
+ 
+-def worker(kind, local_pdf_ocr=False):
+-    # Child-only restrictions. No API key, proxy, cloud config or original
+-    # filename is inherited. stdout is one bounded result; stderr is discarded.
++def worker_limits():
+     import resource
+     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_RESPONSE, MAX_RESPONSE))
+     resource.setrlimit(resource.RLIMIT_CPU, (WORKER_SECONDS, WORKER_SECONDS + 1))
+-    resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
++    # Darwin does not enforce Linux's address-space limit and can reject it
++    # before even the parser health check. Production Linux keeps the cap;
++    # local macOS still has CPU, wall-clock, input/output and process limits.
++    if sys.platform.startswith("linux"):
++        resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
++
++
++def worker(kind, local_pdf_ocr=False):
++    # Child-only restrictions. No API key, proxy, cloud config or original
++    # filename is inherited. stdout is one bounded result; stderr is discarded.
++    worker_limits()
+     logging.disable(logging.CRITICAL)
+     attempted = []
+     def no_network(*_args, **_kwargs):

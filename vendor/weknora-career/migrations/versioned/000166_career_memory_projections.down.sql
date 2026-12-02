@@ -1,0 +1,16 @@
+LOCK TABLE tenants,users,tenant_members,career_preferences,career_memories,career_memory_projection_intents,career_memory_projections IN ACCESS EXCLUSIVE MODE NOWAIT;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM career_memory_projection_intents) OR EXISTS(SELECT 1 FROM career_memory_projections) OR EXISTS(SELECT 1 FROM career_model_request_reservations WHERE operation='openviking_projection') THEN RAISE EXCEPTION 'projection consent or cleanup facts retained';END IF;END $$;
+DROP TRIGGER career_projection_memory_edit ON career_memories;
+DROP TRIGGER career_projection_memory_delete ON career_memories;
+DROP TRIGGER career_projection_user_change ON users;
+DROP TRIGGER career_projection_user_delete ON users;
+DROP TRIGGER career_projection_member_change ON tenant_members;
+DROP TRIGGER career_projection_member_delete ON tenant_members;
+DROP TRIGGER career_projection_tenant_change ON tenants;
+DROP TRIGGER career_projection_tenant_delete ON tenants;
+DROP TRIGGER career_projection_privacy_off ON career_preferences;
+ALTER TABLE career_memory_projection_intents DROP CONSTRAINT career_projection_intent_result;
+DROP TABLE career_memory_projections,career_memory_projection_intents;
+DROP FUNCTION career_projection_intent_guard(),career_projection_guard(),career_projection_retire(),career_projection_consent_link();
+ALTER TABLE career_model_request_reservations DROP CONSTRAINT career_model_request_reservations_operation_check;
+ALTER TABLE career_model_request_reservations ADD CONSTRAINT career_model_request_reservations_operation_check CHECK(operation IN('composition','interview','roadmap','embedding','answer','agent'));

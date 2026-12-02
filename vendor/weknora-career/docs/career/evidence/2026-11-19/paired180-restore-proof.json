@@ -1,0 +1,100 @@
+{
+  "applicationCode": "3e0706aa4326c1086f57f360e118c1a08fea69c3",
+  "frontendCode": "108a5302e8eaa3673c4ec07426aa80307b54b9fd",
+  "scope": "isolated_synthetic_quiet_restore",
+  "postgres": {
+    "tables": 196,
+    "sequences": 15,
+    "acl_rows": 1961,
+    "schema_definitions": 4803,
+    "sourceSchema": {
+      "dirty": false,
+      "version": 180
+    },
+    "quietPredicates": 26,
+    "nonemptyLedgerRows": 7,
+    "invalidOutputRows": 2,
+    "rowsWithFrozenRate": 5,
+    "corpora": 2,
+    "privateAccountingFingerprintsMatchSnapshot": true
+  },
+  "offline": {
+    "strictPreflightPhysicalOnly": true,
+    "dryRunRolledBack": true,
+    "explicitCommit": true,
+    "resultVerified": true,
+    "rebuiltPrivateCorpora": 2,
+    "tables": 196,
+    "sequences": 15,
+    "accountingFingerprintsUnchanged": true
+  },
+  "archives": {
+    "sameFrozenCheckpoint": true,
+    "redisWholeDataDirectory": true,
+    "multipartAofPartsPresent": true,
+    "filesAndAofEntriesVerifiedBeforeStart": {
+      "files": 2,
+      "redis": 4
+    },
+    "verifiedByteLengthHashOwnershipAndMode": true
+  },
+  "beforeStartupQueueVerified": true,
+  "coldQueueBeforeApplication": {
+    "pausedPendingTaskMatches": true,
+    "beforeApplicationStartup": true
+  },
+  "runtime": {
+    "sameOriginalJWT": true,
+    "originalExactBytes": true,
+    "originalLength": 152,
+    "peerDownloadStatus": 403,
+    "sameDatabaseMetadata": true,
+    "pendingTaskIdTypeAndPayloadMatches": true,
+    "paused": true,
+    "pending": 1,
+    "active": 0,
+    "retry": 0,
+    "retried": 0,
+    "ownerLedgersMatchFrozenSource": true
+  },
+  "sameRuntimeInitialAndCold": true,
+  "browserDownload": {
+    "realDownload": true,
+    "bytes": 152,
+    "filenameMatches": true,
+    "originalShaMatches": true
+  },
+  "mobileAccounting": {
+    "width": 390,
+    "pageWidth": 390,
+    "restoredExactRequestCount": true,
+    "restoredFailedCount": true,
+    "restoredRates": true
+  },
+  "targetCancellation": {
+    "normalCancelApi": true,
+    "cancelledTargetOnly": true,
+    "pendingAfterCancel": 0,
+    "activeAfterCancel": 0,
+    "downloadAfterCancelSame": true,
+    "targetAppliesNoModelReservation": true
+  },
+  "sourceBeforeThaw": {
+    "unchangedDatabaseTables": 196,
+    "unchangedSequences": 15,
+    "unchangedAclAndSchema": true,
+    "byteExactFilesAndAofWhileFrozen": true,
+    "targetCancellationDidNotAffectSource": true
+  },
+  "cleanup": {
+    "disposableTargetRemoved": true,
+    "sourceReopenedWithOriginalPendingTask": true,
+    "onlySyntheticFixtureRemoved": true,
+    "sourceQueueBackToIdleUnpaused": true,
+    "sourceVolumesPreserved": true,
+    "bothOwnerSettingsMatchBeforeFreeze": true,
+    "realProviderRequests": 0,
+    "privateArchivesRetained": true
+  },
+  "backupToolTestsPassed": 32
+}

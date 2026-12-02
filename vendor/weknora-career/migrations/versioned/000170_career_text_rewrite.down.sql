@@ -1,0 +1,18 @@
+LOCK TABLE career_composition_generation_intents,career_composition_generations,career_composition_generation_slots,career_approved_compositions IN ACCESS EXCLUSIVE MODE NOWAIT;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM career_composition_generation_intents WHERE operation<>'') OR EXISTS(SELECT 1 FROM career_composition_generations WHERE operation<>'') OR EXISTS(SELECT 1 FROM career_composition_generation_slots WHERE operation<>'') OR EXISTS(SELECT 1 FROM career_approved_compositions WHERE operation<>'' OR rewrite_json IS NOT NULL) THEN RAISE EXCEPTION 'rewrite consent or text history retained';END IF;END $$;
+DROP TRIGGER career_rewrite_consumption_guard ON career_composition_generation_intents;
+DROP FUNCTION career_rewrite_consumption_guard();
+DROP TRIGGER career_approved_rewrite_guard ON career_approved_compositions;
+DROP FUNCTION career_approved_rewrite_guard();
+ALTER TABLE career_composition_generation_slots DROP CONSTRAINT career_generation_slot_operation_head, DROP CONSTRAINT career_composition_generation_slots_pkey;
+ALTER TABLE career_composition_generation_slots DROP COLUMN operation;
+ALTER TABLE career_composition_generation_slots ADD PRIMARY KEY(tenant_id,subject_id,composition_id), ADD FOREIGN KEY(head_run_id,composition_id,tenant_id,subject_id) REFERENCES career_composition_generations(id,composition_id,tenant_id,subject_id) DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE career_composition_generations DROP CONSTRAINT career_generation_parent_operation, DROP CONSTRAINT career_generation_operation_head, DROP CONSTRAINT career_generation_operation_owner, DROP CONSTRAINT career_generation_base_approved;
+ALTER TABLE career_composition_generation_intents DROP CONSTRAINT career_intent_base_approved;
+ALTER TABLE career_approved_compositions DROP CONSTRAINT career_approved_base_approved, DROP CONSTRAINT career_approved_rewrite_owner, DROP CONSTRAINT career_approved_rewrite_shape;
+ALTER TABLE career_approved_compositions DROP COLUMN operation,DROP COLUMN base_approved_id,DROP COLUMN rewrite_json,DROP COLUMN rewrite_digest,DROP COLUMN rewrite_byte_size;
+ALTER TABLE career_composition_generations DROP CONSTRAINT career_generation_rewrite_shape;
+ALTER TABLE career_composition_generations DROP COLUMN operation,DROP COLUMN rewrite_target_ids,DROP COLUMN base_approved_id,DROP COLUMN protocol_digest;
+ALTER TABLE career_composition_generation_intents DROP CONSTRAINT career_intent_rewrite_shape;
+ALTER TABLE career_composition_generation_intents DROP COLUMN operation,DROP COLUMN rewrite_target_ids,DROP COLUMN base_approved_id,DROP COLUMN protocol_digest;
+DROP FUNCTION career_rewrite_targets_valid(JSONB);

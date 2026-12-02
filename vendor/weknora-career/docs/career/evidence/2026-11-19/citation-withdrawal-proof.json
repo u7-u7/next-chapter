@@ -1,0 +1,105 @@
+{
+  "frontendCode": "e26af5cd13000d64fa1b9bc7f6dcf751e7a4c8d1",
+  "oldFrontendCode": "fa2a103e4029b9ceb1fba870066f9ff5856b5539",
+  "schema": 180,
+  "scope": "synthetic_keyword_citations_in_real_browser_with_delayed_network_delivery",
+  "browser": {
+    "baseline": {
+      "activeSourceChecks": [
+        {
+          "status": 200,
+          "authority": "authorized"
+        }
+      ],
+      "visibleCitation": true,
+      "viewport": 390,
+      "sourceListWithheldUntilAssertion": true,
+      "realOriginalResponseReleased": true
+    },
+    "fixed": {
+      "activeSourceChecks": [
+        {
+          "status": 200,
+          "authority": "authorized"
+        },
+        {
+          "status": 200,
+          "authority": "revoked"
+        }
+      ],
+      "visibleCitation": false,
+      "viewport": 390,
+      "sourceListWithheldUntilAssertion": true,
+      "realOriginalResponseReleased": true
+    },
+    "positive": {
+      "activeSourceChecks": [
+        {
+          "status": 200,
+          "authority": "authorized"
+        },
+        {
+          "status": 200,
+          "authority": "authorized"
+        }
+      ],
+      "visibleCitation": true,
+      "viewport": 390,
+      "sourceListWithheldUntilAssertion": true,
+      "realOriginalResponseReleased": true
+    },
+    "observed": {
+      "activeSourceChecks": [
+        {
+          "status": 200,
+          "authority": "authorized"
+        },
+        {
+          "status": 200,
+          "authority": "revoked"
+        }
+      ],
+      "visibleCitation": false,
+      "viewport": 390,
+      "sourceListWithheldUntilAssertion": true,
+      "realOriginalResponseReleased": true,
+      "previewInsertions": 0
+    }
+  },
+  "authorization": {
+    "baseline": {
+      "before": "authorized",
+      "after": "revoked",
+      "ownerOriginalStillReadable": true
+    },
+    "fixed": {
+      "before": "authorized",
+      "after": "revoked",
+      "ownerOriginalStillReadable": true
+    },
+    "observed": {
+      "before": "authorized",
+      "after": "revoked",
+      "ownerOriginalStillReadable": true
+    }
+  },
+  "cleanup": {
+    "syntheticSourcesRemoved": 4,
+    "oldPolicySearchStatus": {
+      "baseline": 409,
+      "fixed": 409,
+      "positive": 409,
+      "observed": 409
+    },
+    "cleanupVerified": true,
+    "peerOriginalDenied": true,
+    "modelReservationsUnchanged": true,
+    "realProviderRequests": 0,
+    "sourceVolumesPreserved": true
+  },
+  "checks": {
+    "frontend": 695,
+    "typecheck": true,
+    "productionBuild": true
+  }
+}

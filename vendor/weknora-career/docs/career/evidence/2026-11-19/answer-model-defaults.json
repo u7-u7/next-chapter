@@ -1,0 +1,23 @@
+{
+  "browser": {
+    "realLogin": true,
+    "allowedDefaultInAnswer": true,
+    "defaultChangePreservedExistingDisclosure": true,
+    "foreignDefaultUnavailableForAnswerAndPair": true,
+    "realCompletedPairRetrieval": true,
+    "useDefaultWithoutWritingPair": true,
+    "separatePairConfirmationsUnchecked": true,
+    "nextCaseHasIndependentModel": true,
+    "noImplicitSecondPair": true
+  },
+  "backend": {
+    "proposalRecords": 1,
+    "pairRecords": 1,
+    "pairArmsAwaitingConsent": 2,
+    "secondCaseHasNoPair": true,
+    "unchangedUTCReservations": true,
+    "chatReservations": 0,
+    "chatFixtureRequests": 0,
+    "crossOwnerRead404s": 2
+  }
+}

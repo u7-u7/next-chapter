@@ -1,0 +1,140 @@
+{
+  "scope": "real same-corpus native BM25 / OpenViking retrieval, no quality conclusion",
+  "synthetic_only": true,
+  "paid_supplier_calls": 0,
+  "human_labels": 0,
+  "api": {
+    "synthetic_only": true,
+    "real_pg_search": "0.25.11",
+    "real_openviking": "0.5.3",
+    "real_supplier_calls": 0,
+    "run_id": "83213b1c-b4ee-4559-a206-900b2fb1d2bf",
+    "dataset_id": "8f313eb7-bb57-446e-9d4c-c4e95b631a68",
+    "whole_corpus_memories": 3,
+    "identical_queries": 4,
+    "same_k": 2,
+    "native_and_ov_cases_succeeded": 4,
+    "samekey_recovery_no_new_queries": true,
+    "crossowner_denied": true,
+    "explicit_consent_required": true,
+    "full_disclosure_digest_exact": true,
+    "raw_scores_not_normalized": true,
+    "server_query_timings_ms": {
+      "native": [
+        6.535708,
+        0.763792,
+        0.729208,
+        0.816375
+      ],
+      "openviking": [
+        19.579667,
+        9.750458,
+        4.238958,
+        4.91
+      ]
+    },
+    "native_index_build_ms": 107.848709,
+    "unlabeled_quality_metrics_null": true,
+    "provider_counts_before": {
+      "chat_requests": 0,
+      "embedding_requests": 65
+    },
+    "provider_counts_after": {
+      "chat_requests": 0,
+      "embedding_requests": 69
+    },
+    "human_labeled_quality": "not_evaluated"
+  },
+  "audit": {
+    "synthetic_only": true,
+    "actual_pg_search": "0.25.11",
+    "actual_openviking": "0.5.3",
+    "loopback_synthetic_embedding": true,
+    "paid_supplier_calls": 0,
+    "browser_run_id": "2b2e779b-1a62-422c-a04a-1fa69d2d6bc9",
+    "browser_full_manifest_and_unchecked_disclosure": true,
+    "browser_completed_two_arms_four_cases": true,
+    "browser_reloaded_old_run_after_preview_expiry": true,
+    "browser_successful_empty_state": true,
+    "run_ids": [
+      "83213b1c-b4ee-4559-a206-900b2fb1d2bf",
+      "2b2e779b-1a62-422c-a04a-1fa69d2d6bc9",
+      "7b39b4b2-8dd6-4b93-adaf-330f0f023639",
+      "c4a101f6-8654-48c8-b13f-94c1a2dc0e71",
+      "511eecf9-04bc-4c83-b227-58e2cc2d6752"
+    ],
+    "server_restarted_same_queued_run": true,
+    "samekey_recovery_no_resend": true,
+    "cancelled_queue_task_no_query": true,
+    "completed_reports_reloaded_formula_v1_same_results": true,
+    "unlabeled_quality_metrics_null": true,
+    "provider_counts": {
+      "chat_requests": 0,
+      "embedding_requests": 78
+    },
+    "queue": {
+      "active": 0,
+      "failed_total": 0,
+      "paused": false,
+      "pending": 0,
+      "processed_total": 5
+    },
+    "database": {
+      "schema_version": 172,
+      "dirty": false,
+      "native_temp_schemas": 0,
+      "possible_eval_sends": 13,
+      "successful_runs": 4,
+      "cancelled_runs": 1
+    }
+  },
+  "queue": {
+    "same_queued_run_after_restart": true,
+    "samekey_no_resend": true,
+    "cancelled_queued_task_no_query": true
+  },
+  "frontend": {
+    "career_tests": 621,
+    "fail": 0,
+    "skip": 0,
+    "type_check": true,
+    "build_seconds": 37.71
+  },
+  "checks": {
+    "career_repository": {
+      "top_pass": 289,
+      "top_fail": 0,
+      "top_skip": 0,
+      "race": true,
+      "tail": "ok  \tgithub.com/Tencent/WeKnora/internal/application/repository\t234.362s"
+    },
+    "real_native": {
+      "top_pass": 6,
+      "top_fail": 0,
+      "top_skip": 0,
+      "race": true,
+      "tail": "ok  \tgithub.com/Tencent/WeKnora/internal/application/repository\t15.627s"
+    },
+    "formula_and_legacy": {
+      "top_pass": 8,
+      "top_fail": 0,
+      "top_skip": 0,
+      "race": true,
+      "tail": "ok  \tgithub.com/Tencent/WeKnora/internal/application/repository\t6.776s"
+    },
+    "final_deletion": {
+      "top_pass": 3,
+      "top_fail": 0,
+      "top_skip": 0,
+      "race": true,
+      "tail": "ok  \tgithub.com/Tencent/WeKnora/internal/application/repository\t12.074s"
+    }
+  },
+  "limits": [
+    "no real human-labeled quality",
+    "loopback synthetic embedding",
+    "no answer generation or citation support evaluation",
+    "no full Career acceptance",
+    "no complete restore/deployment/cost evidence"
+  ]
+}

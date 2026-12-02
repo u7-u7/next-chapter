@@ -1,0 +1,52 @@
+{
+  "scope": "synthetic reported answer usage",
+  "migration": 178,
+  "code": "3d64c5e620fd55becf91cbf68e1201dde52a2bf0",
+  "reported_counts": {
+    "native": {
+      "prompt_tokens": 731,
+      "completion_tokens": 41,
+      "total_tokens": 772
+    },
+    "openviking": {
+      "prompt_tokens": 902,
+      "completion_tokens": 52,
+      "total_tokens": 954
+    }
+  },
+  "provider_requests": 4,
+  "recorded_rows": 2,
+  "unreported_answers": 2,
+  "budget_limit_hold_observed_before_fixture_adjustment": true,
+  "mobile_export": {
+    "recorded_arms": 2,
+    "unreported_arms": 2,
+    "export_confirmed": true,
+    "viewport": 390,
+    "width": 390
+  },
+  "cold": {
+    "core_services_restarted": 5,
+    "paired_bundle_unchanged": true,
+    "four_confirmations_replayed": true,
+    "token_and_budget_rows_equal": true,
+    "provider_stopped": true,
+    "off_configuration_stable": true
+  },
+  "deletion": {
+    "source_and_generated_reports_deleted": true,
+    "answer_or_report_paths_404": 5,
+    "numeric_usage_and_budget_facts_preserved": true
+  },
+  "stale_browser": {
+    "cleared": true,
+    "no_download": true,
+    "usage_not_exposed": true
+  },
+  "cleanup": {
+    "local_synthetic_content_removed": true,
+    "budget_and_usage_facts_retained": true,
+    "existing_volumes_parked": true,
+    "schema": 178
+  }
+}

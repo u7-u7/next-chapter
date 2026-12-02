@@ -1,0 +1,41 @@
+{
+  "readerWorker": {
+    "observedExactPDFOCRWorker": true,
+    "workerStoppedState": true,
+    "readerReapedStoppedWorker": true,
+    "elapsedSeconds": 25.002
+  },
+  "timeoutApi": {
+    "timeout": "execution_timeout",
+    "attempt": 1,
+    "noOutput": true,
+    "temporaryRequestDirs": 0,
+    "parentBytesStillMatch": true,
+    "secondVersionNoTasks": true,
+    "peerDenied": true
+  },
+  "timeoutBrowser": {
+    "timeoutDisplayed": true,
+    "noOutputOrReview": true,
+    "originalVersionStayedSelected": true
+  },
+  "retryBrowser": {
+    "acceptedReceiptLost": true,
+    "foundSameChildInHistory": true,
+    "sourceV1Retained": true,
+    "ocrPage2ExactHighlightAndFocus": true,
+    "failedParentHistoryStillNoOutput": true,
+    "secondSourceHasNoTask": true
+  },
+  "retryApi": {
+    "observedServerRetryHTTP": 202,
+    "oldKeySameChild": true,
+    "newKeyConflict": true,
+    "attempts": 2,
+    "fixedOriginalHash": true,
+    "ocrPages": 1,
+    "originalsReadableAndUnchanged": true,
+    "otherOwnerDenied": true,
+    "budgetReservations": 0
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "scope": "synthetic quiet-source recovery",
+  "application_source": "bf3d9205148c26dcf1853c86aa496e587d900fe0",
+  "migration": 176,
+  "source_snapshot": {
+    "tables": 194,
+    "sequences": 15,
+    "acl_rows": 1953,
+    "schema_definitions": 4762,
+    "quiet_predicates": 26,
+    "non_empty_tables": [
+      "career_evaluation_answer_pairs",
+      "career_evaluation_answer_links",
+      "career_evaluation_answer_pair_receipts",
+      "career_evaluation_observations",
+      "career_model_request_reservations"
+    ],
+    "physical_index_state": {
+      "corpora": 2,
+      "identity_mismatch": 0,
+      "heap_mismatch": 0
+    },
+    "source_all_fingerprints_equal": true
+  },
+  "paired_archive_inventory": {
+    "files": {
+      "files": 1,
+      "archive_bytes": 10240
+    },
+    "redis": {
+      "files": 4,
+      "archive_bytes": 28067840
+    }
+  },
+  "offline": {
+    "initial_preflight_physical_only": true,
+    "after_rollback_fingerprints_equal": true,
+    "validated": true,
+    "rollback": true,
+    "commit": true,
+    "check_result": true,
+    "tables": 194,
+    "sequences": 15,
+    "private_corpora_rebuilt": 2,
+    "schema_matches": true,
+    "acl_matches": true
+  },
+  "initial": {
+    "same_saved_views": 12,
+    "previously_deleted_404": 4,
+    "other_account_404": 3,
+    "current_credential_stock_disabled": true,
+    "replay_http": {
+      "native": 200,
+      "openviking": 200
+    },
+    "model_reservations_unchanged": true,
+    "pair_observation_receipt_fingerprints_equal": true
+  },
+  "after_cold_restart": {
+    "same_saved_views": 12,
+    "previously_deleted_404": 4,
+    "other_account_404": 3,
+    "current_credential_stock_disabled": true,
+    "replay_http": {
+      "native": 200,
+      "openviking": 200
+    },
+    "model_reservations_unchanged": true,
+    "pair_observation_receipt_fingerprints_equal": true
+  },
+  "restart": {
+    "cold_restarts": 5,
+    "same_images_and_ids": true,
+    "new_start_timestamps": true
+  },
+  "keyword": {
+    "prior_synthetic_owner_results_identical": 2,
+    "result_counts": [
+      2,
+      3
+    ],
+    "reciprocal_same_tenant_denials": 2
+  },
+  "browser": {
+    "same_bytes": true,
+    "width": 390,
+    "viewport": 390,
+    "sha256": "9c908c8590bff09ff587a2ac9b9bbcb9c947d7a7fa55232074581f816956668b"
+  },
+  "restore_target_deletion": {
+    "exact_delete_preview": true,
+    "erased_routes_404": 4,
+    "budget_preserved_after_target_delete": true
+  },
+  "stale_restored_browser": {
+    "cleared": true,
+    "no_download": true
+  },
+  "source_after_target_delete": {
+    "saved_views_equal": 12,
+    "all_logical_fingerprints_equal_before_reopen": true,
+    "sequence_acl_schema_equal": true,
+    "model_reservations_unchanged": true,
+    "source_queue_unpaused": true
+  },
+  "cleanup": {
+    "source_volumes_preserved": true,
+    "disposable_target_removed": true,
+    "source_synthetic_material_removed": true,
+    "restricted_backup_retained": true
+  }
+}

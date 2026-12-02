@@ -1,0 +1,14 @@
+LOCK TABLE tenants,users,tenant_members,career_preferences,career_memory_projections,career_memory_recalls,career_memory_recall_selections IN ACCESS EXCLUSIVE MODE NOWAIT;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM career_memory_recalls) OR EXISTS(SELECT 1 FROM career_model_request_reservations WHERE operation='openviking_recall') THEN RAISE EXCEPTION 'recall consent or possible delivery facts retained';END IF;END $$;
+DROP TRIGGER career_recall_projection_purge ON career_memory_projections;
+DROP TRIGGER career_recall_user_change ON users;
+DROP TRIGGER career_recall_user_delete ON users;
+DROP TRIGGER career_recall_member_change ON tenant_members;
+DROP TRIGGER career_recall_member_delete ON tenant_members;
+DROP TRIGGER career_recall_tenant_change ON tenants;
+DROP TRIGGER career_recall_tenant_delete ON tenants;
+DROP TRIGGER career_recall_privacy_off ON career_preferences;
+DROP TABLE career_memory_recall_selections,career_memory_recalls;
+DROP FUNCTION career_recall_guard(),career_recall_selection_guard(),career_recall_selection_link(),career_recall_projection_purge(),career_recall_owner_purge();
+ALTER TABLE career_model_request_reservations DROP CONSTRAINT career_model_request_reservations_operation_check;
+ALTER TABLE career_model_request_reservations ADD CONSTRAINT career_model_request_reservations_operation_check CHECK(operation IN('composition','interview','roadmap','embedding','answer','agent','openviking_projection'));

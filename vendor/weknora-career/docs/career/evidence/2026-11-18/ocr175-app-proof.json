@@ -1,0 +1,80 @@
+{
+  "data": "SYNTHETIC",
+  "images": {
+    "app_initial": "sha256:d451216ff2fef216a9bd869931dce8eee7e2ed27960a83f967a57eff68069221",
+    "app_fixed": "sha256:54f16c22f36e5ed4c627090773b4bbb673b38f0935f15cc2df6c440da6c649c3",
+    "frontend": "sha256:b22d295f53552a3ff4db83b527cbf5d39005dc91e2059855ea663bd20a0f24fc",
+    "private_reader": "sha256:07eec67a2aa8989759e8828da8aeec2539b7eaab2a60e5ef711cde00860228f4"
+  },
+  "commits": {
+    "initial": "77eff6c59c1866b40d92652cf43931cfdf6ca5af",
+    "actual_error_fix": "3f6381cafb8cc3240bcecfcdd918160166f358b9"
+  },
+  "db": {
+    "migration_version": 175,
+    "dirty": false,
+    "auto_migrate": false
+  },
+  "same_immutable_source": {
+    "sha256": "d9e9b0c3052a918e84cd35daaa252dbb984608d594f5113346d8f08faa6d1097",
+    "v2": "needs_ocr",
+    "v3": "succeeded"
+  },
+  "redis": {
+    "observed_queued": true,
+    "validated_pending_transports": 2
+  },
+  "ocr": {
+    "recognized_pages": 1,
+    "original_page": 2,
+    "partial": true,
+    "unicode_characters": 346,
+    "browser_highlight_and_focus": true,
+    "word_download_sha256": "f5e1ae6db48c8e35b51a5579ea410a291340ee48e945d7603232606fb63d5a38"
+  },
+  "user_review": {
+    "saved_revision": 2,
+    "partial_original_mapping": true
+  },
+  "diagnosis": {
+    "separate_exact_disclosures": 3,
+    "coverage_complete": true,
+    "controlled_requests": 3,
+    "additional_reservations": 3,
+    "real_supplier_calls": 0,
+    "ocr_citations_page2": 2,
+    "separate_user_review_reference": true,
+    "browser_post_restart": {
+      "complete": true,
+      "page2": true,
+      "accepted": 1,
+      "visibleRecordCount": 3
+    }
+  },
+  "negative": {
+    "old_unreadable_code": "parser_failure",
+    "fixed_unreadable_retry_http": 409,
+    "codes": {
+      "mixed-blank": "ocr_unreadable",
+      "nine": "resource_limit",
+      "encrypted": "invalid_file",
+      "malformed": "invalid_file"
+    },
+    "mobile": {
+      "err": true,
+      "announcedRole": "status",
+      "width": 390,
+      "scroll": 390,
+      "retry": false,
+      "output": false
+    }
+  },
+  "cold_restart": {
+    "service_count": 5,
+    "identical_json_responses": 14,
+    "same_file_sha_count": 2,
+    "failed_outputs_refused": 4,
+    "peer_reads_refused": 4,
+    "extra_sends": 0
+  }
+}

@@ -1,0 +1,41 @@
+name: Career private reader image check
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'docker/Dockerfile.career-private-reader'
+      - 'docker/compose.career-acceptance.yml'
+      - 'scripts/career_acceptance_env.py'
+      - 'scripts/verify_career_reader.py'
+      - 'docreader/**'
+      - '.github/workflows/career-runtime.yml'
+permissions:
+  contents: read
+concurrency:
+  group: career-runtime-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  private-reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Prepare private synthetic identity outside the checkout
+        run: |
+          python3 scripts/career_acceptance_env.py --state-dir "$RUNNER_TEMP/career-acceptance"
+          docker compose --env-file "$RUNNER_TEMP/career-acceptance/runtime.env" -f docker/compose.career-acceptance.yml config --quiet
+      - name: Build the actual unprivileged native reader image
+        timeout-minutes: 30
+        run: docker compose --progress plain --env-file "$RUNNER_TEMP/career-acceptance/runtime.env" -f docker/compose.career-acceptance.yml --profile private-parser build private-reader
+      - name: Start the Linux loopback service with read-only filesystem and private tempfs
+        run: docker compose --env-file "$RUNNER_TEMP/career-acceptance/runtime.env" -f docker/compose.career-acceptance.yml --profile private-parser up -d private-reader
+      - name: Verify authenticated real PDF and DOCX parsing
+        timeout-minutes: 3
+        run: python3 scripts/verify_career_reader.py --env-file "$RUNNER_TEMP/career-acceptance/runtime.env"
+      - name: Remove disposable service containers
+        if: always()
+        run: docker compose --env-file "$RUNNER_TEMP/career-acceptance/runtime.env" -f docker/compose.career-acceptance.yml --profile private-parser down

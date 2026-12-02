@@ -1,0 +1,37 @@
+{
+  "date": "2026-11-06",
+  "scope": "internal consent/outbox storage only; no registered network worker, API or UI",
+  "new_application_database": false,
+  "working_application_schema_166_applied": false,
+  "test_database": "existing postgres",
+  "temporary_schemas_remaining": 0,
+  "temporary_native_private_schema_remaining": false,
+  "postgres_databases_before_after": 6,
+  "remote_openviking_or_supplier_calls": 0,
+  "checks": {
+    "race": {
+      "top_level_pass": 7,
+      "fail": 0,
+      "skip": 0
+    },
+    "career": {
+      "top_level_pass": 238,
+      "fail": 0,
+      "skip": 0
+    },
+    "vet": "passed without diagnostics",
+    "domain_packages": [
+      "internal/types",
+      "internal/careermemory",
+      "internal/infrastructure/careeropenviking"
+    ]
+  },
+  "observation_scope": "explicit synthetic remote observations; not actual upstream absence or physical-erasure evidence",
+  "not_implemented": [
+    "network worker/configuration",
+    "authenticated API and consent UI",
+    "independent recall disclosure",
+    "live OpenViking projection/deletion workflow",
+    "generated-summary/cache cleanup and human quality evaluation"
+  ]
+}

@@ -1,0 +1,10 @@
+LOCK TABLE career_interview_intent_projection_links,career_interview_run_projection_links,career_interview_session_projection_links IN ACCESS EXCLUSIVE MODE NOWAIT;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM career_interview_intent_projection_links) OR EXISTS(SELECT 1 FROM career_interview_run_projection_links) OR EXISTS(SELECT 1 FROM career_interview_session_projection_links) THEN RAISE EXCEPTION 'interview projection lineage retained';END IF;END $$;
+DROP TRIGGER career_interview_projection_deadline ON career_interview_generation_intents;
+DROP TRIGGER career_interview_projection_deadline ON career_interview_generation_runs;
+DROP FUNCTION career_interview_projection_deadline_guard();
+DROP TABLE career_interview_session_projection_links,career_interview_run_projection_links,career_interview_intent_projection_links;
+DROP FUNCTION career_interview_projection_link_guard();
+ALTER TABLE career_interview_intent_memory_links DROP CONSTRAINT career_intent_memory_projection_owner;
+ALTER TABLE career_interview_run_memory_links DROP CONSTRAINT career_run_memory_projection_owner;
+ALTER TABLE career_interview_session_memory_links DROP CONSTRAINT career_session_memory_projection_owner;

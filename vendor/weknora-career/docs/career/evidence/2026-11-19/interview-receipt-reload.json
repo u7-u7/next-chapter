@@ -1,0 +1,34 @@
+{
+  "link": {
+    "realLogin": true,
+    "accepted202Lost": true,
+    "restorationOnlyOpaqueIDs": true
+  },
+  "browser": {
+    "freshPageRestoredOriginalRun": true,
+    "reloadRestoredSameOriginalRun": true,
+    "oldConfirmationNotResubmitted": true,
+    "unconfirmedLinkShowsOnlyMissingState": true
+  },
+  "runtime": {
+    "accepted202Dropped": true,
+    "exactRunAndOutputRestored": true,
+    "noPrivateDisclosureInReceipt": true,
+    "oneActualSyntheticProviderRequest": 1,
+    "oneBudgetReservation": 1,
+    "onePersistedGenerationRun": 1,
+    "notFoundForUnconfirmedMismatchedAndOtherActors": true,
+    "sameWorkspaceAdminCannotReadReceipt": true,
+    "unauthenticated401": true
+  },
+  "sourceDeletion": {
+    "approvedSourceDeletion": true,
+    "oldReceiptAndOutput404": true,
+    "reservationStayedOne": true
+  },
+  "postgresTests": {
+    "passed": 13,
+    "failed": 0,
+    "skipped": 0
+  }
+}

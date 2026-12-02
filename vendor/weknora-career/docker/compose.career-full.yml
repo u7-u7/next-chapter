@@ -1,0 +1,123 @@
+# Private synthetic clean-install/recovery rehearsal. Images use the existing
+# production Dockerfiles; no host source, Docker socket or private env is baked in.
+name: weknora-career-full
+
+services:
+  postgres:
+    extends:
+      file: compose.career-acceptance.yml
+      service: postgres
+
+  redis:
+    extends:
+      file: compose.career-acceptance.yml
+      service: redis
+
+  app:
+    image: weknora-career-app:${CAREER_IMAGE_TAG:-acceptance}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.app
+      args:
+        BUILD_JOBS: ${CAREER_BUILD_JOBS:-1}
+        GOPROXY_ARG: https://proxy.golang.org,direct
+        GOSUMDB_ARG: sum.golang.org
+        COMMIT_ID_ARG: ${CAREER_SOURCE_COMMIT:-unknown}
+    env_file:
+      - ${CAREER_RUNTIME_ENV:?Supply the private generated runtime.env path}
+    environment:
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      REDIS_ADDR: redis:6379
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: '8080'
+      LOCAL_STORAGE_BASE_DIR: /data/files
+      LOG_PATH: ''
+      CAREER_PRIVATE_DOCREADER_ADDR: http://127.0.0.1:15052
+      CAREER_PRIVATE_DOCREADER_OCR: ${CAREER_PRIVATE_DOCREADER_OCR:-false}
+      CAREER_NATIVE_INDEX_ENABLED: 'true'
+      GOMAXPROCS: '2'
+      GOMEMLIMIT: 2GiB
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-18082}:8080"
+    volumes:
+      - files:/data/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  private-reader:
+    image: weknora-career-private-reader:${CAREER_READER_TAG:-acceptance}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.career-private-reader
+    # Share only the API network namespace. The authenticated native transport
+    # can use literal loopback without exposing a plaintext reader to the bridge.
+    network_mode: service:app
+    depends_on:
+      app:
+        condition: service_started
+        restart: true
+    environment:
+      CAREER_PRIVATE_DOCREADER_TOKEN: ${CAREER_PRIVATE_DOCREADER_TOKEN:?Generate a private environment first}
+      CAREER_PRIVATE_DOCREADER_OCR: ${CAREER_PRIVATE_DOCREADER_OCR:-false}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    pids_limit: 128
+    healthcheck:
+      # http.client follows neither proxies nor redirects; the token never
+      # appears in command arguments or diagnostic output.
+      test:
+        - CMD
+        - /app/docreader/.venv/bin/python
+        - -c
+        - >-
+          import http.client,json,os;
+          c=http.client.HTTPConnection('127.0.0.1',15052,timeout=2);
+          c.request('GET','/health',headers={'Authorization':'Bearer '+os.environ['CAREER_PRIVATE_DOCREADER_TOKEN']});
+          r=c.getresponse();
+          version='v3' if os.environ.get('CAREER_PRIVATE_DOCREADER_OCR')=='true' else 'v2';
+          assert r.status==200 and json.loads(r.read(8192))=={'service':'career-private-docreader/'+version,'ready':True}
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  frontend:
+    image: weknora-career-ui:${CAREER_IMAGE_TAG:-acceptance}
+    build:
+      context: ../frontend
+      args:
+        VITE_FRONTEND_COMMIT: ${CAREER_SOURCE_COMMIT:-unknown}
+        NODE_MAX_OLD_SPACE_SIZE: '4096'
+    ports:
+      - "127.0.0.1:${CAREER_FRONTEND_PORT:-16175}:80"
+    environment:
+      APP_HOST: app
+      APP_PORT: '8080'
+      APP_SCHEME: http
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres:
+  redis:
+  files:

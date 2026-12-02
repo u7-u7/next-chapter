@@ -1,0 +1,181 @@
+{
+  "format": "career-approved-full-resume174/v1",
+  "synthetic_only": true,
+  "real_supplier_calls": 0,
+  "scope": "Eight-section full synthetic input, manual complete-block ordering approval and export; no real rewrite/factual-quality or original-layout claim.",
+  "source_code": {
+    "app": "3339789afb29233ada7f1059ff835339ff4e16e0",
+    "reader": "85dd32127254caeb59a7e8feeb5adb1f7059359c",
+    "frontend": "727b80508b726705d6d13aeaaac9af49a45920ee"
+  },
+  "images": {
+    "app": "sha256:ef0d6cea91a7d470c58b9372ceedba3897ce38c48edf2c562a83fe5c9fd20779",
+    "ui": "sha256:870fb42c0820f56652e72729dc735173a1227710793a919f76cfb12d20337b4d",
+    "private-reader": "sha256:7b98028369b3dbba5760b711003b7da7b45255865f49b8f8b4157a050db1bb0c"
+  },
+  "build": {
+    "platform": "linux/arm64",
+    "source_archive_sha256": "f7636b764a9ebf164ab1a443a4692197c8ffa933577e4711825d7bdb0d183932",
+    "source_archive_bytes": 220395520,
+    "default_anydoc": true,
+    "default_browserskill": true,
+    "exit": 0
+  },
+  "input": {
+    "sections": 8,
+    "paragraphs": 27,
+    "unicode_codepoints": 6285,
+    "real_native_DOCX_parse": true,
+    "native_parser_normalized_one_paragraph_tabs_and_double_spaces": true,
+    "manual_review_explicitly_restored_input_whitespace": true,
+    "approved_text_preview_exact": true
+  },
+  "browser": {
+    "normal_login": true,
+    "existing_run_read": true,
+    "independent_explicit_approval": true,
+    "real_download_handles_saved_pdf_docx": true,
+    "source_loss": {
+      "clearMessage": true,
+      "oldBodyPresent": false,
+      "approvedDownloadButton": false
+    },
+    "finished": true
+  },
+  "files": {
+    "split_paragraph_fragments": [
+      {
+        "0": 4,
+        "1": 2
+      },
+      {
+        "1": 3,
+        "2": 2
+      }
+    ],
+    "minimum_visible_fragment_lines": 2,
+    "pages": 4,
+    "paragraphs": 27,
+    "blocks": 8,
+    "approved_characters_and_ASCII_spaces_exact_after_only_layout_LF_and_TAB4_mapping": true,
+    "no_generated_line_initial_closing_punctuation_or_final_opening_punctuation": true,
+    "short_latin_words_not_split": true,
+    "docx_exact_values_including_LF_TAB_double_spaces": true,
+    "docx_bytes_unchanged_from_old_renderer": true,
+    "pdf_layout_bytes_changed": true,
+    "a4_page_numbers": true,
+    "no_annotations_forms_actions": true,
+    "pdf_bytes": 39779,
+    "pdf_sha256": "50a31bab1448227dce254a751873391c07b3780bded17e469d64f671b769d8ba",
+    "docx_sha256": "dc3d1e99ecf8f9addecbca77bcecd87aba1ba664916cef829a226aeddb1a2dfe",
+    "input_unicode": 6285
+  },
+  "visual": {
+    "all_latest_four_Poppler_pages_viewed": true,
+    "no_missing_glyphs_overlap_clipping_observed": true,
+    "old_punctuation_and_short_prefix_wrapping_observed_and_fixed": true,
+    "old_single_visible_line_fragments_observed_and_fixed": true
+  },
+  "glyph_failure": {
+    "normal_API_separate_structure_generation_and_approval": true,
+    "status": 422,
+    "content_type": "application/json; charset=utf-8",
+    "attachment": false,
+    "reason": "unsupported_pdf_character",
+    "DOCX_exact_unicode_retained": true,
+    "original_approval_text_and_PDF_unchanged": true
+  },
+  "cold_restart": {
+    "services": 6,
+    "same_container_ids_new_pids": true,
+    "approved_text_records_exact": 2,
+    "download_SHA_exact": 3,
+    "preferences_credentials_exact": true
+  },
+  "delete": {
+    "normal_source_impact_preview_explicit_apply": true,
+    "cross_actor_404_reads": 16,
+    "owner_404_reads_after_source_delete": 8,
+    "no_attachment_headers_on_denials": true,
+    "second_six_service_cold_restart_no_resurrection": true,
+    "old_confirm_replays": [
+      {
+        "status": 404,
+        "old_run_still404": true
+      },
+      {
+        "status": 404,
+        "old_run_still404": true
+      }
+    ]
+  },
+  "budget": {
+    "synthetic_HTTP_received": 2,
+    "synthetic_HTTP_completed": 2,
+    "owner_reservations_before_and_after_restart_delete_replay": 2,
+    "exports_approvals_reads_add_model_calls": 0,
+    "not_monetary_cost": true
+  },
+  "query_contract": [
+    {
+      "query": "",
+      "status": 200,
+      "attachment": true
+    },
+    {
+      "query": "?unrelated=1",
+      "status": 422,
+      "attachment": false
+    },
+    {
+      "query": "?expected_operation=order",
+      "status": 422,
+      "attachment": false
+    },
+    {
+      "query": "?expected_operation=rewrite",
+      "status": 409,
+      "attachment": false
+    },
+    {
+      "query": "?expected_operation=rewrite&expected_operation=rewrite",
+      "status": 422,
+      "attachment": false
+    }
+  ],
+  "regressions": {
+    "new_independent_PDF_mixed_wrap_test_red_then_green": true,
+    "curly_apostrophe_and_long_token_all_punctuation_fallback": true,
+    "independent_page_fragment_test_red_then_green_including_empty_LF": true,
+    "renderer_DOCX_service_handler_targeted_checks_passed": true,
+    "renderer_vet_passed": true,
+    "old_short_document_byte_golden_unchanged": true,
+    "over100pages_reject_entire_file": true,
+    "Darwin_Go_version": "1.26.0",
+    "Linux_app_build_Go_version": "1.26.11",
+    "runtime_emulation_or_SQL_generation_rows": false
+  },
+  "cleanup": {
+    "phase": "qa_cleaned_original173_healthy",
+    "stock_yaml_exact": true,
+    "source_five_stopped": true,
+    "fixture_removed": true,
+    "forwards_closed": 2,
+    "temporary_swap4GiB_removed": true,
+    "browser23_finished": true,
+    "original173_five_healthy": true,
+    "actual_supplier_calls": 0,
+    "owner_reservations": 2
+  },
+  "limits": [
+    "Synthetic ordering only; real model rewrite/factual support and real resume quality remain unverified.",
+    "No original-layout reconstruction, OCR or professional Unicode publishing engine claim.",
+    "Extremely long authored blank-line runs may make visible 2+2 impossible; preserve content and progress, still enforce 100 pages.",
+    "CPU renderer cancellation is checked around rendering, not guaranteed immediate mid-computation.",
+    "No exact100page positive, maximum-scale/concurrency benchmark, Word visual or full VoiceOver claim.",
+    "Realkeys remain unrevoked; no actual supplier requests or human-labelled quality evaluation.",
+    "Old downloaded local copies remain after server source deletion."
+  ],
+  "query_contract_app_commit": "85dd32127254caeb59a7e8feeb5adb1f7059359c",
+  "query_handler_unchanged_to_final_app": true
+}

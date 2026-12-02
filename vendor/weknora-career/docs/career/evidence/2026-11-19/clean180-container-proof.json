@@ -1,0 +1,117 @@
+{
+  "codeCommit": "963fda21c5d7aae2f7856b560a924d3846b51814",
+  "scope": "fresh_synthetic_compose_project",
+  "build": {
+    "app": {
+      "imageId": "sha256:423b765c51c4312180f8c8d389ff269e37d6d51951387852b9d0f4ce264c1df7",
+      "archiveSha256": "3bb85fc252dc3576ff7bd69bd9842acee7efe1251e09397fb8fe01aba8e48122",
+      "officialDockerfile": true
+    },
+    "frontend": {
+      "imageId": "sha256:a9e97594ca15e51245d4cf3bea67de5c5517238ec76b080fc4d2782bc6dd497f",
+      "archiveSha256": "61b531b732c50553a09c260584d2aae8e0079f647f1d1c9f0a8b4b45e578a3c3",
+      "officialDockerfile": true
+    },
+    "private-reader": {
+      "imageId": "sha256:148b54618c5b4ed3cfa4b58ad96b87e29a97ce3bb271134b3a3c56a44c5c2815",
+      "archiveSha256": "7366793f0b6db02d9b3494ac8ba1b5e500ff422e64f932b4559132c10e3260ec",
+      "officialDockerfile": true
+    }
+  },
+  "composeFileSha256": {
+    "docker/compose.career-full.yml": "031705bf782c28df56015a4889ff3711c4ecca543bb3d885d5273fc5d8354a51",
+    "docker/compose.career-acceptance.yml": "0148a17053d328630546217eeb93523320cd8f9af270c815bee662dff4f01dc5"
+  },
+  "results": {
+    "startup-proof": {
+      "source": "963fda21c5d7aae2f7856b560a924d3846b51814",
+      "images": {
+        "app": "sha256:423b765c51c4312180f8c8d389ff269e37d6d51951387852b9d0f4ce264c1df7",
+        "frontend": "sha256:a9e97594ca15e51245d4cf3bea67de5c5517238ec76b080fc4d2782bc6dd497f",
+        "private-reader": "sha256:148b54618c5b4ed3cfa4b58ad96b87e29a97ce3bb271134b3a3c56a44c5c2815",
+        "postgres": "sha256:78d65750f0f88a56548526201bcab9910f83b90fe929cdbf979890f3f80b0f95",
+        "redis": "sha256:c9d92d840fd011c908f040592857c724ae6d877f2aba5c40ad963276507386b2"
+      },
+      "allFiveHealthy": true,
+      "threeFreshVolumes": true,
+      "realLoopbackPublishing": true,
+      "readerSharesAppNetworkAndIsRestricted": true,
+      "stockYaml": true,
+      "database": {
+        "version": 180,
+        "dirty": false,
+        "pg_search": "0.25.11",
+        "token_ledger_rows": 0,
+        "models": 0,
+        "answer_failure_column": true
+      }
+    },
+    "browser-account-proof": {
+      "registerAndLogin": true,
+      "viewport": 390,
+      "width": 390,
+      "defaultModelOff": true,
+      "initialBudget": "0",
+      "accountWorkspace": true
+    },
+    "browser-upload-parse-proof": {
+      "route": "/career/resume-analysis",
+      "width": 390,
+      "parsedSyntheticText": true,
+      "keywordInOriginal": true,
+      "highlitOriginal": true,
+      "pageWidth": 390,
+      "uploadFromDisk": true,
+      "nativeParsingFromUi": true
+    },
+    "api-flow-proof": {
+      "serverCommitMatches": true,
+      "goVersion": "go1.26.11",
+      "readerReady": true,
+      "parser": "v2",
+      "nativeBlocks": 2,
+      "originalFileShaVerified": true,
+      "peerHttp404": 4,
+      "keywordHits": 1,
+      "exactUnicodeAndLocator": true,
+      "zeroRequests": true
+    },
+    "browser-citation-proof": {
+      "width": 390,
+      "pageWidth": 390,
+      "exactQuotedText": true
+    },
+    "cold-proof": {
+      "fiveRealPidsChanged": true,
+      "sameContainers": true,
+      "unchangedExtractionAndKeywordHits": true,
+      "zeroBudgetUnchanged": true,
+      "peer404sRepeated": 3,
+      "revocationVerifiedOnline": true,
+      "documentDownloadRetainedAfterRevoke": true,
+      "originalExtractionAndDownload404AfterExplicitDelete": true
+    },
+    "browser-delete-proof": {
+      "path": "/career/knowledge",
+      "markGone": true,
+      "resultsGone": true
+    },
+    "cleanup-proof": {
+      "logsFiveServicesChecked": true,
+      "generatedSecretsAbsent": true,
+      "logByteCounts": {
+        "app": 145745,
+        "frontend": 77184,
+        "postgres": 7681,
+        "private-reader": 54,
+        "redis": 3773
+      },
+      "threeMigrationFilesMatchSource": true,
+      "testVolumesRemoved": true,
+      "generatedCredentialsRemoved": true,
+      "unrelatedProfilesUntouched": true,
+      "localImagesRetained": true,
+      "realProviderRequests": 0
+    }
+  }
+}

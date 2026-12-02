@@ -1,0 +1,25 @@
+import {jsonSnapshot} from '../../views/career/state'
+import type {CareerScopeGuard} from '../../views/career/scope'
+import type {CareerGenerationRun} from '../../types/careerGeneration'
+import type {RewriteIntent,RewriteTargetContext,RewriteOpaqueReceipt} from '../../types/careerRewrite'
+import type {careerRewriteClient} from '../../api/careerRewrite'
+import {validRewriteIntent,validRewriteRun,rewriteStatus,sameJSON,rewriteReasonMode} from './rewrite'
+export type RewriteClient=ReturnType<typeof careerRewriteClient>
+export const rewriteGenerationState=()=>({phase:'idle' as 'idle'|'loading'|'ready'|'sending'|'uncertain'|'submitted'|'error'|'private_gone',context:null as RewriteTargetContext|null,intent:null as RewriteIntent|null,approved:false,run:null as CareerGenerationRun|null,receipt:null as RewriteOpaqueReceipt|null,message:''})
+export function createRewriteGeneration(s:ReturnType<typeof rewriteGenerationState>,client:RewriteClient,scope:CareerScopeGuard,onGone:()=>void=()=>{},key:()=>string=()=>crypto.randomUUID()){
+ let epoch=0,abort=new AbortController()
+ const current=(n:number)=>{if(!scope.ensureCurrent()){invalidate(true);return false}return n===epoch}
+ function invalidate(privateLoss=false){epoch++;abort.abort();abort=new AbortController();const receipt=s.receipt?{...jsonSnapshot(s.receipt),canPost:false}:null;Object.assign(s,rewriteGenerationState(),{receipt,phase:privateLoss?'private_gone':receipt?'uncertain':'idle'});if(privateLoss)onGone()}
+ function fail(e:unknown,message:string){if([401,403,404].includes(rewriteStatus(e)))invalidate(true);else s.message=message}
+ function accept(run:CareerGenerationRun){const c=s.context,r=s.receipt;if(c?!validRewriteRun(run,c):!r||run.operation!=='rewrite'||!rewriteReasonMode(run.include_rewrite_reason,r.includeRewriteReason)||run.composition_id!==r.compositionID||run.boundary_revision!==r.boundaryRevision||run.model_id!==r.modelID||!sameJSON([...(run.rewrite_target_ids??[])].sort(),[...r.targetIDs].sort())||(run.base_approved_id??null)!==r.baseID)throw Error('wrong rewrite run');s.run=jsonSnapshot(run);s.intent=null;s.receipt=null;s.approved=false;s.phase='submitted'}
+ async function preview(ctx:RewriteTargetContext){if(s.receipt||['loading','sending'].includes(s.phase)||!scope.ensureCurrent())return;invalidate();const n=epoch;s.context=jsonSnapshot(ctx);s.phase='loading';try{const v=await client.issue(ctx.composition.id,ctx.composition.revision,ctx.modelID,ctx.targetIDs,ctx.base?.id??null,ctx.parentRunID,abort.signal,ctx.includeRewriteReason===true);if(!current(n))return;if(!await validRewriteIntent(v,s.context))throw Error('invalid rewrite binding');if(!current(n))return;s.intent=jsonSnapshot(v);s.phase='ready';s.approved=false}catch(e){if(current(n)){s.phase='error';fail(e,'无法取得与当前目标、基线和来源逐项一致的完整改写披露；没有调用模型。')}}}
+ async function confirm(recover=false){if(!scope.ensureCurrent()||s.phase==='sending')return
+  if(!recover){if(s.phase!=='ready'||!s.intent||!s.approved||Date.parse(s.intent.expires_at)<=Date.now()||!s.context||s.receipt)return;const c=s.context;s.receipt={intentID:s.intent.id,key:key(),operation:'rewrite',runID:null,compositionID:c.composition.id,boundaryRevision:c.composition.revision,modelID:c.modelID,targetIDs:[...c.targetIDs],baseID:c.base?.id??null,canPost:true,...(c.includeRewriteReason?{includeRewriteReason:true}:{})}}
+  const r=s.receipt;if(!r||recover&&(!r.canPost||!s.context))return;const n=epoch;s.phase='sending';s.approved=false;s.message=''
+  try{const v=await client.confirm(r.intentID,r.key);if(current(n))accept(v)}catch(e){if(current(n)){s.phase='uncertain';fail(e,'改写提交结果未知，保留原意向与同一请求键；只能显式核对原请求，不自动重发或切换排序模式。')}}
+ }
+ async function inspect(){const r=s.receipt;if(!r||s.phase==='sending'||!scope.ensureCurrent())return;const n=epoch;s.message='';try{const v=await client.intent(r.intentID,abort.signal);if(!current(n))return;if(v.id!==r.intentID||v.operation!=='rewrite'||!rewriteReasonMode(v.include_rewrite_reason,r.includeRewriteReason)||v.composition_id!==r.compositionID||v.boundary_revision!==r.boundaryRevision||v.model_id!==r.modelID||!sameJSON([...(v.rewrite_target_ids??[])].sort(),[...r.targetIDs].sort())||(v.base_approved_id??null)!==r.baseID)throw Error('wrong receipt');if(v.consumed&&v.run_id){const run=await client.run(v.run_id,abort.signal);if(current(n))accept(run)}else s.message='尚未读到已消费运行；只读核对未创建新发送。保留原请求，不将未知当作未执行。'}catch(e){if(current(n))fail(e,'原改写请求读取失败；没有自动重新提交。可保留意向编号到对应运行历史核对。')}}
+ function tick(){if(!scope.ensureCurrent()){invalidate(true);return}if(s.phase==='ready'&&s.intent&&Date.parse(s.intent.expires_at)<=Date.now()){s.approved=false;s.intent=null;s.phase='error';s.message='改写披露已到期，请重新获取并逐项核对。'}}
+ function observed(run:CareerGenerationRun|null){if(s.run&&run?.id===s.run.id&&s.context&&validRewriteRun(run,s.context))s.run=jsonSnapshot(run)}
+ return{preview,confirm,inspect,invalidate,tick,observed,abandon(){if(s.phase!=='sending'&&s.receipt&&!s.receipt.canPost){s.receipt=null;invalidate()}},approve(value:boolean){tick();s.approved=s.phase==='ready'&&!!s.intent&&value},clear(){if(!s.receipt&&s.phase!=='sending')invalidate()}}
+}

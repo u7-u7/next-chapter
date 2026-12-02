@@ -1,0 +1,22 @@
+{
+  "browser": {
+    "realLogin": true,
+    "docxResumeUsed": true,
+    "differentOriginalVersionWarning": true,
+    "fixedPinsAtR3": true,
+    "casConflict": true,
+    "conflictGroupCount": 1,
+    "resolutionViaKeyboard": true,
+    "localAndRemoteIndependentRequirementsPreserved": true,
+    "applyWithoutWrite": true,
+    "scoreBasisPoints": 5556,
+    "immutableHistory": true,
+    "refreshShowsScore": true
+  },
+  "verification": {
+    "peerCurrentAndHistory404s": 4,
+    "zeroModelRequests": true,
+    "originalBasisPreserved": true,
+    "finalRevision": 3
+  }
+}

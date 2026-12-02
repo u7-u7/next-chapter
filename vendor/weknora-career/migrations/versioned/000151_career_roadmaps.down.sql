@@ -1,0 +1,13 @@
+LOCK TABLE career_roadmaps,career_roadmap_snapshots,career_roadmap_events,career_roadmap_source_links,career_roadmap_receipts IN ACCESS EXCLUSIVE MODE;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM career_roadmaps) OR EXISTS(SELECT 1 FROM career_roadmap_snapshots) OR EXISTS(SELECT 1 FROM career_roadmap_events) OR EXISTS(SELECT 1 FROM career_roadmap_source_links) OR EXISTS(SELECT 1 FROM career_roadmap_receipts) THEN RAISE EXCEPTION 'refuse to discard learning history or deletion receipts'; END IF;END $$;
+DROP TABLE career_roadmap_receipts;
+DROP TABLE career_roadmap_source_links;
+DROP FUNCTION career_roadmap_dependency_delete();
+DROP TABLE career_roadmap_events;
+DROP TABLE career_roadmap_snapshots;
+DROP FUNCTION career_roadmap_immutable();
+DROP TABLE career_roadmaps;
+DROP FUNCTION career_roadmap_basis_guard();
+DROP FUNCTION career_roadmap_tombstone();
+ALTER TABLE career_interview_generation_outputs DROP CONSTRAINT career_roadmap_review_exact_owner;
+ALTER TABLE career_match_snapshots DROP CONSTRAINT career_roadmap_match_exact_owner;

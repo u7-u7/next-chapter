@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "repository": "https://github.com/u7-u7/weknora-career",
+  "sourceCommit": "3713023d11aaae83439d2099aa9e0e2ab766063c",
+  "compatibleApiBaseline": "db0955b4ab3518ec62641f974ad4aa9829e0ee56",
+  "publicUpstreamBase": "40192ace214ca046a86b590d69c1fe7286f3423e",
+  "license": "Retained LICENSE, THIRD_PARTY_NOTICES.md and licenses/ govern their corresponding source and assets. No relicensing.",
+  "modifications": [
+    {
+      "path": "docreader/private_service.py",
+      "originalSha256": "d186c0a50a58f19269cf1e24717881444b4afbcc1bcc1a856f075484a8c62cd3",
+      "sha256": "b4d436751b516e2fe86d6c4e76786f0242f5e51edca554c6a1af5a6018b465de",
+      "patch": "NEXT_CHAPTER_PATCHES/reader-macos.patch",
+      "reason": "Retain all committed main behavior and parser limits; apply Linux-only RLIMIT_AS for macOS compatibility."
+    }
+  ],
+  "omissions": [],
+  "sourceTree": "285eda468a7bacfdebbc9c96b79868333000174f",
+  "trackedFileCount": 7371
+}

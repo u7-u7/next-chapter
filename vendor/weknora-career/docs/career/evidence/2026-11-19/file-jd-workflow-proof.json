@@ -1,0 +1,137 @@
+{
+  "scope": "synthetic workflow acceptance",
+  "app_and_entry_frontend": "bf3d9205148c",
+  "patched_vite_frontend": "d9006f1b477e",
+  "entries": {
+    "dashboard": {
+      "width": 390,
+      "title": "成长工作台",
+      "current_navigation": "/career/dashboard"
+    },
+    "profile": {
+      "width": 390,
+      "title": "个人档案与目标",
+      "current_navigation": "/career/profile"
+    },
+    "resumes": {
+      "width": 390,
+      "title": "简历中心",
+      "current_navigation": "/career/resumes"
+    },
+    "resume-analysis": {
+      "width": 390,
+      "title": "简历原文与证据",
+      "current_navigation": "/career/resume-analysis"
+    },
+    "resume-editor": {
+      "width": 390,
+      "title": "简历优化准备",
+      "current_navigation": "/career/resume-editor"
+    },
+    "jobs": {
+      "width": 390,
+      "title": "岗位库",
+      "current_navigation": "/career/jobs"
+    },
+    "match": {
+      "width": 390,
+      "title": "岗位匹配",
+      "current_navigation": "/career/match"
+    },
+    "interview": {
+      "width": 390,
+      "title": "面试会话",
+      "current_navigation": "/career/interview"
+    },
+    "roadmap": {
+      "width": 390,
+      "title": "30 天学习路线",
+      "current_navigation": "/career/roadmap"
+    },
+    "progress": {
+      "width": 390,
+      "title": "学习打卡",
+      "current_navigation": "/career/progress"
+    },
+    "applications": {
+      "width": 390,
+      "title": "求职进度",
+      "current_navigation": "/career/applications"
+    },
+    "knowledge": {
+      "width": 390,
+      "title": "个人知识库",
+      "current_navigation": "/career/knowledge"
+    },
+    "memory": {
+      "width": 390,
+      "title": "成长记忆中心",
+      "current_navigation": "/career/memory"
+    },
+    "evaluation": {
+      "width": 390,
+      "title": "私有评测中心",
+      "current_navigation": "/career/evaluation"
+    },
+    "settings": {
+      "width": 390,
+      "title": "Career 设置与状态",
+      "current_navigation": "/career/settings"
+    }
+  },
+  "first_file": {
+    "keyboardQuoteCount": 2,
+    "reviewRevision": 2,
+    "named": true,
+    "viewport": 390,
+    "width": 390,
+    "inputs": 6
+  },
+  "second_file": {
+    "keyboardQuotes": 2,
+    "versionRoundTrip": true,
+    "returnToJobs": true,
+    "viewport": 390,
+    "width": 390,
+    "heading": "岗位 JD 原文与证据",
+    "selectLabel": "岗位 JD",
+    "jobSourceLink": true
+  },
+  "match_v1": {
+    "width": 390,
+    "viewport": 390,
+    "requirements": 2,
+    "hasCoverage": true,
+    "named": true
+  },
+  "match_v2": {
+    "oldReportHasRedis": true,
+    "newReportHasKubernetes": true,
+    "newAllUnknown": true,
+    "viewport": 390,
+    "width": 390
+  },
+  "cas_conflict": {
+    "keptDraft": true,
+    "visibleServer": true,
+    "viewport": 390,
+    "width": 390,
+    "explicitReload": true
+  },
+  "persisted": {
+    "versions": 2,
+    "parses_with_docx_blocks": 2,
+    "reference_sha_differs": true,
+    "match_v1_coverage_basis_points": 6000,
+    "report_v1_replay_unchanged": true,
+    "match_v2_unknown": true
+  },
+  "deletion": {
+    "report_history_hidden": true,
+    "old_reports_return_404": 4,
+    "separate_resume_remained_until_cleanup": true,
+    "model_reservations_changed": false
+  },
+  "stale_browser_cleared": true,
+  "model_usage_unchanged": true
+}

@@ -1,0 +1,90 @@
+{
+  "scope": "synthetic regression",
+  "schema_migration": 176,
+  "app_source": "7ee5adf9282455267eecba7685899fc57a76c037",
+  "mobile_frontend_source": "e57b2d665f85535d143ea79b2ac769f63d8e8be2",
+  "live_retrieval": {
+    "native": "pg_search/0.25.11",
+    "openviking": "local",
+    "cases": 5,
+    "k": 2
+  },
+  "manual_reviews": {
+    "native": {
+      "total": 2,
+      "supported": 1,
+      "unsupported": 1,
+      "unreviewed": 0,
+      "support_precision": {
+        "numerator": 1,
+        "denominator": 2,
+        "value": 0.5
+      },
+      "judgment_coverage": {
+        "numerator": 2,
+        "denominator": 2,
+        "value": 1
+      }
+    },
+    "openviking": {
+      "total": 2,
+      "supported": 0,
+      "unsupported": 1,
+      "unreviewed": 1,
+      "support_precision": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0
+      },
+      "judgment_coverage": {
+        "numerator": 1,
+        "denominator": 2,
+        "value": 0.5
+      }
+    }
+  },
+  "local_empty_answer": {
+    "status": "no_evidence",
+    "citations": 0,
+    "replayed_without_send": true
+  },
+  "negative_http": {
+    "wrong_arm": 409,
+    "wrong_count": 422,
+    "changed_answer": 422,
+    "peer": 404,
+    "fixture_requests_unchanged": true
+  },
+  "paired_model_requests": 2,
+  "review_model_requests": 0,
+  "visible_report_count_in_comparison": 2,
+  "cold_restart": {
+    "phase": "verified",
+    "no_budget_change": true,
+    "same_raw_history": true,
+    "same_answer_pairs": true,
+    "post_restart_fixture_requests": 0,
+    "same_saved_dataset": true,
+    "ready_projections_after": 0,
+    "cleanup_verified": 3,
+    "cold_service_count": 8,
+    "same_saved_reviews": true
+  },
+  "expired_browser_download": {
+    "previewRefused": true,
+    "reportCleared": true,
+    "noDownload": true
+  },
+  "deletion": {
+    "phase": "verified",
+    "both_reviews_removed": true,
+    "both_answers_removed": true,
+    "budget_preserved": true,
+    "provider_requests_after_restart": 0
+  },
+  "mobile_document_width": {
+    "viewport": 390,
+    "before": 977,
+    "after": 390
+  }
+}

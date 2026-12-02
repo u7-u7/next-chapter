@@ -1,0 +1,43 @@
+{
+  "crash": {
+    "backendSource": "963fda21c5d7aae2f7856b560a924d3846b51814",
+    "schema": 180,
+    "providerCountBeforeKill": 1,
+    "providerCountAfterReplay": 1,
+    "exit137NonOOM": true,
+    "appRestarted": true,
+    "unchangedDeadline": true,
+    "expiredBeforeRead": "sending",
+    "statusAfterRead": "unknown",
+    "stepStatus": "unknown",
+    "stepError": "expired",
+    "noOutput": true,
+    "noCitations": true,
+    "reservations": 1,
+    "receipts": 1,
+    "sameApprovalReplayNoStateChange": true
+  },
+  "browser": {
+    "historyGone": true,
+    "noSend": true,
+    "stillUnknown": true,
+    "heldServer200": true,
+    "sourceList503Injected": true,
+    "newHistoryReadAfterRecovery": true,
+    "reloadReadOriginal": true,
+    "noBrowserConfirmation": true,
+    "revocationClearedSessionAndRecent": true
+  },
+  "revocation": {
+    "ownerAndPeerSessionAndStep404": 4,
+    "sameApprovalBlocked": true,
+    "noRecentQuestion": true,
+    "providerTotal": 1,
+    "database": {
+      "sessions": 0,
+      "steps": 0,
+      "receiptTombstones": 1,
+      "reservations": 1
+    }
+  }
+}

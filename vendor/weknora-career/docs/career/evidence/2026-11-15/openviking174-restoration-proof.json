@@ -1,0 +1,249 @@
+{
+  "format": "career-openviking174-restoration-proof/v1",
+  "synthetic_only": true,
+  "actual_supplier_calls": 0,
+  "scope": {
+    "retired_career_projection_history_restore": true,
+    "nonempty_independent_openviking_account_restore": true,
+    "fresh_explicit_consent_new_generation_after_restore": true,
+    "old_active_career_grant_continuity": false,
+    "real_quality_or_cost": false
+  },
+  "code": {
+    "app_reader_commit": "85dd32127254caeb59a7e8feeb5adb1f7059359c",
+    "frontend_commit": "727b80508b726705d6d13aeaaac9af49a45920ee",
+    "frontend_fix_commits": [
+      "dbc7558f215394302df1ece2e0f7cc97331c1541",
+      "727b80508b726705d6d13aeaaac9af49a45920ee"
+    ]
+  },
+  "images": {
+    "app": "sha256:4c865cfcff20f2958de5c7a109fa8e276b7bf4262591202bbb1e98a25e1340d7",
+    "ui": "sha256:870fb42c0820f56652e72729dc735173a1227710793a919f76cfb12d20337b4d",
+    "private-reader": "sha256:7b98028369b3dbba5760b711003b7da7b45255865f49b8f8b4157a050db1bb0c",
+    "openviking": "sha256:346b778f441fb46d4d5670c2e0946014f436586771315fb4e5c2cbf6550f93e3"
+  },
+  "openviking": {
+    "version": "0.5.3",
+    "platform": "linux/arm64",
+    "python": "3.12.16",
+    "runtime_uid": 10001,
+    "root_filesystem_readonly": true,
+    "workspace_volume": true,
+    "auth_mode": "trusted",
+    "literal_loopback_shared_app_namespace": true,
+    "dimension": 16,
+    "synthetic_provider_only": true,
+    "root_wheel_sha256": "e2a2afb8a378ef1fd4b58aacf8b994753f3c893c3252c6a7eb13285591559cbc",
+    "python_packages": 315,
+    "installed_freeze_sha256": "aff124c66021c6becb3662827b0344ee5e46c5d04cdcc248a5c5dc656ec7296d",
+    "build_inputs_sha256": {
+      "Dockerfile": "09ed709fae92b7e81dff1a0308519fbb32a2847d0dcb653dc983d3e1708ec369",
+      "requirements.txt": "801fb708ddf7cd9bcd1ab5f21c46b75cd6482069b96818ec1d640d75c6727377",
+      "constraints.txt": "4c6cda05af4e2853b3fcdc0b1bf4178d08dc0703a02cd3a2f4a1531a2ee3c53b"
+    }
+  },
+  "backup": {
+    "migration": 174,
+    "dirty": false,
+    "tables": 191,
+    "sequences": 15,
+    "acl_rows": 1939,
+    "schema_definitions": 4707,
+    "quiet_all_zero": true,
+    "peer_connections": 0,
+    "ov_sigterm_exit": 143,
+    "archives": {
+      "files": {
+        "files": 1,
+        "bytes": 10240,
+        "sha256": "912c5afd63c182a37e47741d42708c64a73cbc0ccd6f8477079b3726c2f84159"
+      },
+      "redis": {
+        "files": 4,
+        "bytes": 16404480,
+        "sha256": "9930792b328b8b6df8bdad2043ad0e4597ed9ac2b6d095ea0cd838b4de5a036e"
+      },
+      "openviking": {
+        "files": 72,
+        "bytes": 2826240,
+        "sha256": "9f16e337a3fdcabf1c71a74a0a33e0932de57086a813b25c452d54a24ef2c499"
+      }
+    }
+  },
+  "offline_restore": {
+    "source_corpora": 2,
+    "steps": {
+      "strict-ov174-preflight": {
+        "exit": 1,
+        "expected": 1
+      },
+      "ov174-rollback": {
+        "exit": 0,
+        "expected": 0
+      },
+      "ov174-commit": {
+        "exit": 0,
+        "expected": 0
+      },
+      "ov174-check-result": {
+        "exit": 0,
+        "expected": 0
+      }
+    },
+    "only_old_physical_identities_rejected": true,
+    "all191_tables15_sequences_unchanged_after_rollback": true,
+    "tables": 191,
+    "sequences": 15,
+    "immutable_tables_exact": 189,
+    "source_vector_table_exact": true,
+    "query_vector_table_exact": true,
+    "budget_table_exact": true,
+    "final_identity": {
+      "corpora": 2,
+      "identity_mismatch": 0,
+      "heap_mismatch": 0
+    },
+    "physical_generations_incremented_by_one": true
+  },
+  "nonempty_ov_restore": {
+    "all72_files_byte_sha_owner_mode_exact_before_start": true,
+    "independent_account_objects": 2,
+    "body_and_stat_reads_succeeded": true,
+    "full_ranked_result_json_exact": true,
+    "old_retired_receipt_replays_no_embedding_or_budget": true,
+    "restored_service_initial_counts": {
+      "chat_requests": 0,
+      "embedding_requests": 0
+    },
+    "explicit_independent_search_counts": {
+      "chat_requests": 0,
+      "embedding_requests": 1
+    },
+    "full_seven_service_cold_restart": true,
+    "cold_start_initial_counts": {
+      "chat_requests": 0,
+      "embedding_requests": 0
+    }
+  },
+  "browser": {
+    "normal_existing_account_login": true,
+    "independent_query_preview_and_consent": true,
+    "same_page_revoke": {
+      "resultPresent": false,
+      "candidateCheckboxes": 0,
+      "invalidationVisible": true
+    },
+    "external_revoke_then_projection_read_refresh": {
+      "resultPresent": false,
+      "candidateCheckboxes": 0,
+      "invalidationVisible": true
+    },
+    "external_revoke_cached_result_observed_before_explicit_refresh": true,
+    "mobile_width": 390,
+    "mobile_document_width": 390,
+    "final_deletion": {
+      "noMemories": true,
+      "fourGenerations": true,
+      "deletedBodyPresent": false,
+      "resultPresent": false,
+      "width": 1470,
+      "documentWidth": 1470
+    }
+  },
+  "budget": {
+    "source_before_ov": 15,
+    "source_after_two_projections_and_two_recalls": 19,
+    "restored_before_new_consent": 19,
+    "restored_after_two_new_projections_and_one_recall": 22,
+    "alice_source": 9,
+    "alice_target_final": 12,
+    "deletion_and_old_receipt_replay_refund": 0
+  },
+  "post_delete_cold_restart": {
+    "post_delete_restart_no_resurrection": true,
+    "all_four_refs_absent": true,
+    "canonical_and_recalls_404_empty": true,
+    "independent_ov_objects_retained": 2,
+    "native_source_and_query_vectors_exact": true,
+    "new_fixture_epoch_counts": {
+      "chat_requests": 0,
+      "embedding_requests": 0
+    },
+    "global_budget": 22,
+    "alice_budget": 12,
+    "all_personal_send_off": true,
+    "quiet": {
+      "model_permissions": 0,
+      "composition_runs": 0,
+      "interview_runs": 0,
+      "roadmap_runs": 0,
+      "extraction_runs": 0,
+      "composition_intents": 0,
+      "interview_intents": 0,
+      "roadmap_intents": 0,
+      "pending_purges": 0,
+      "pending_cleanup": 0,
+      "embedding_runs": 0,
+      "embedding_intents": 0,
+      "vector_queries": 0,
+      "answers": 0,
+      "agent_sessions": 0,
+      "agent_steps": 0,
+      "projection_intents": 0,
+      "projection_unsettled": 0,
+      "projection_cleanup": 0,
+      "memory_recalls": 0,
+      "evaluation_runs": 0,
+      "evaluation_cases": 0,
+      "diagnosis_calls": 0,
+      "diagnosis_intents": 0,
+      "retention_policies": 0,
+      "retention_previews": 0
+    }
+  },
+  "source_frozen_unchanged": {
+    "all_tables_exact": 191,
+    "sequences_exact": 15,
+    "acl_exact": true,
+    "schema_exact": true,
+    "physical_identity_exact": true,
+    "all_ov_files_sha_owner_mode_exact": 72,
+    "source_cluster_unchanged": true,
+    "paused_queue_exact": true,
+    "at": "2026-11-14T22:25:45.626532+00:00"
+  },
+  "frontend_checks": {
+    "career_test_files": 45,
+    "tests_passed": 657,
+    "tests_failed": 0,
+    "tests_skipped": 0,
+    "full_typecheck_exit": 0,
+    "theme_tests_passed": 10,
+    "full_frontend_docker_production_build_exit": 0,
+    "chunk_warnings_retained": true,
+    "controller_and_mounted_component_regressions": true
+  },
+  "cleanup": {
+    "phase": "qa_stacks_stopped_original173_healthy",
+    "target_seven_stopped": true,
+    "source_stock_no_ov_endpoint_or_keyfile": true,
+    "source_native_vectors4_queries2_budget19_retained": true,
+    "source_five_healthy": true,
+    "source_five_stopped": true,
+    "source_ov_and_fixture_removed_volume_retained": true,
+    "four_owned_forwards_cancelled": true,
+    "original173_five_healthy": true,
+    "actual_supplier_calls": 0,
+    "browser22_finished": true,
+    "temporary_swap_6GiB_removed": true,
+    "builder_stopped": true
+  },
+  "limits": [
+    "Old supplier keys remain unrevoked; no real supplier calls or human quality score.",
+    "Current quiet protocol requires personal send disabled; normal disabling retires all Career projections. No SQL/trigger/quiet bypass.",
+    "Old active-grant continuous cold restore, busy/in-flight recovery and post-backup revocation reconciliation remain unverified.",
+    "Exact read/stat/queryless-find absence is not parent summary/cache/backup/WAL/physical erasure.",
+    "No registry publication, minimum-resource/large-scale benchmark or full ten-module completion."
+  ]
+}

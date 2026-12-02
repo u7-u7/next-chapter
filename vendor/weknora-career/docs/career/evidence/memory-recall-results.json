@@ -1,0 +1,85 @@
+{
+  "date": "2026-11-06",
+  "scope": "separately consented exact-scope query recall; model-context consumption not implemented",
+  "synthetic_only": true,
+  "official_service": "OpenViking0.5.3",
+  "database": {
+    "existing_local_database": true,
+    "new_database": false,
+    "before": 166,
+    "after": 167,
+    "dirty": false
+  },
+  "application_scenarios": [
+    "accurate separate query preview",
+    "preview and unchecked consent no query",
+    "cross-owner deny",
+    "real FindSelected query exactly once",
+    "canonical local result body",
+    "unselected sameowner projection excluded",
+    "readonly and repeated send do not query",
+    "purpose mismatch reject",
+    "source edit erases completed query and result",
+    "source deletion preview includes query text record",
+    "source deletion purges query and retains projection cleanup"
+  ],
+  "query_send_embedding_delta": 1,
+  "browser": [
+    "actual JWT login",
+    "initial unchecked separate query permission",
+    "exact Unicode and literal HTML query preserved",
+    "no model call for typing/preview",
+    "one explicit send produces current canonical body",
+    "readonly and reload recovery do not query",
+    "five-minute local result/history clear"
+  ],
+  "browser_query_embedding_delta": 1,
+  "chat_calls": 0,
+  "real_supplier_calls": 0,
+  "idle_ttl": {
+    "before": {
+      "now": "2026-11-05T17:45:36.19055+00:00",
+      "expires": "2026-11-05T17:45:55.692162+00:00",
+      "query_rows": 1,
+      "selection_rows": 1,
+      "budget_rows": 1
+    },
+    "after": {
+      "now": "2026-11-05T17:47:38.51481+00:00",
+      "expires": "2026-11-05T17:45:55.692162+00:00",
+      "query_rows": 0,
+      "selection_rows": 0,
+      "budget_rows": 1
+    },
+    "no_expiry_clock_or_scheduler_mutation": true,
+    "no_query_api_read_between_before_and_after": true
+  },
+  "application_restart": {
+    "before_pid": 65867,
+    "after_pid": 68115,
+    "same_completed_query_restored": true,
+    "same_receipt_no_new_query": true,
+    "model_counts_unchanged": true
+  },
+  "checks": {
+    "repository_career_top_pass": 245,
+    "repository_fail": 0,
+    "repository_skip": 0,
+    "repository_recall_race_top_pass": 7,
+    "service_router_container_race_top_pass": 11,
+    "ordinary_client_race_top_pass": 9,
+    "real_selected_refs_tagged_test": "passed; one/two selected targets exclude unselected third",
+    "frontend_focused_tests": 52,
+    "frontend_full_types": "passed",
+    "frontend_production_build": "passed",
+    "affected_go_vet": "passed"
+  },
+  "not_proven": [
+    "model-context consumption bridge",
+    "real semantic/human quality",
+    "same-data Native/OpenViking comparison",
+    "application crash during an in-flight query",
+    "generated ancestor-summary/cache/backup erasure",
+    "full clean deployment and recovery matrix"
+  ]
+}

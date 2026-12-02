@@ -1,0 +1,69 @@
+name: Career frontend full check
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/career-frontend.yml'
+permissions:
+  contents: read
+concurrency:
+  group: career-frontend-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: frontend
+    env:
+      CI: 'true'
+      NODE_OPTIONS: '--max-old-space-size=4096'
+      VITE_IS_DOCKER: 'true'
+      VITE_FRONTEND_COMMIT: ${{ github.sha }}
+    steps:
+      - name: Checkout PR merge commit without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Exact Node version; no shared dependency cache
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.2'
+          check-latest: false
+          package-manager-cache: false
+      - name: Record exact toolchain and checked-out source
+        run: |
+          git rev-parse HEAD
+          node --version
+          npm --version
+      - name: Install exact lockfile dependencies
+        id: install
+        timeout-minutes: 8
+        run: npm ci --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Full frontend typecheck (not a focused substitute)
+        id: types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 6
+        run: npm run type-check
+      - name: Career workflow and component regressions
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 3
+        run: |
+          # Git pathspecs include nested interview tests; the old shell globs did not.
+          mapfile -d '' -t career_tests < <(git ls-files -z -- 'src/views/career/*.test.ts' 'src/components/career/*.test.ts')
+          test "${#career_tests[@]}" -gt 0
+          npm test -- "${career_tests[@]}"
+      - name: Theme contract regressions
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 1
+        run: node --test src/assets/theme/styleGuard.test.mjs
+      - name: Full production asset build, even after a type error
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 6
+        run: npm run build

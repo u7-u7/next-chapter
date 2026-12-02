@@ -1,0 +1,41 @@
+{
+  "browserBefore": {
+    "realLogin": true,
+    "keySavedAndInputCleared": true,
+    "noKeyInBrowserStorage": true,
+    "independentResearchCapability": true,
+    "otherStatusesDisabled": true,
+    "savedDefaultPrefills": true,
+    "buttonRequiresConsent": true
+  },
+  "browserAfter": {
+    "explicitConfirmation": true,
+    "realKeywordToolObservation": true,
+    "blockedViaSettings": true,
+    "readOnlyPanelShowsUnavailable": true,
+    "blockedDefaultNotPrefilled": true
+  },
+  "providerBefore": {
+    "fixtureRequests": 0,
+    "reservedRequests": 0,
+    "state": "awaiting_consent",
+    "cipherOnly": true,
+    "noDeploymentKey": true,
+    "sameWorkspaceAdminCannotReadStoredCredential": true
+  },
+  "providerAfter": {
+    "fixtureRequests": 1,
+    "transportMatchedPersonalKey": true,
+    "requestReservation": 1,
+    "keywordObservation": true,
+    "blockClearedCipher": true,
+    "modelDisabledIndependently": true,
+    "logScanNoTestKey": true,
+    "otherActorStoredRows": 0
+  },
+  "nativePostgresTests": {
+    "passed": 17,
+    "failed": 0,
+    "skipped": 0
+  }
+}

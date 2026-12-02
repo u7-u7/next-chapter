@@ -1,0 +1,1 @@
+openviking @ https://files.pythonhosted.org/packages/bd/65/5e27d5e177db9685b8fc754a0e8ad9db9ec562487bd12eed3359f4c52341/openviking-0.5.3-cp310-abi3-manylinux_2_31_aarch64.whl#sha256=e2a2afb8a378ef1fd4b58aacf8b994753f3c893c3252c6a7eb13285591559cbc

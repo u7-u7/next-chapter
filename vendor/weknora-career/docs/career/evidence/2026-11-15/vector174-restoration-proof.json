@@ -1,0 +1,113 @@
+{
+  "format": "career-vector174-restoration-evidence/v1",
+  "code_commit": "85dd32127254caeb59a7e8feeb5adb1f7059359c",
+  "images": {
+    "app": "sha256:4c865cfcff20f2958de5c7a109fa8e276b7bf4262591202bbb1e98a25e1340d7",
+    "ui": "sha256:b653b0c69b4d96c6f9f304d962850c607906d80de61bca058d0735fdb72038b2",
+    "private-reader": "sha256:7b98028369b3dbba5760b711003b7da7b45255865f49b8f8b4157a050db1bb0c"
+  },
+  "synthetic_vectors_only": true,
+  "real_supplier_calls": 0,
+  "source": {
+    "same_space_admin_and_cross_tenant_denials": 11,
+    "native_owner_keyword_scores_unchanged_after_other_owner_publication": true,
+    "private_owner_corpora": 2,
+    "source_vectors": 4,
+    "query_vectors": 2,
+    "dimensions": 2,
+    "registered_hash_only_authenticated_fixture_requests": 5,
+    "input_count": 6,
+    "batch_sizes": [
+      2,
+      1,
+      1,
+      1,
+      1
+    ],
+    "two_row_response_order_reversal_checked": true,
+    "alice_budget_reservations": 5,
+    "global_previous10_plus_new5": 15,
+    "personal_sending_closed_before_snapshot": true
+  },
+  "backup": {
+    "migration": {
+      "dirty": false,
+      "version": 174
+    },
+    "tables": 191,
+    "sequences": 15,
+    "acl_format": "effective-application-grants/v3",
+    "acl_rows": 1939,
+    "schema_format": "application-guards/v3",
+    "schema_definitions": 4707,
+    "paired_native_file_and_whole_redis_AOF": true
+  },
+  "offline_recovery": {
+    "preflight_exit": 1,
+    "logical_mismatches": 0,
+    "old_physical_identities_rejected": 2,
+    "rollback_exit": 0,
+    "commit_exit": 0,
+    "check_result_exit": 0,
+    "after_rollback_all191_tables15_sequences_equal": true,
+    "immutable_table_fingerprints_equal": 189,
+    "source_query_vector_and_budget_tables_exact": true,
+    "physical_heap_and_index_files_rebuilt": 2,
+    "corpus_generation_increment": 1,
+    "policy_generation_changed": false,
+    "final_identity": {
+      "corpora": 2,
+      "identity_mismatch": 0,
+      "heap_mismatch": 0
+    }
+  },
+  "restore_application": {
+    "default_off_returns_model_unavailable_preserves_successful_history": true,
+    "same_allowlist_endpoint_dimensions_personal_credential_enabled_for_read_only": true,
+    "exact_vector_and_hybrid_results": 2,
+    "exact_embedding_receipts": 3,
+    "all_five_original_confirmations_replayed_without_new_calls": true,
+    "fixture_new_epoch_requests_during_all_reads": 0,
+    "global_reservation_facts": 15,
+    "seven_critical_tables_fingerprints_equal": true,
+    "all_five_services_cold_restarted": true,
+    "normal_browser_recent_query_and_512rune_citation_exact": true,
+    "mobile_width": 390
+  },
+  "new_explicit_query_after_restore": {
+    "authenticated_fixture_requests": 1,
+    "new_reservation": 1,
+    "previous15_fingerprint_equal": true,
+    "personal_key_decryption_verified": true,
+    "sending_closed_again": true,
+    "global_reservations": 16
+  },
+  "revocation_and_root_delete": {
+    "revoking_one_source_invalidates_all_three_whole_queries": true,
+    "query_vectors": 0,
+    "golang_and_neutral_vectors": 0,
+    "remaining_python_vectors": 1,
+    "other_owner_keyword_result_unchanged": true,
+    "native_cleanup_pending": 0,
+    "budget_facts_retained": 16,
+    "browser_cached_parent_quote_and_child_hits_cleared": true,
+    "post_delete_app_reader_fixture_frontend_restart_no_resurrection": true,
+    "fixture_new_epoch_after_restart_calls": 0
+  },
+  "cleanup": {
+    "source191_tables15seq_acl_schema_and_physical_identities_unchanged_before_thaw": true,
+    "source_stock_default_restored": true,
+    "source_original4vectors2queries15facts_retained": true,
+    "two174_stacks_stopped_volumes_retained": true,
+    "original173_five_healthy_untouched": true,
+    "four_owned_forwards_canceled": true
+  },
+  "full_goal_complete": false,
+  "not_measured": [
+    "real embedding semantic quality",
+    "real supplier quality or spend",
+    "OpenViking nonempty container recovery",
+    "busy workflow recovery or full scale/concurrency",
+    "all business and VoiceOver flows"
+  ]
+}

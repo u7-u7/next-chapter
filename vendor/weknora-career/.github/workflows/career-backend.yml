@@ -1,0 +1,97 @@
+name: Career backend and native parser check
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'internal/infrastructure/careerpdf/**'
+      - 'migrations/**'
+      - 'docreader/**'
+      - 'scripts/verify_career.sh'
+      - 'scripts/career_acceptance_env.py'
+      - 'scripts/career_backup_verify.py'
+      - 'scripts/career_recovery_sql.py'
+      - 'scripts/career_index_recover.py'
+      - 'scripts/test_career_backup_verify.py'
+      - 'scripts/build-anydoc-lib.sh'
+      - 'docker/compose.career*.yml'
+      - 'docker/Dockerfile.app'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.github/workflows/career-backend.yml'
+permissions:
+  contents: read
+concurrency:
+  group: career-backend-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  career:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      GOMAXPROCS: '2'
+      GOMEMLIMIT: '6GiB'
+      # This is a disposable service fixture, never a production credential.
+      CAREER_TEST_POSTGRES_DSN: 'host=127.0.0.1 port=5432 user=career_ci password=career_ci_only dbname=career_ci sslmode=disable'
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: career_ci
+          POSTGRES_PASSWORD: career_ci_only
+          POSTGRES_DB: career_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U career_ci -d career_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Go version from the committed module
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Python for the existing native parser
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install native build headers and pinned dependency installer
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libsqlite3-dev
+          python -m pip install --disable-pip-version-check --no-deps uv==0.13.6
+      - name: Backup privacy, restore preflight and isolated environment regressions
+        timeout-minutes: 1
+        run: python -m unittest discover -s scripts -p 'test_career_backup_verify.py' -v
+      - name: Native archive validation regressions
+        timeout-minutes: 2
+        run: |
+          go test -count=1 ./scripts/nativearchive
+          go vet ./scripts/nativearchive
+      - name: Install exact native parser lockfile without project hooks
+        timeout-minutes: 10
+        run: |
+          uv sync --project docreader --frozen --no-dev --group career-test --no-install-project --python "$(command -v python)"
+          echo "CAREER_NATIVE_PYTHON=$GITHUB_WORKSPACE/docreader/.venv/bin/python" >> "$GITHUB_ENV"
+      - name: Record checked-out source and toolchain
+        run: |
+          git rev-parse HEAD
+          go version
+          "$CAREER_NATIVE_PYTHON" --version
+          uv --version
+      - name: Career tests, real PostgreSQL, native parser and vet
+        timeout-minutes: 30
+        run: bash scripts/verify_career.sh

@@ -1,0 +1,87 @@
+{
+  "scope": "confirmed-memory private evaluation catalog; no live retrieval runner",
+  "synthetic_only": true,
+  "api": {
+    "synthetic_only": true,
+    "supplier_calls": 0,
+    "live_retrieval_runs": 0,
+    "whole_memory_canonical_hash": true,
+    "strict_family_including_zero_fields": true,
+    "samekey_create_recovery": true,
+    "crossowner_not_found": true,
+    "duplicate_memory_unit_rejected": true,
+    "manual_origin_unverified_provider": true,
+    "unlabeled_metrics_null": true,
+    "source_change_keeps_original_history": true,
+    "retired_latest_memory_keeps_deletion_dependency": true,
+    "old_preview_stale": true,
+    "memory_delete_cascades_dataset_observation": true,
+    "receipt_tombstones_no_resurrection": true
+  },
+  "browser": {
+    "synthetic_only": true,
+    "actual_browser_and_authenticated_api": true,
+    "dataset_id": "8367e52e-1094-4910-8302-5a67711a802b",
+    "memory_id": "96b44863-8e72-4106-a8d2-f82e02b23df7",
+    "evidence_id": "82a5dc41-957e-47f4-9dc0-6838304efe5b",
+    "memory_revision": 2,
+    "whole_memory_and_hash_exact": true,
+    "unconfirmed_memory_disabled_in_picker": true,
+    "unlabeled_remains_unlabeled": true,
+    "manual_not_attempted_report": true,
+    "eligible_cases": 0,
+    "retrieval_macro_null": true,
+    "new_provider_requests": 0,
+    "provider_label_not_verified": true,
+    "reload_dataset_and_report_from_server": true
+  },
+  "postgres_repository": {
+    "career_top_tests_passed": 282,
+    "failed": 0,
+    "skipped": 0,
+    "race": true,
+    "duration_seconds": 238.849
+  },
+  "targeted_evaluation": {
+    "top_tests_passed": 19,
+    "failed": 0,
+    "skipped": 0,
+    "race": true,
+    "duration_seconds": 14.735,
+    "additional_pre171_legacy_and_explicit_document_down_tests": 2
+  },
+  "frontend": {
+    "career_tests_passed": 601,
+    "failed": 0,
+    "skipped": 0,
+    "type_check": true,
+    "production_build": true,
+    "build_seconds": 23.93
+  },
+  "native_parser_extra_regression": {
+    "passed": false,
+    "reason": "macOS resource.setrlimit(RLIMIT_AS) raises ValueError before worker health; test capability gate returned no formats",
+    "not_evaluation_failure": true
+  },
+  "migration": {
+    "before_version": 170,
+    "after_version": 171,
+    "dirty": false,
+    "same_existing_application_database": true,
+    "owner_composite_fk_verified": true,
+    "historical_memory_deletion_edge_verified": true,
+    "official_migrator_recheck_no_change_succeeded": true,
+    "old_170_helper_nonzero_after_successful_171_migration_recorded": true,
+    "forced_version_or_dirty_recovery": false,
+    "backup_archive_toc_verified": true,
+    "full_restore_performed": false
+  },
+  "not_proven": [
+    "human-labeled retrieval or citation quality",
+    "Native/OpenViking live same-corpus parity",
+    "real supplier quality or cost",
+    "complete Career acceptance",
+    "native parser regression on macOS",
+    "full backup restore"
+  ]
+}

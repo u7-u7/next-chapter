@@ -1,0 +1,56 @@
+{
+  "api": {
+    "synthetic_only": true,
+    "model_calls": 2,
+    "initial_task_days": [
+      "2026-11-05",
+      "2026-11-11",
+      "2026-11-17",
+      "2026-11-23",
+      "2026-11-29",
+      "2026-12-04"
+    ],
+    "goal_draft_created_without_tasks_or_progress": true,
+    "create_receipt_replay_no_send": true,
+    "foreign_source_and_record_not_found": true,
+    "goal_draft_reschedule_and_checkin_denied": true,
+    "empty_legacy_plan_denied": true,
+    "preview_no_send": true,
+    "unchecked_consent_denied": true,
+    "foreign_consent_not_found": true,
+    "exact_final_messages_received": true,
+    "same_key_confirm_no_resend": true,
+    "model_proposal_not_auto_saved": true,
+    "explicit_adoption": true,
+    "adjustment_changes_only_unchecked_task": true,
+    "completed_task_and_events_preserved": true,
+    "old_history_immutable": true,
+    "roadmap_id": "fe8e7f70-45e4-4d8e-8916-36e36dcd9a44",
+    "initial_run_id": "cadd34c7-70a9-4746-8c30-914c75711a07",
+    "adjusted_run_id": "bd567b10-8105-4006-9549-406d2108b8ac"
+  },
+  "browser": {
+    "synthetic_only": true,
+    "goal_draft_saved_without_model_call": true,
+    "complete_disclosure_matches_provider_hash": true,
+    "explicit_model_send_once": true,
+    "proposal_did_not_auto_save": true,
+    "explicit_load_then_explicit_save": true,
+    "saved_revision": 2,
+    "task_count": 6,
+    "no_fabricated_progress": true,
+    "seed_unchanged": true,
+    "goal_draft_history_empty": true,
+    "provider_calls_total": 4,
+    "api_full_scenario_calls": 2,
+    "browser_calls": 1,
+    "partial_harness_calls": 1,
+    "roadmap_id": "1d38fb25-0355-4b8e-b89a-8435be4b0922",
+    "run_id": "d33b0dd9-538b-447e-8bf9-22de8c3684f7"
+  },
+  "limitations": [
+    "SYNTHETIC_LOCAL_ONLY: protocol/workflow evidence, not real model quality",
+    "Resource URLs not fetched or verified",
+    "No complete 15-route/container/backup/scale/cost acceptance"
+  ]
+}
