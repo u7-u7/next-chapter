@@ -23,10 +23,10 @@ export class RagError extends Error {
 }
 
 
-function jobPublicationKey(operationKey: string): string {
+function jobOperationKey(operationKey: string, action = 'job-index'): string {
   // UUIDv5 in the URL namespace keeps native document/index operations independent and repeatable.
   const namespace = Buffer.from('6ba7b8119dad11d180b400c04fd430c8', 'hex')
-  const bytes = createHash('sha1').update(namespace).update(`urn:next-chapter:job-index:${operationKey}`).digest().subarray(0, 16)
+  const bytes = createHash('sha1').update(namespace).update(`urn:next-chapter:${action}:${operationKey}`).digest().subarray(0, 16)
   bytes[6] = (bytes[6]! & 15) | 80; bytes[8] = (bytes[8]! & 63) | 128
   const hex = bytes.toString('hex')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
@@ -124,14 +124,13 @@ export class RagClient {
     this.baseUrl = parsed.href.replace(/\/$/, '')
   }
 
-  private async request(path: string, options: RequestOptions = {}): Promise<NativeObject> {
+  private async send(path: string, options: RequestOptions = {}): Promise<Response> {
     if (!options.anonymous && !this.token) throw new RagError('请先登录。', 401, 'login_required')
     const headers: Record<string, string> = {}
     if (!options.anonymous) headers.Authorization = `Bearer ${this.token}`
     if (options.json !== undefined) headers['Content-Type'] = 'application/json'
-    let response: Response
     try {
-      response = await fetch(`${this.baseUrl}/api/v1${path}`, {
+      return await fetch(`${this.baseUrl}/api/v1${path}`, {
         method: options.method ?? (options.json !== undefined || options.form ? 'POST' : 'GET'),
         headers, body: options.form ?? (options.json !== undefined ? JSON.stringify(options.json) : undefined),
         signal: AbortSignal.timeout(35_000), redirect: 'error', cache: 'no-store',
@@ -140,6 +139,10 @@ export class RagClient {
       if (!(cause instanceof Error)) throw cause
       throw new RagError('资料服务暂时无法连接，请稍后重试。', 503, 'rag_connection_failed')
     }
+  }
+
+  private async request(path: string, options: RequestOptions = {}): Promise<NativeObject> {
+    const response = await this.send(path, options)
     let payload: NativeObject
     try { payload = object(await response.json()) }
     catch (cause) {
@@ -202,6 +205,13 @@ export class RagClient {
     return this.data(`${collection(kind)}/${encodeURIComponent(id)}`)
   }
 
+  async assertJobOwnership(id: string): Promise<void> {
+    const record = object((await this.detail(id, 'job')).document)
+    if (record.kind !== 'job' || text(record.id).toLowerCase() !== id.toLowerCase()) {
+      throw new RagError('这份岗位已不存在或不在当前个人空间。', 404, 'job_not_found')
+    }
+  }
+
   async document(id: string, kind: RagDocumentKind): Promise<RagDocument> {
     const [detail, sources] = await Promise.all([this.detail(id, kind), this.sources()])
     return (await this.documentState(object(detail.document), sources, detail)).document
@@ -227,6 +237,7 @@ export class RagClient {
       const version = rows(current.versions).find(item => item.id === document.versionId)
       if (!version) throw new RagError('资料当前版本不可读取，请刷新。', 409, 'missing_source_version')
       if (version.source_kind === 'manual') return { document, text: text(version.extracted_text) }
+      if (version.source_kind === 'file' && version.file_name) document = { ...document, fileName: text(version.file_name) }
     }
     const runs = await this.extractionRuns(document.id, document.versionId, document.kind)
     const active = runs.find(run => activeExtractions.has(text(run.status)))
@@ -266,9 +277,9 @@ export class RagClient {
     return { document: state.document, text: state.text, versionId: state.document.versionId, ...(state.extractionRunId ? { extractionRunId: state.extractionRunId } : {}) }
   }
 
-  private async parse(document: RagDocument): Promise<string> {
+  private async parse(document: RagDocument, key: string = randomUUID()): Promise<string> {
     const path = `${collection(document.kind)}/${encodeURIComponent(document.id)}/versions/${encodeURIComponent(document.versionId)}/extractions`
-    const run = await this.data(path, { json: { idempotency_key: randomUUID() } })
+    const run = await this.data(path, { json: { idempotency_key: key } })
     const runId = text(run.id)
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const current = await this.data(`/career/extractions/${encodeURIComponent(runId)}`)
@@ -307,13 +318,65 @@ export class RagClient {
     form.set('file', file, filename)
     const mutation = await this.data('/career/resumes', { form })
     const document = normalizeDocument(object(mutation.document), [])
+    return this.indexFile(document)
+  }
+
+  private async indexFile(document: RagDocument, requestKey?: string): Promise<RagDocument> {
     try {
-      const runId = await this.parse(document)
-      return await this.publish(document, runId)
+      if (requestKey) {
+        const existing = await this.document(document.id, document.kind)
+        if (existing.status === 'ready') return existing
+      }
+      const runId = await this.parse(document, requestKey ? jobOperationKey(requestKey, 'job-file-parse') : undefined)
+      return await this.publish(document, runId, requestKey ? jobOperationKey(requestKey) : undefined)
     } catch (cause) {
       if (!(cause instanceof RagError)) throw cause
       return { ...document, status: cause.code === 'extraction_pending' ? 'processing' : 'failed', error: cause.message }
     }
+  }
+
+  async uploadJobFile(file: Blob, title: string, company: string, filename: string, requestKey: string): Promise<RagDocument> {
+    if (!file.size || file.size > 10 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(filename)) {
+      throw new RagError('请选择不超过 10 MiB 的 PDF 或 DOCX 岗位文件。', 422, 'invalid_job_file')
+    }
+    const form = new FormData()
+    form.set('title', title)
+    form.set('company', company)
+    form.set('idempotency_key', requestKey)
+    form.set('file', file, filename)
+    const mutation = await this.data('/career/jobs/files', { form })
+    return this.indexFile({ ...normalizeDocument(object(mutation.document), []), fileName: filename }, requestKey)
+  }
+
+  async downloadJobFile(id: string) {
+    const detail = await this.detail(id, 'job')
+    const versionId = text(object(detail.document).current_version_id)
+    const version = rows(detail.versions).find(item => item.id === versionId && item.source_kind === 'file')
+    if (!version) throw new RagError('这份目标岗位没有可下载的附件。', 404, 'job_file_missing')
+    const filename = text(version.file_name), expectedSize = number(version.byte_size)
+    if (!Number.isSafeInteger(expectedSize) || expectedSize <= 0 || expectedSize > 10 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(filename)) throw new RagError('岗位文件信息不完整。', 502, 'invalid_job_file')
+    const response = await this.send(`/career/jobs/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/download`)
+    if (!response.ok || !response.body) {
+      await response.body?.cancel()
+      throw new RagError('岗位附件暂时无法读取。', response.ok ? 502 : response.status, 'job_file_unavailable')
+    }
+    const reader = response.body.getReader(), chunks: Uint8Array[] = []
+    let length = 0
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        length += value.length
+        if (length > expectedSize) { await reader.cancel(); break }
+        chunks.push(value)
+      }
+    } catch {
+      throw new RagError('岗位附件读取中断，请重试。', 502, 'job_file_interrupted')
+    } finally { reader.releaseLock() }
+    if (length !== expectedSize) throw new RagError('岗位文件大小与原件不一致。', 502, 'invalid_job_file')
+    const data = Buffer.concat(chunks)
+    if (createHash('sha256').update(data).digest('hex') !== version.sha256) throw new RagError('岗位文件校验未通过。', 502, 'invalid_job_file')
+    return { data, filename, mime: /\.pdf$/i.test(filename) ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
   }
 
   async createJob(input: RagJobInput, idempotencyKey?: string): Promise<RagDocument> {
@@ -326,7 +389,7 @@ export class RagClient {
         const existing = await this.document(document.id, 'job')
         if (existing.status === 'ready') return existing
       }
-      return await this.publish(document, undefined, idempotencyKey ? jobPublicationKey(idempotencyKey) : undefined)
+      return await this.publish(document, undefined, idempotencyKey ? jobOperationKey(idempotencyKey) : undefined)
     }
     catch (cause) {
       if (!(cause instanceof RagError)) throw cause

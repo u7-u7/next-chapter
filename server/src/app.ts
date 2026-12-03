@@ -9,7 +9,8 @@ import { RagClient, RagError } from './rag/client.js'
 import type { User } from '../../shared/contracts.js'
 import { createCustomProvider, updateCustomProvider, deleteCustomProvider, discoverProviderModels, getSettings, putCredential, putPreferences } from './settings.js'
 import { providerDefinitionSchema } from './provider-config.js'
-import { activityCounts, approve, deleteApplication, getApproved, getSession, listApplications, listApproved, listSessions, saveApplication } from './store.js'
+import { activityCounts, approve, deleteApplication, getApplication, getApproved, getSession, listApplications, listApproved, listSessions, saveApplication, applicationInputSchema } from './store.js'
+import { registerJobFileRoutes } from './application-job-files.js'
 import { AiService } from './ai/service.js'
 import { exportApproved } from './exports.js'
 import * as opportunities from './opportunities/store.js'
@@ -30,7 +31,6 @@ const opportunityQuerySchema = z.object({
   savedOnly: z.enum(['true', 'false', '1', '0']).optional().transform(value => value === 'true' || value === '1'),
   page: z.coerce.number().int().min(1).max(100000).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20),
 }).strict()
-const applicationSchema = z.object({ company: z.string().trim().min(1).max(120), role: z.string().trim().min(1).max(120), status: z.enum(['saved', 'applied', 'interview', 'offer', 'closed']), notes: z.string().max(5000).default(''), nextAt: z.iso.datetime().nullable().default(null) })
 
 function actor(request: FastifyRequest): Actor {
   if (!request.actor) throw new AppError(401, 'login_required', '请先登录你的求职空间。')
@@ -219,12 +219,17 @@ export async function createApp() {
     return reply.type(file.contentType).header('Content-Disposition', `attachment; filename="resume.${body.format}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`).send(file.buffer)
   })
   app.get('/api/applications', async request => ({ applications: await listApplications(actor(request).owner) }))
-  app.post('/api/applications', request => saveApplication(actor(request).owner, applicationSchema.strict().parse(request.body)))
+  app.get('/api/applications/:id', request => getApplication(actor(request).owner, idSchema.parse(param(request))))
+  app.post('/api/applications', request => {
+    const current = actor(request), body = applicationInputSchema.extend({ clientId: z.uuid().optional() }).parse(request.body)
+    return saveApplication(current.owner, body, undefined, undefined, id => current.rag.assertJobOwnership(id))
+  })
   app.put('/api/applications/:id', request => {
-    const { expectedRevision, ...body } = applicationSchema.extend({ expectedRevision: z.number().int().min(1) }).strict().parse(request.body)
-    return saveApplication(actor(request).owner, body, idSchema.parse(param(request)), expectedRevision)
+    const current = actor(request), { expectedRevision, ...body } = applicationInputSchema.extend({ expectedRevision: z.number().int().min(1) }).parse(request.body)
+    return saveApplication(current.owner, body, idSchema.parse(param(request)), expectedRevision, id => current.rag.assertJobOwnership(id))
   })
   app.delete('/api/applications/:id', async (request, reply) => { await deleteApplication(actor(request).owner, idSchema.parse(param(request))); return reply.status(204).send() })
+  registerJobFileRoutes(app, request => actor(request).rag)
   app.get('/api/dashboard', async request => {
     const { owner, rag } = actor(request)
     const [resumes, jobs, counts, sessions] = await Promise.all([rag.listDocuments('resume'), rag.listDocuments('job'), activityCounts(owner), listSessions(owner)])

@@ -360,7 +360,7 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
                 <RouterLink v-if="bookmark?.documentId" :to="{ path: '/jobs', query: { document: bookmark.documentId } }">查看个人岗位 <ArrowRight :size="16"/></RouterLink>
                 <RouterLink v-if="bookmark?.documentId" :to="{ path: '/rewrite', query: { job: bookmark.documentId } }">按岗位优化简历 <ArrowRight :size="16"/></RouterLink>
                 <RouterLink v-if="bookmark?.documentId" :to="{ path: '/interview', query: { job: bookmark.documentId } }">按岗位练面试 <ArrowRight :size="16"/></RouterLink>
-                <RouterLink v-if="bookmark?.applicationId" :to="{ path: '/applications', query: { application: bookmark.applicationId } }">跟进投递记录 <ArrowRight :size="16"/></RouterLink>
+                <RouterLink v-if="bookmark?.applicationId" :to="{ path: '/applications', query: { application: bookmark.applicationId } }">在管理表中跟进 <ArrowRight :size="16"/></RouterLink>
               </div>
               <p v-if="!bookmark?.documentId" class="notice">暂时无法读取个人岗位，请刷新核对。</p>
               <template v-else-if="!bookmark?.applicationId">

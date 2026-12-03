@@ -1,4 +1,5 @@
 import pg from 'pg'
+import { readFile } from 'node:fs/promises'
 import { config } from './config.js'
 import { applyOpportunityMigration } from './opportunities/migration.js'
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 8, connectionTimeoutMillis: 5000 })
@@ -46,6 +47,14 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS app_tasks_owner ON job_assistant.tasks(owner,created_at DESC);
     CREATE INDEX IF NOT EXISTS app_applications_owner ON job_assistant.applications(owner,updated_at DESC);`)
   await applyOpportunityMigration(pool)
+  await applyApplicationTrackingMigration()
+}
+export async function applyApplicationTrackingMigration() {
+  const sql = await readFile(new URL('../migrations/003_application_tracking.sql', import.meta.url), 'utf8')
+  await transaction(async db => {
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended('job_assistant:applications:migration:003',0))")
+    await db.query(sql)
+  })
 }
 export async function recoverInterruptedTasks() {
   await pool.query("UPDATE job_assistant.tasks SET status='interrupted',error='服务重启中断了本次任务，请核对已有输出后重新发起。',updated_at=now() WHERE status IN ('queued','running')")

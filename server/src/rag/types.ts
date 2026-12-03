@@ -25,6 +25,7 @@ export interface RagDocument {
   company: string
   revision: number
   versionId: string
+  fileName?: string
   createdAt: string
   updatedAt: string
   status: 'stored' | 'processing' | 'ready' | 'failed'

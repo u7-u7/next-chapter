@@ -5,6 +5,8 @@ import { AppError } from '../src/errors.js'
 import { importSnapshot, OpportunityJoinService, type OpportunityRag } from '../src/opportunities/join.js'
 import { OpportunityStore, type OpportunityDatabase } from '../src/opportunities/store.js'
 import type { RagDocument, RagJobInput } from '../src/rag/types.js'
+import type { ApplicationTracking } from '../../shared/application-tracker.js'
+import { readOpportunityDetail } from '../src/opportunities/read.js'
 
 interface Receipt {
   owner: string; opportunity_id: string; state: string; imported_revision: number; imported_snapshot: object
@@ -13,11 +15,13 @@ interface Receipt {
 }
 class JoinDatabase implements OpportunityDatabase {
   readonly receipts = new Map<string, Receipt>()
-  readonly applications = new Map<string, { owner: string; status: string; company: string; role: string; notes: string }>()
+  readonly applications = new Map<string, { owner: string; status: string; company: string; role: string; notes: string; tracking: ApplicationTracking; revision: number }>()
   readonly calls: string[] = []
   transactions = 0
   revision = 1
   description = '初版合成岗位正文'
+  salary = '20–30k'
+  education = '本科'
   private transactionTail = Promise.resolve()
   private key(owner: unknown, id: unknown) { return `${owner}/${id}` }
   private result(rows: object[] = [], rowCount = rows.length) { return { rows, rowCount } }
@@ -42,7 +46,7 @@ class JoinDatabase implements OpportunityDatabase {
     if (sql.includes('pg_advisory_xact_lock')) return this.result()
     if (sql.startsWith('SELECT o.*')) return this.result([{
       id: 'job', source_id: 'official', source_name: '合成公开目录', title: '研发工程师', company: '测试公司', locations: ['Hangzhou'], china_locations: ['杭州'], country: '中国', category: '研发',
-      recruitment_type: 'social', employment_type: '全职', salary: '', experience: '', education: '', description: this.description, requirements: 'TypeScript',
+      recruitment_type: 'social', employment_type: '全职', salary: this.salary, experience: '', education: this.education, description: this.description, requirements: 'TypeScript',
       source_url: 'https://example.org/board#test', source_link_kind: 'board', effective_availability: 'active', revision: this.revision,
       posted_at: null, source_updated_at: null, fetched_at: null, snapshot_at: null, first_seen_at: '2026-12-02T00:00:00Z', last_seen_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z', bookmark: this.receipt(values) ?? null,
     }])
@@ -63,7 +67,14 @@ class JoinDatabase implements OpportunityDatabase {
       const app = this.applications.get(String(values[1])); return this.result(app?.owner === values[0] ? [{ id: values[1] }] : [])
     }
     if (sql.startsWith('INSERT INTO job_assistant.applications')) {
-      this.applications.set(String(values[0]), { owner: String(values[1]), status: 'saved', company: String(values[2]), role: String(values[3]), notes: String(values[4]) }); return this.result([], 1)
+      this.applications.set(String(values[0]), { owner: String(values[1]), status: 'saved', company: String(values[2]), role: String(values[3]), notes: String(values[4]), tracking: JSON.parse(String(values[5])), revision: 1 }); return this.result([], 1)
+    }
+    if (sql.startsWith('UPDATE job_assistant.applications') && sql.includes('tracking=jsonb_set')) {
+      assert.match(sql, /WHERE owner=\$1 AND tracking->>'jdDocumentId'=\$2/)
+      for (const application of this.applications.values()) if (application.owner === values[0] && application.tracking.jdDocumentId === values[1]) {
+        application.tracking.jdDocumentId = null; application.revision++
+      }
+      return this.result()
     }
     if (sql.startsWith('UPDATE job_assistant.opportunity_bookmarks')) return this.updateReceipt(sql, values)
     throw new Error(`Unexpected controlled SQL: ${sql}`)
@@ -96,6 +107,7 @@ class ControlledRag implements OpportunityRag {
   fail = false
   inaccessible = false
   documentStatus: RagDocument['status'] = 'ready'
+  documentId = 'private-job'
   reads = 0
   gate?: Promise<void>
   constructor(private readonly database: JoinDatabase) {}
@@ -103,9 +115,10 @@ class ControlledRag implements OpportunityRag {
     assert.equal(this.database.transactions, 0, 'RAG must run outside the DB transaction')
     this.calls.push({ input, key }); await this.gate
     if (this.fail) throw new Error('synthetic dependency failure with secret upstream contents')
-    return { ...readyDocument(), status: this.status }
+    return { ...readyDocument(this.documentId), status: this.status }
   }
-  async document() { this.reads++; if (this.inaccessible) throw new AppError(404, 'not_found', 'synthetic'); return { ...readyDocument(), status: this.documentStatus } }
+  async document(id: string) { this.reads++; if (this.inaccessible) throw new AppError(404, 'not_found', 'synthetic'); return { ...readyDocument(id), status: this.documentStatus } }
+  async assertJobOwnership(_id: string) { if (this.inaccessible) throw new AppError(404, 'not_found', 'synthetic') }
 }
 
 test('repeat joins use one private JD and one application; existing user stage is preserved', async () => {
@@ -114,16 +127,23 @@ test('repeat joins use one private JD and one application; existing user stage i
   assert.equal(first.created, true); assert.equal(first.bookmark.state, 'ready'); assert.equal(rag.calls.length, 1)
   const applicationId = first.bookmark.applicationId; assert.ok(applicationId)
   const application = database.applications.get(applicationId); assert.ok(application); application.status = 'interview'
+  assert.deepEqual(application.tracking.locations, ['杭州']); assert.equal(application.tracking.recruitmentType, '社招')
+  assert.equal(application.tracking.education, '本科'); assert.equal(application.tracking.salary, '20–30k')
+  assert.equal(application.tracking.announcementUrl, 'https://example.org/board#test'); assert.equal(application.tracking.jdDocumentId, first.bookmark.documentId)
+  assert.equal(application.tracking.deadlineOn, null); assert.equal(application.tracking.appliedAt, null)
+  assert.ok(!application.tracking.jdText.includes('目录编号')); assert.ok(application.tracking.jdText.includes('初版合成岗位正文'))
+  application.tracking.salary = '用户修改'; application.tracking.jdText = ''; application.tracking.progress = 'second_interview'
   const repeat = await service.joinOpportunity('owner-A', rag, 'job', 1)
   assert.equal(repeat.created, false); assert.equal(repeat.bookmark.applicationId, applicationId)
   assert.equal(database.applications.size, 1); assert.equal(application.status, 'interview'); assert.equal(rag.calls.length, 1)
+  assert.equal(application.tracking.salary, '用户修改'); assert.equal(application.tracking.jdText, ''); assert.equal(application.tracking.progress, 'second_interview')
 })
 
 test('failed r1 receipt retries the frozen body and stable operation key even after public r2', async () => {
   const database = new JoinDatabase(); const rag = new ControlledRag(database); const service = new OpportunityJoinService(database)
   rag.fail = true
   await assert.rejects(() => service.joinOpportunity('owner-A', rag, 'job', 1), /岗位保存或检索索引暂时失败/)
-  database.revision = 2; database.description = '更新后的第二版正文'
+  database.revision = 2; database.description = '更新后的第二版正文'; database.salary = '新版薪资'
   await assert.rejects(() => service.joinOpportunity('owner-A', rag, 'job', 2), /按原已确认版本继续/)
   assert.equal(rag.calls.length, 1)
   rag.fail = false
@@ -132,6 +152,8 @@ test('failed r1 receipt retries the frozen body and stable operation key even af
   assert.equal(rag.calls[0]?.key, rag.calls[1]?.key)
   assert.equal(rag.calls[0]?.input.text, rag.calls[1]?.input.text)
   assert.ok(!rag.calls[1]?.input.text.includes('第二版正文'))
+  const application = database.applications.get(result.bookmark.applicationId ?? ''); assert.ok(application)
+  assert.equal(application.tracking.salary, '20–30k'); assert.ok(!application.tracking.jdText.includes('第二版正文'))
 })
 
 test('an in-flight lease returns pending without duplicating the RAG side effect; different owners are isolated', async () => {
@@ -152,6 +174,7 @@ test('deleted private JD clears only that owner receipt; retry uses current vers
   const first = await service.joinOpportunity('owner-A', rag, 'job', 1)
   const applicationId = first.bookmark.applicationId; assert.ok(applicationId)
   const application = database.applications.get(applicationId); assert.ok(application); application.status = 'offer'
+  application.tracking.jdDocumentId = 'manually-selected-other-file'
   const oldKey = rag.calls[0]?.key
   rag.inaccessible = true
   await assert.rejects(() => service.joinOpportunity('owner-A', rag, 'job', 1), /私有岗位已删除或不可访问/)
@@ -162,6 +185,23 @@ test('deleted private JD clears only that owner receipt; retry uses current vers
   const imported = await service.joinOpportunity('owner-A', rag, 'job', 2)
   assert.equal(imported.bookmark.importedRevision, 2); assert.equal(imported.bookmark.applicationId, applicationId)
   assert.equal(database.applications.size, 1); assert.equal(application.status, 'offer')
+  assert.equal(application.tracking.jdDocumentId, 'manually-selected-other-file'); assert.equal(application.revision, 1)
+})
+
+test('external source deletion read clears its old automatic tracking reference before rejoin uses a replacement origin', async () => {
+  const database = new JoinDatabase(), rag = new ControlledRag(database), service = new OpportunityJoinService(database), catalog = new OpportunityStore(database)
+  const first = await service.joinOpportunity('owner-A', rag, 'job', 1)
+  const application = database.applications.get(first.bookmark.applicationId ?? ''); assert.ok(application)
+  application.status = 'interview'; application.tracking.progress = 'second_interview'; application.notes = '保留人工备注'
+  rag.inaccessible = true
+  const failed = await readOpportunityDetail('owner-A', rag, 'job', { detail: (owner, id) => catalog.detail(owner, id), invalidate: (owner, id) => service.invalidateSavedDocument(owner, id) })
+  assert.equal(failed.bookmark?.state, 'failed'); assert.equal(application.tracking.jdDocumentId, null); assert.equal(application.revision, 2)
+  assert.equal(application.status, 'interview'); assert.equal(application.tracking.progress, 'second_interview'); assert.equal(application.notes, '保留人工备注')
+  rag.inaccessible = false; rag.documentId = 'replacement-private-job'; database.revision = 2
+  const rejoined = await service.joinOpportunity('owner-A', rag, 'job', 2)
+  assert.equal(rejoined.bookmark.applicationId, first.bookmark.applicationId); assert.equal(rejoined.bookmark.documentId, 'replacement-private-job')
+  assert.equal(application.tracking.jdDocumentId || rejoined.bookmark.documentId, 'replacement-private-job')
+  assert.equal(application.revision, 2); assert.equal(application.tracking.progress, 'second_interview'); assert.equal(application.notes, '保留人工备注')
 })
 
 test('unready index is a safe persisted failure, never a ready bookmark/application', async () => {

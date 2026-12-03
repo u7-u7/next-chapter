@@ -15,7 +15,7 @@ const router = createRouter({
     { path: '/jobs', name: 'jobs', component: () => import('./pages/DocumentsPage.vue'), props: { kind: 'job' }, meta: { title: '目标岗位' } },
     { path: '/rewrite', name: 'rewrite', component: () => import('./pages/RewritePage.vue'), meta: { title: '简历优化' } },
     { path: '/interview', name: 'interview', component: () => import('./pages/ConversationPage.vue'), props: { kind: 'interview' }, meta: { title: '模拟面试' } },
-    { path: '/applications', name: 'applications', component: () => import('./pages/ApplicationsPage.vue'), meta: { title: '投递记录' } },
+    { path: '/applications', name: 'applications', component: () => import('./pages/ApplicationsPage.vue'), meta: { title: '求职管理表' } },
     { path: '/settings/api-keys', name: 'api-keys', component: () => import('./pages/ApiKeysPage.vue'), meta: { title: 'API Key' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

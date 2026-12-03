@@ -3,13 +3,27 @@ import type pg from 'pg'
 import type { OpportunityBookmark, OpportunityDetail, OpportunityJoinResult } from '../../../shared/opportunities.js'
 import { AppError, notFound } from '../errors.js'
 import type { RagDocument, RagJobInput } from '../rag/types.js'
+import { emptyApplicationTracking, type ApplicationTracking } from '../../../shared/application-tracker.js'
+import { chinaLocation } from './china.js'
 import { bookmarkView, inTransaction, OpportunityStore, opportunityDatabase, type OpportunityDatabase, type Queryable } from './store.js'
 
 export interface OpportunityRag {
   createJob(input: RagJobInput, idempotencyKey?: string): Promise<RagDocument>
   document(id: string, kind: 'job'): Promise<RagDocument>
+  assertJobOwnership(id: string): Promise<void>
 }
-interface ImportedSnapshot extends RagJobInput { revision: number; sourceUrl: string }
+export async function withJobDocumentLock<T>(database: OpportunityDatabase, owner: string, documentId: string, work: (db: Queryable) => Promise<T>): Promise<T> {
+  return inTransaction(database, async db => {
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`job-document:${owner}:${documentId}`])
+    return work(db)
+  })
+}
+export async function clearJobDocumentReferences(db: Queryable, owner: string, documentId: string): Promise<void> {
+  await db.query(`UPDATE job_assistant.applications SET tracking=jsonb_set(tracking,'{jdDocumentId}','null'::jsonb),revision=revision+1,updated_at=now()
+    WHERE owner=$1 AND tracking->>'jdDocumentId'=$2`, [owner, documentId])
+}
+interface SnapshotMetadata { locations: string[]; recruitmentType: string; education: string; salary: string; jdText: string }
+interface ImportedSnapshot extends RagJobInput { revision: number; sourceUrl: string; sourceLinkKind?: 'detail' | 'board'; metadata?: SnapshotMetadata }
 interface ReceiptRow extends pg.QueryResultRow {
   owner: string; opportunity_id: string; state: OpportunityBookmark['state']; document_id: string | null; application_id: string | null
   imported_revision: number; imported_snapshot: ImportedSnapshot | Record<string, never>; operation_key: string; claim_token: string | null
@@ -28,7 +42,31 @@ export function importSnapshot(job: OpportunityDetail): ImportedSnapshot {
   ]
   const text = `${fields.filter(([, value]) => value).map(([label, value]) => `${label}：${value}`).join('\n')}\n\n岗位描述\n${job.description}\n\n任职要求\n${job.requirements}`
   if (text.length >= 20000) throw new AppError(422, 'opportunity_too_long', '该岗位完整原文与来源信息超过 20,000 字符，无法直接加入；请在原站核对后手动保存岗位。')
-  return { title: clipLabel(job.title), company: clipLabel(job.company), text, revision: job.revision, sourceUrl: job.sourceUrl }
+  return { title: clipLabel(job.title), company: clipLabel(job.company), text, revision: job.revision, sourceUrl: job.sourceUrl, sourceLinkKind: job.sourceLinkKind,
+    metadata: { locations: [...job.locations], recruitmentType: ({ social: '社招', campus: '校招', internship: '实习', unknown: '' } as const)[job.recruitmentType], education: job.education, salary: job.salary,
+      jdText: [job.description, job.requirements ? '任职要求\n' + job.requirements : ''].filter(Boolean).join('\n\n') } }
+}
+
+const snapshotValue = (snapshot: Record<string, unknown>, field: string) => typeof snapshot[field] === 'string' ? snapshot[field] : ''
+export function snapshotSourceLinkKind(value: Record<string, unknown>): 'detail' | 'board' {
+  if (value.sourceLinkKind === 'detail' || value.sourceLinkKind === 'board') return value.sourceLinkKind
+  return /^原始岗位链接：/m.test(snapshotValue(value, 'text')) ? 'detail' : 'board'
+}
+export function applicationTrackingFromSnapshot(value: Record<string, unknown>): Partial<ApplicationTracking> {
+  const text = snapshotValue(value, 'text')
+  // Read only the metadata header written by importSnapshot, never infer deadlines/times from free-form JD prose.
+  const header = text.split('\n\n岗位描述\n', 1)[0] ?? ''
+  const field = (label: string) => header.split('\n').find(line => line.startsWith(label + '：'))?.slice(label.length + 1) ?? ''
+  const metadata = value.metadata && typeof value.metadata === 'object' && !Array.isArray(value.metadata) ? value.metadata as Record<string, unknown> : {}
+  const recordedLocations = Array.isArray(metadata.locations) && metadata.locations.every(item => typeof item === 'string') ? metadata.locations : field('地点').split(' / ').filter(Boolean)
+  const normalizedCities = chinaLocation(field('国家'), recordedLocations).cities
+  const locations = normalizedCities.length ? normalizedCities : recordedLocations.filter(location => location.length <= 120 && !['全国', '不限', '远程'].includes(location))
+  const recorded = (name: string, label: string) => typeof metadata[name] === 'string' ? snapshotValue(metadata, name) : field(label)
+  const recruitmentType = recorded('recruitmentType', '招聘类型')
+  const bodyStart = text.indexOf('\n\n岗位描述\n')
+  const jdText = typeof metadata.jdText === 'string' ? metadata.jdText : bodyStart < 0 ? text : text.slice(bodyStart + '\n\n岗位描述\n'.length)
+  return { locations, recruitmentType: recruitmentType === '未注明' ? '' : recruitmentType, education: recorded('education', '学历'),
+    salary: recorded('salary', '薪资'), announcementUrl: snapshotValue(value, 'sourceUrl'), jdText }
 }
 
 function hasSnapshot(value: ReceiptRow['imported_snapshot']): value is ImportedSnapshot {
@@ -48,13 +86,14 @@ function recoverySnapshot(receipt: ReceiptRow | undefined, expectedRevision: num
   return receipt.imported_snapshot
 }
 
-async function ensureApplication(db: Queryable, owner: string, snapshot: ImportedSnapshot, applicationId: string | null): Promise<{ id: string; created: boolean }> {
+async function ensureApplication(db: Queryable, owner: string, snapshot: ImportedSnapshot, applicationId: string | null, documentId: string): Promise<{ id: string; created: boolean }> {
   if (applicationId) {
     const application = await db.query('SELECT id FROM job_assistant.applications WHERE owner=$1 AND id=$2 FOR SHARE', [owner, applicationId])
     if (application.rows[0]) return { id: applicationId, created: false }
   }
   const id = randomUUID()
-  await db.query(`INSERT INTO job_assistant.applications(id,owner,company,role,status,notes) VALUES($1,$2,$3,$4,'saved',$5)`, [id, owner, snapshot.company ?? '', snapshot.title, `岗位来源：${snapshot.sourceUrl}`])
+  const tracking = { ...emptyApplicationTracking('saved'), ...applicationTrackingFromSnapshot({ ...snapshot }), jdDocumentId: documentId }
+  await db.query(`INSERT INTO job_assistant.applications(id,owner,company,role,status,notes,tracking) VALUES($1,$2,$3,$4,'saved',$5,$6::jsonb)`, [id, owner, snapshot.company ?? '', snapshot.title, `岗位来源：${snapshot.sourceUrl}`, JSON.stringify(tracking)])
   return { id, created: true }
 }
 
@@ -74,7 +113,7 @@ export class OpportunityJoinService {
       if (document.status !== 'ready') throw dependencyError()
       const readable = await rag.document(document.id, 'job')
       if (readable.status !== 'ready') throw dependencyError()
-      const receipt = await this.complete(owner, id, claim.token, snapshot, document.id)
+      const receipt = await this.complete(owner, id, claim.token, snapshot, document.id, rag)
       return { bookmark: bookmarkView(receipt), created: claim.created }
     } catch (error) {
       await this.fail(owner, id, claim.token)
@@ -93,13 +132,14 @@ export class OpportunityJoinService {
     try { document = await rag.document(documentId, 'job') }
     catch (error) { if (missingPrivateDocument(error)) throw applicationRecoveryUnavailable(); throw dependencyError() }
     if (document.status !== 'ready') throw applicationRecoveryUnavailable()
-    return inTransaction(this.database, async db => {
+    return withJobDocumentLock(this.database, owner, documentId, async db => {
+      await rag.assertJobOwnership(documentId)
       // Recheck after the network read: deletion/reimport can replace this private snapshot meanwhile.
       const current = await db.query<ReceiptRow>('SELECT *,FALSE AS leased FROM job_assistant.opportunity_bookmarks WHERE owner=$1 AND opportunity_id=$2 FOR UPDATE', [owner, id])
       const locked = current.rows[0]
       const snapshot = recoverySnapshot(locked, expectedRevision)
       if (!locked || locked.document_id !== documentId) throw applicationRecoveryUnavailable()
-      const application = await ensureApplication(db, owner, snapshot, locked.application_id)
+      const application = await ensureApplication(db, owner, snapshot, locked.application_id, documentId)
       if (!application.created) return { bookmark: bookmarkView(locked), created: false }
       const updated = await db.query<ReceiptRow>(`UPDATE job_assistant.opportunity_bookmarks SET application_id=$3,updated_at=now() WHERE owner=$1 AND opportunity_id=$2 RETURNING *,FALSE AS leased`, [owner, id, application.id])
       if (!updated.rows[0]) throw applicationRecoveryUnavailable()
@@ -158,12 +198,13 @@ export class OpportunityJoinService {
     throw new AppError(409, 'saved_document_unavailable', '之前保存的私有岗位已删除或不可访问，请刷新并确认最新岗位后重新加入；原投递进度已保留。')
   }
 
-  private async complete(owner: string, id: string, token: string, snapshot: ImportedSnapshot, documentId: string): Promise<ReceiptRow> {
-    return inTransaction(this.database, async db => {
+  private async complete(owner: string, id: string, token: string, snapshot: ImportedSnapshot, documentId: string, rag: OpportunityRag): Promise<ReceiptRow> {
+    return withJobDocumentLock(this.database, owner, documentId, async db => {
+      await rag.assertJobOwnership(documentId)
       const found = await db.query<ReceiptRow>(`SELECT *,lease_until>now() AS leased FROM job_assistant.opportunity_bookmarks WHERE owner=$1 AND opportunity_id=$2 AND claim_token=$3 AND state='pending' FOR UPDATE`, [owner, id, token])
       const receipt = found.rows[0]
       if (!receipt) throw lostClaim()
-      const application = await ensureApplication(db, owner, snapshot, receipt.application_id)
+      const application = await ensureApplication(db, owner, snapshot, receipt.application_id, documentId)
       const updated = await db.query<ReceiptRow>(`UPDATE job_assistant.opportunity_bookmarks SET state='ready',document_id=$4,application_id=$5,claim_token=NULL,lease_until=NULL,last_error=NULL,updated_at=now() WHERE owner=$1 AND opportunity_id=$2 AND claim_token=$3 AND state='pending' RETURNING *,FALSE AS leased`, [owner, id, token, documentId, application.id])
       if (!updated.rows[0]) throw lostClaim()
       return updated.rows[0]
@@ -179,9 +220,13 @@ export class OpportunityJoinService {
   }
 }
 
-async function invalidateDocument(db: Queryable, owner: string, documentId: string) {
+export async function invalidateSavedDocumentWithClient(db: Queryable, owner: string, documentId: string): Promise<void> {
   await db.query(`UPDATE job_assistant.opportunity_bookmarks SET state='failed',document_id=NULL,imported_revision=0,imported_snapshot='{}'::jsonb,operation_key=$3,claim_token=NULL,lease_until=NULL,last_error=$4,updated_at=now() WHERE owner=$1 AND document_id=$2`,
     [owner, documentId, randomUUID(), '之前保存的私有岗位已删除或不可访问；可确认最新岗位后重新加入，原投递进度已保留。'])
+  await clearJobDocumentReferences(db, owner, documentId)
+}
+async function invalidateDocument(database: OpportunityDatabase, owner: string, documentId: string) {
+  await withJobDocumentLock(database, owner, documentId, db => invalidateSavedDocumentWithClient(db, owner, documentId))
 }
 export async function joinOpportunity(owner: string, rag: OpportunityRag, id: string, expectedRevision: number): Promise<OpportunityJoinResult> {
   return new OpportunityJoinService(await opportunityDatabase()).joinOpportunity(owner, rag, id, expectedRevision)

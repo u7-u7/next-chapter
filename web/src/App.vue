@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowUpRight, ArrowRight, House, MessagesSquare, FileText, BriefcaseBusiness, PenLine, AudioLines, Columns3, KeyRound, LogOut, Menu, LockKeyhole, Plus, BookOpen, LayoutTemplate, Building2 } from '@lucide/vue'
+import { ArrowUpRight, ArrowRight, House, MessagesSquare, FileText, BriefcaseBusiness, PenLine, AudioLines, Table2, KeyRound, LogOut, Menu, LockKeyhole, Plus, BookOpen, LayoutTemplate, Building2 } from '@lucide/vue'
 import type { User } from '../../shared/contracts'
 import { auth, authChannel, setUser } from './lib/auth'
 import { api, errorMessage } from './lib/api'
@@ -15,10 +15,10 @@ const navigation = [
   { to: '/resumes', name: 'resumes', text: '我的简历', icon: FileText },
   { to: '/templates', name: 'templates', text: '简历模板', icon: LayoutTemplate },
   { to: '/opportunities', name: 'opportunities', text: '岗位大全', icon: Building2 },
+  { to: '/applications', name: 'applications', text: '求职管理表', icon: Table2 },
   { to: '/jobs', name: 'jobs', text: '目标岗位', icon: BriefcaseBusiness },
   { to: '/rewrite', name: 'rewrite', text: '简历优化', icon: PenLine },
   { to: '/interview', name: 'interview', text: '模拟面试', icon: AudioLines },
-  { to: '/applications', name: 'applications', text: '投递记录', icon: Columns3 },
 ]
 watch(() => route.fullPath, () => { const wasOpen = menuOpen.value; menuOpen.value = false; if (wasOpen) nextTick(() => document.getElementById('main-content')?.focus()) })
 async function authenticated(user: User) {

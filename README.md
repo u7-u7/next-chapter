@@ -27,7 +27,7 @@ python3 scripts/local.py up
 - PDF / DOCX 简历上传、JD 录入、原文查看和个人资料检索。
 - 求职对话、文字模拟面试、多轮追问与复盘。
 - 按简历和岗位生成建议，人工编辑确认后保存批准稿，导出 PDF、DOCX、Markdown。
-- 投递看板和列表，手动记录公司、岗位、阶段、备注和下一步时间。
+- 求职管理表。手动收集机会，或从岗位大全加入。收集表记录招聘条件、链接和截止日期，进度表记录从投递、笔试到各轮面试的时间。表格、日历和看板共用同一份私人记录，可关联个人目标岗位或上传 PDF/DOCX 岗位说明。 [收集表](docs/assets/application-collection-desktop.png) · [进度表](docs/assets/application-tracker-desktop.png) · [手机日程](docs/assets/application-agenda-mobile.png)
 - 简历模板库：114 个 CodeCV 目录参考方向、10 套原创版式，搜索/筛选/预览/编辑，可载入个人简历或批准稿并导出 PDF、Word、Markdown。
 - 独立 API Key 页：DeepSeek、OpenAI、Anthropic 模板；自定义名称、地址、协议、Key 和模型，同一厂商可保存多个连接。
 - 主动获取模型或手填 ID，复制公开配置、个人 Key 保存/替换/删除、连接测试；默认模型与每日请求上限单独保存。

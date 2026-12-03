@@ -183,3 +183,32 @@ test('publication waits for queued indexing to become readable without issuing a
     assert.equal(document.status, 'ready'); assert.equal(publications, 1); assert.equal(sourceReads, 2)
   } finally { globalThis.fetch = original }
 })
+
+test('job attachments check the owned current file version and its checksum before returning the original', async () => {
+  const { createHash } = await import('node:crypto')
+  const original = globalThis.fetch
+  const data = Uint8Array.from([37, 80, 68, 70, 10])
+  const metadata = { id: 'version', source_kind: 'file', byte_size: data.length, file_name: '岗位.pdf', sha256: createHash('sha256').update(data).digest('hex') }
+  let mayRead = true, downloads = 0
+  globalThis.fetch = async (input, init) => {
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer synthetic-user')
+    const path = new URL(String(input)).pathname
+    if (path === '/api/v1/career/jobs/owned') return mayRead
+      ? Response.json({ success: true, data: { document: { current_version_id: 'version' }, versions: [metadata] } })
+      : Response.json({ success: false }, { status: 404 })
+    assert.equal(path, '/api/v1/career/jobs/owned/versions/version/download')
+    downloads++
+    return new Response(data)
+  }
+  try {
+    const client = new RagClient('https://example.test', 'synthetic-user')
+    assert.deepEqual(await client.downloadJobFile('owned'), { data: Buffer.from(data), filename: '岗位.pdf', mime: 'application/pdf' })
+    metadata.sha256 = '0'.repeat(64)
+    await assert.rejects(() => client.downloadJobFile('owned'), /文件校验未通过/)
+    metadata.source_kind = 'manual'
+    await assert.rejects(() => client.downloadJobFile('owned'), /没有可下载的附件/)
+    mayRead = false
+    await assert.rejects(() => client.downloadJobFile('owned'), (e: RagError) => e.status === 404)
+    assert.equal(downloads, 2)
+  } finally { globalThis.fetch = original }
+})

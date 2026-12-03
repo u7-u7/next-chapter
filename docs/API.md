@@ -32,6 +32,8 @@
 - GET /api/documents?kind=resume|job → `{documents:RagDocument[]}`。
 - POST /api/documents multipart 字段 file/title；PDF/DOCX 简历存储→解析→个人索引，返回 `RagDocument`。
 - POST /api/jobs `{title,text,company?}` → `RagDocument`。
+- POST /api/jobs/files 使用 multipart 字段 `file`、`title`、`company`（可选）、`requestKey`（UUID）。支持 10 MiB 以内的 PDF/DOCX，返回当前账号的岗位文档。同一上传重试应复用 requestKey。返回的 status 指示私有索引是否就绪。
+- GET /api/jobs/:id/attachment 下载个人目标岗位的当前版本原件。需同一账号和空间，手工录入的纯文字岗位没有文件。上传的岗位在 `RagDocument.fileName` 中提供文件名。
 - GET /api/documents/:id?kind=resume|job → `RagDocument`。
 - GET /api/documents/:id/text?kind=resume|job → `{document,text,versionId}`。
 - DELETE /api/documents/:id?kind=resume|job → 204。
@@ -80,15 +82,18 @@ availability 的 active 表示来源仍列出，不代表本站逐条实时核�
 
 AI 建议不自动覆盖原件，不编造资历、指标或录用概率。
 
-## 投递与首页
+## 求职管理表与首页
 
 - GET /api/dashboard → `{resumeCount,jobCount,applicationCount,interviewCount,recentSessions:Session[]}`。
 - GET /api/applications → `{applications:Application[]}`。
-- POST /api/applications `{company,role,status,notes?,nextAt?}` → `Application`。
+- GET /api/applications/:id → 当前账号的单条 `Application`。
+- POST /api/applications `{company,role,status,notes?,nextAt?,tracking?,clientId?}` → `Application`。新建时可传 UUID 作为 clientId，多次提交复用本人已有记录。
 - PUT /api/applications/:id 同字段加 `{expectedRevision}` → `Application`。
 - DELETE /api/applications/:id → 204。
 
-status 为 saved/applied/interview/offer/closed。手动记录，不向招聘方发送。
+五个看板阶段为 saved、applied、interview、offer、closed。`tracking.progress` 可细分到测评、笔试、一面、二面、HR 面、等反馈和不同结果。明确传入细阶段时，服务端据此更新看板阶段。更新只需提供发生变化的 tracking 字段，原有客户端仍可用 status 写入。
+
+tracking 可保存城市、招聘类型、行业、届次、学历、薪资、笔试要求、公告和投递网址、开放和截止日期、滚动截止说明、JD 文本及个人目标岗位编号。开放和截止日期使用 `YYYY-MM-DD`，六个投递与面试节点及 nextAt 接受带时区的 ISO 时间。origin 是本人从岗位大全加入时的只读来源关联。完整字段见[管理表数据结构](../shared/application-tracker.ts)。修改记录和查看日历均在个人工作区完成。
 
 ## 分工
 
