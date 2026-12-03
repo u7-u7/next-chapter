@@ -181,20 +181,41 @@ test('historical file text is selected by exact version, source hash and frozen 
 })
 
 test('historical manual text and downloads remain bound to the selected owned version and verified bytes', async () => {
-  const original = globalThis.fetch, bytes = Buffer.from('Old manual source'), digest = createHash('sha256').update(bytes).digest('hex')
-  let corrupt = false, denied = false
+  const original = globalThis.fetch, bytes = Buffer.from('旧岗位原文\r\n第二行\n末行。\n'), digest = createHash('sha256').update(bytes).digest('hex')
+  let corrupt = false, denied = false, downloads = 0, invalidSha = false, invalidSize = false
   globalThis.fetch = async input => {
     const path = new URL(String(input)).pathname
     if (denied) return new Response(JSON.stringify({ success: false }), { status: 404 })
-    if (path.endsWith('/download')) { assert.ok(path.includes('/old/download')); return new Response(corrupt ? 'corrupt content' : bytes) }
-    return new Response(JSON.stringify({ success: true, data: { document: { id: 'job', kind: 'job', revision: 2, current_version_id: 'current' }, versions: [{ id: 'old', document_id: 'job', source_kind: 'manual', title: 'Old', extracted_text: bytes.toString(), byte_size: bytes.length, sha256: digest }, { id: 'current', source_kind: 'manual', extracted_text: 'Current content' }] } }))
+    if (path.endsWith('/download')) { downloads++; return new Response(JSON.stringify({ success: false }), { status: 404 }) }
+    return new Response(JSON.stringify({ success: true, data: { document: { id: 'job', kind: 'job', revision: 2, current_version_id: 'current' }, versions: [{ id: 'old', document_id: 'job', source_kind: 'manual', version_number: 1, title: 'Old', extracted_text: corrupt ? 'corrupt content' : bytes.toString(), byte_size: bytes.length + (invalidSize ? 1 : 0), sha256: invalidSha ? '0'.repeat(64) : digest }, { id: 'current', source_kind: 'manual', extracted_text: 'Current content' }] } }))
   }
   try {
     const client = new RagClient('http://controlled.invalid', 'synthetic')
     assert.equal((await client.readVersionText('job', 'job', 'old', digest)).text, bytes.toString())
-    assert.deepEqual((await client.downloadVersion('job', 'job', 'old')).data, bytes)
+    const download = await client.downloadVersion('job', 'job', 'old')
+    assert.deepEqual(download.data, bytes); assert.equal(download.filename, 'Old-v1.txt'); assert.equal(download.mime, 'text/plain; charset=utf-8'); assert.equal(downloads, 0)
     corrupt = true; await assert.rejects(client.downloadVersion('job', 'job', 'old'), error => error instanceof RagError && error.code === 'invalid_document_file')
+    corrupt = false; invalidSha = true; await assert.rejects(client.downloadVersion('job', 'job', 'old'), error => error instanceof RagError && error.code === 'invalid_document_file')
+    invalidSha = false; invalidSize = true; await assert.rejects(client.downloadVersion('job', 'job', 'old'), error => error instanceof RagError && error.code === 'invalid_document_file')
     denied = true; await assert.rejects(client.readVersionText('job', 'job', 'old'), error => error instanceof RagError && error.status === 404)
+    await assert.rejects(client.downloadVersion('job', 'job', 'old'), error => error instanceof RagError && error.status === 404); assert.equal(downloads, 0)
+  } finally { globalThis.fetch = original }
+})
+
+test('historical file downloads use the native version endpoint and reject changed bytes', async () => {
+  const original = globalThis.fetch, bytes = Buffer.from('SYNTHETIC ORIGINAL PDF'), digest = createHash('sha256').update(bytes).digest('hex')
+  let corrupt = false, downloads = 0
+  globalThis.fetch = async input => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith('/download')) { assert.equal(path, '/api/v1/career/resumes/doc/versions/old/download'); downloads++; return new Response(corrupt ? Buffer.from('X'.repeat(bytes.length)) : bytes) }
+    assert.equal(path, '/api/v1/career/resumes/doc')
+    return Response.json({ success: true, data: { document: { id: 'doc', kind: 'resume', current_version_id: 'new' }, versions: [{ id: 'old', document_id: 'doc', source_kind: 'file', file_name: 'original.pdf', media_type: 'application/pdf', byte_size: bytes.length, sha256: digest }] } })
+  }
+  try {
+    const client = new RagClient('http://controlled.invalid', 'synthetic')
+    assert.deepEqual(await client.downloadVersion('doc', 'resume', 'old'), { data: bytes, filename: 'original.pdf', mime: 'application/pdf' })
+    corrupt = true; await assert.rejects(client.downloadVersion('doc', 'resume', 'old'), error => error instanceof RagError && error.code === 'invalid_document_file')
+    assert.equal(downloads, 2)
   } finally { globalThis.fetch = original }
 })
 

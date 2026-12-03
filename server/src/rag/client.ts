@@ -295,6 +295,12 @@ export class RagClient {
   async downloadVersion(id: string, kind: RagDocumentKind, versionId: string): Promise<{ data: Buffer; filename: string; mime: string }> {
     const detail = await this.detail(id, kind), version = this.version(detail, id, kind, versionId), expectedSize = number(version.byte_size)
     if (!expectedSize || expectedSize > 10 * 1024 * 1024 || !/^[a-f0-9]{64}$/i.test(text(version.sha256))) throw new RagError('原件信息不完整，未开始下载。', 502, 'invalid_document_file')
+    if (version.source_kind === 'manual') {
+      if (typeof version.extracted_text !== 'string') throw new RagError('历史原文不可核对，未开始下载。', 502, 'invalid_document_file')
+      const data = Buffer.from(version.extracted_text, 'utf8')
+      if (data.length !== expectedSize || createHash('sha256').update(data).digest('hex') !== text(version.sha256).toLowerCase()) throw new RagError('原件内容校验未通过。', 502, 'invalid_document_file')
+      return { data, filename: `${text(version.title, kind)}-v${number(version.version_number)}.txt`, mime: 'text/plain; charset=utf-8' }
+    }
     const response = await this.send(`${collection(kind)}/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/download`)
     if (!response.ok || !response.body) { await response.body?.cancel(); throw new RagError('该历史原件不可下载或无权读取。', response.ok ? 502 : response.status, 'document_download_failed') }
     const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0
@@ -306,7 +312,7 @@ export class RagClient {
     }
     const data = Buffer.concat(chunks)
     if (size !== expectedSize || createHash('sha256').update(data).digest('hex') !== text(version.sha256).toLowerCase()) throw new RagError('原件内容校验未通过。', 502, 'invalid_document_file')
-    return { data, filename: text(version.file_name) || `${text(version.title, kind)}-v${number(version.version_number)}.txt`, mime: version.source_kind === 'manual' ? 'text/plain; charset=utf-8' : text(version.media_type, 'application/octet-stream') }
+    return { data, filename: text(version.file_name) || `${text(version.title, kind)}-v${number(version.version_number)}.txt`, mime: text(version.media_type, 'application/octet-stream') }
   }
 
   async uploadVersion(id: string, kind: RagDocumentKind, file: Blob, filename: string, input: RagVersionWrite): Promise<RagDocument> {

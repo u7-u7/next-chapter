@@ -42,7 +42,7 @@
 以下接口都带 `?kind=resume` 或 `?kind=job`。
 
 - `POST /api/document-files` 创建文件资料，multipart 字段为 file、title、可选 company、requestKey 和 confirmIndex。新建纯文字岗位用 `POST /api/document-text`。
-- `GET /api/documents/:id/versions` 返回版本列表。`GET /api/documents/:id/versions/:versionId/text` 读取历史文字，可传 sha256 核对任务冻结的文本摘要。`GET /api/documents/:id/versions/:versionId/download` 下载相应版本的原始文件。
+- `GET /api/documents/:id/versions` 返回版本列表。`GET /api/documents/:id/versions/:versionId/text` 读取历史文字，可传 sha256 核对任务冻结的文本摘要。`GET /api/documents/:id/versions/:versionId/download` 下载相应版本的原始文件。手工录入的岗位返回按该版本字节数与摘要核对过的 UTF-8 TXT。
 - `POST /api/documents/:id/versions` 上传新文件版本。`POST /api/documents/:id/text-versions` 将人工校正的简历写为新 DOCX，或将岗位正文存为新文字版本。两者均提交 title、expectedRevision、requestKey、confirmIndex，文字接口另传 text。
 - `POST /api/documents/:id/reprocess` 提交 versionId、expectedRevision、requestKey、confirmIndex 和可选的 extractionRunId。写入时 requestKey 使用 UUID，confirmIndex 为 true。请求结果不明时复用同一个 requestKey。
 
