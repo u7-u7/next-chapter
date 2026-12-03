@@ -39,7 +39,9 @@ class Session:
             response = error
         with response as res:
             assert res.status == expected, (method or ("POST" if data is not None else "GET"), path, res.status, expected)
-            if expected >= 400 or expected == 204:
+            if expected >= 400:
+                return json.load(res)
+            if expected == 204:
                 return None
             if binary:
                 assert "attachment" in res.headers.get("Content-Disposition", ""), path
@@ -48,7 +50,7 @@ class Session:
 
     def register(self):
         credentials = {"email": "clone-" + secrets.token_hex(8) + "@example.test", "password": "Test" + secrets.token_hex(12)}
-        user = self.request("/api/auth/register", {**credentials, "name": "开源验收"})["user"]
+        user = self.request("/api/auth/register", {**credentials, "name": "开源验收" + secrets.token_hex(4)})["user"]
         self.scope = f"{user['tenantId']}:{user['id']}"
         return credentials, user
 
@@ -85,6 +87,10 @@ def assert_private_lists(session, documents, draft_id):
 def run():
     session = Session()
     credentials, user = session.register()
+    anon = Session()
+    assert anon.request("/api/auth/login", {**credentials, "password": "incorrect123"}, expected=401)["error"]["code"] == "login_failed"
+    assert anon.request("/api/auth/register", {**credentials, "email": secrets.token_hex(8) + "@example.test", "name": user["name"]}, expected=409)["error"]["code"] == "username_taken"
+    assert anon.request("/api/auth/register", {**credentials, "name": "昵称" + secrets.token_hex(5)}, expected=409)["error"]["code"] == "email_registered"
     original = sample_docx("合成简历。负责 quickstart 数据检索与质量评估。原始版本标记 oldversion。")
     job = session.request("/api/jobs", {"title": "验收岗位", "company": "示例企业", "text": "负责 quickstart 关键词检索、数据质量分析以及交付验证。原始岗位 oldversion。"})
     resume = upload(session, original)

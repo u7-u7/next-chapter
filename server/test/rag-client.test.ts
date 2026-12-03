@@ -4,6 +4,19 @@ import { RagClient, RagError } from '../src/rag/client.js'
 import { createHash } from 'node:crypto'
 import { correctedTextDocx } from '../src/rag/manual-docx.js'
 
+test('signup collisions and incorrect login credentials have actionable account feedback', async () => {
+  const original = globalThis.fetch
+  const rag = new RagClient('http://127.0.0.1:18091')
+  try {
+    for (const [reason, code] of [['user with this username already exists','username_taken'],['user with this email already exists','email_registered']]) {
+      globalThis.fetch = async () => Response.json({success:false,error:{message:reason}}, {status:400})
+      await assert.rejects(rag.register('示例用户','sample@example.test','example123'), e => e instanceof RagError && e.code === code && e.status === 409)
+    }
+    globalThis.fetch = async () => Response.json({success:false}, {status:401})
+    await assert.rejects(rag.login('sample@example.test','incorrect'), e => e instanceof RagError && e.code === 'login_failed')
+  } finally { globalThis.fetch = original }
+})
+
 function fixture() {
   const documentId = '00000000-0000-4000-8000-000000000123'
   const versionId = '00000000-0000-4000-8000-000000000456'

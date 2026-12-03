@@ -152,6 +152,13 @@ export class RagClient {
       throw cause
     }
     if (!response.ok || payload.success === false) {
+      if (path === '/auth/login' && response.status === 401) throw new RagError('邮箱或密码不正确，请核对后重新登录。', 401, 'login_failed')
+      if (path === '/auth/register' && response.status === 400) {
+        const reason = typeof payload.error === 'object' && payload.error !== null ? text((payload.error as NativeObject).message) : ''
+        if (reason === 'user with this username already exists') throw new RagError('这个用户名已经有人使用，请换一个用户名。', 409, 'username_taken')
+        if (reason === 'user with this email already exists') throw new RagError('这个邮箱已经注册，请使用原账号登录。', 409, 'email_registered')
+        throw new RagError('请核对用户名、邮箱和密码后重新注册。', 400, 'registration_failed')
+      }
       const messages: Record<number, string> = { 401: '登录已过期，请重新登录。', 403: '当前账号无权访问这份资料。', 404: '这份资料已不存在或无权读取。', 409: '资料已变化，请刷新后重试。', 422: '资料格式或操作参数不符合要求。', 503: '资料检索服务尚未就绪，请稍后重试。' }
       throw new RagError(messages[response.status] ?? '资料操作未完成，请稍后重试。', response.status, 'rag_request_failed')
     }
