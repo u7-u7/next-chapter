@@ -49,7 +49,9 @@ class MetadataDatabase implements OpportunityDatabase {
       this.aggregates++; rows = structuredClone(this.groups); await this.gate
       if (this.failAggregate) throw new Error('controlled metadata failure')
     } else if (sql.includes('SELECT count(*) AS saved')) {
-      assert.match(sql, /b.owner=\$1 AND o.china_eligible=TRUE/)
+      assert.match(sql, /b.owner=\$1/)
+      assert.match(sql, /o.china_eligible=TRUE/)
+      assert.match(sql, /b.state='ready' AND b.document_id IS NOT NULL/)
       this.owners.push(values[0]); rows = [{ saved: String(this.saved.get(String(values[0])) ?? 0) }]
     } else if (sql.startsWith('UPDATE job_assistant.opportunity_sources')) {
       this.versions = this.versions.map(row => ({ ...row, status: 'failed', version_stamp: String(Number(row.version_stamp) + 1) })); rows = []

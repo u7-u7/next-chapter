@@ -11,7 +11,7 @@ export async function readOpportunityDetail(owner: string, rag: SavedJobReader, 
   if (receipt?.state !== 'ready' || !receipt.documentId) return job
   try {
     const document = await rag.document(receipt.documentId, 'job')
-    if (document.status === 'ready') return job
+    return { ...job, documentStatus: document.status }
   } catch (error) {
     // An outage/expired session is not evidence that a user's saved document was deleted.
     if (!(error instanceof Error) || !('status' in error) || ![403, 404].includes(Number(error.status))) throw error

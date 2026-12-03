@@ -3,20 +3,23 @@ import { z } from 'zod'
 import type { Application, ApprovedVersion, ChatMessage, Session } from '../../shared/contracts.js'
 import { applicationProgressOrder, applicationStatusFor, emptyApplicationTracking, examPolicyLabels, type ApplicationOrigin, type ApplicationTracking } from '../../shared/application-tracker.js'
 import { pool, transaction } from './db.js'
+import { canReviewInterview } from './workspace-history.js'
 import { conflict, notFound, AppError } from './errors.js'
 import { applicationTrackingFromSnapshot, snapshotSourceLinkKind, withJobDocumentLock } from './opportunities/join.js'
 import type { Queryable, OpportunityDatabase } from './opportunities/store.js'
 
 export interface SessionRow { id: string; kind: 'chat' | 'interview'; title: string; document_ids: string[]; messages: ChatMessage[]; updated_at: Date }
 export const sessionView = (row: SessionRow): Session => ({ id: row.id, kind: row.kind, title: row.title, documentIds: row.document_ids, messages: row.messages, updatedAt: row.updated_at.toISOString() })
-export async function listSessions(owner: string, kind?: string) {
-  const result = await pool.query<SessionRow>('SELECT * FROM job_assistant.sessions WHERE owner=$1 AND ($2::text IS NULL OR kind=$2) ORDER BY updated_at DESC LIMIT 100', [owner, kind || null])
+export async function listSessions(owner: string, kind?: string, limit = 100) {
+  const result = await pool.query<SessionRow>('SELECT id,kind,title,document_ids,messages,updated_at FROM job_assistant.sessions WHERE owner=$1 AND ($2::text IS NULL OR kind=$2) ORDER BY updated_at DESC,id DESC LIMIT $3', [owner, kind || null,limit])
   return result.rows.map(sessionView)
 }
 export async function getSession(owner: string, id: string) {
-  const row = (await pool.query<SessionRow>('SELECT * FROM job_assistant.sessions WHERE owner=$1 AND id=$2', [owner, id])).rows[0]
+  const row = (await pool.query<SessionRow & { active_task_id: string | null }>(`SELECT s.id,s.kind,s.title,s.document_ids,s.messages,s.updated_at,
+    (SELECT t.id FROM job_assistant.tasks t WHERE t.owner=s.owner AND t.session_id=s.id AND t.status IN ('queued','running') ORDER BY t.created_at DESC LIMIT 1) AS active_task_id
+    FROM job_assistant.sessions s WHERE s.owner=$1 AND s.id=$2`, [owner, id])).rows[0]
   if (!row) throw notFound()
-  return sessionView(row)
+  return { ...sessionView(row), activeTaskId: row.active_task_id, canReview: row.kind === 'interview' && await canReviewInterview(pool, owner, id) }
 }
 export async function activityCounts(owner: string) {
   const row = (await pool.query<{ applications: number; interviews: number }>(`SELECT
@@ -151,14 +154,22 @@ export async function getApproved(owner: string, id: string) {
   if (!row) throw notFound()
   return approvedView(row)
 }
-export async function approve(owner: string, input: { resumeId: string; taskId: string; title: string; content: string }) {
+export async function approve(owner: string, input: { clientId?: string; resumeId: string; taskId: string; title: string; content: string }) {
   return transaction(async db => {
-    const task = (await db.query<{ kind: string; status: string; input: { documentIds?: string[] } }>('SELECT kind,status,input FROM job_assistant.tasks WHERE owner=$1 AND id=$2 FOR UPDATE', [owner, input.taskId])).rows[0]
+    const task = (await db.query<{ kind: string; status: string; approvable: boolean; input: { documentIds?: string[]; sourcePins?: {id:string;kind:string}[] } }>("SELECT kind,status,input,(error IS NULL AND btrim(output)<>'') AS approvable FROM job_assistant.tasks WHERE owner=$1 AND id=$2 FOR UPDATE", [owner, input.taskId])).rows[0]
     if (!task) throw notFound()
-    if (task.kind !== 'rewrite' || task.status !== 'succeeded' || !task.input.documentIds?.includes(input.resumeId)) throw new AppError(409, 'not_approvable', '请从这份简历已完成的改写建议中确认保存。')
+    if (task.kind !== 'rewrite' || task.status !== 'succeeded' || !task.approvable || !task.input.sourcePins?.some(pin => pin.kind === 'resume' && pin.id === input.resumeId)) throw new AppError(409, 'not_approvable', '请从这份简历已完成的改写建议中确认保存。')
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`${owner}:${input.resumeId}`])
+    if (input.clientId) {
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`approve:${owner}:${input.clientId}`])
+      const existing = (await db.query<ApprovedRow>('SELECT * FROM job_assistant.approved WHERE owner=$1 AND request_key=$2', [owner, input.clientId])).rows[0]
+      if (existing) {
+        if (existing.task_id !== input.taskId || existing.resume_id !== input.resumeId || existing.content !== input.content || existing.title !== input.title) throw conflict()
+        return approvedView(existing)
+      }
+    }
     const version = (await db.query<{ version: number }>('SELECT COALESCE(MAX(version),0)+1 AS version FROM job_assistant.approved WHERE owner=$1 AND resume_id=$2', [owner, input.resumeId])).rows[0]!.version
-    const row = (await db.query<ApprovedRow>('INSERT INTO job_assistant.approved(id,owner,resume_id,task_id,title,content,version) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *', [randomUUID(), owner, input.resumeId, input.taskId, input.title, input.content, version])).rows[0]!
+    const row = (await db.query<ApprovedRow>('INSERT INTO job_assistant.approved(id,owner,resume_id,task_id,title,content,version,request_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *', [randomUUID(), owner, input.resumeId, input.taskId, input.title, input.content, version, input.clientId ?? null])).rows[0]!
     return approvedView(row)
   })
 }

@@ -43,7 +43,18 @@ export async function initializeDatabase() {
       notes TEXT NOT NULL DEFAULT '', next_at TIMESTAMPTZ, revision INTEGER NOT NULL DEFAULT 1,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS job_assistant.pending_document_deletions (
+      owner TEXT NOT NULL,document_id UUID NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(owner,document_id,kind)
+    );
+    CREATE TABLE IF NOT EXISTS job_assistant.template_drafts (
+      owner TEXT NOT NULL,id UUID NOT NULL,title TEXT NOT NULL,template_id TEXT NOT NULL,content TEXT NOT NULL,
+      resume_id TEXT,approved_id UUID REFERENCES job_assistant.approved(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL DEFAULT 1,updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),PRIMARY KEY(owner,id)
+    );
+    ALTER TABLE job_assistant.approved ADD COLUMN IF NOT EXISTS request_key UUID;
+    CREATE UNIQUE INDEX IF NOT EXISTS app_approved_request ON job_assistant.approved(owner,request_key) WHERE request_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS app_sessions_owner ON job_assistant.sessions(owner,updated_at DESC);
+    CREATE INDEX IF NOT EXISTS app_tasks_session ON job_assistant.tasks(owner,session_id,kind,status) WHERE session_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS app_tasks_owner ON job_assistant.tasks(owner,created_at DESC);
     CREATE INDEX IF NOT EXISTS app_applications_owner ON job_assistant.applications(owner,updated_at DESC);`)
   await applyOpportunityMigration(pool)

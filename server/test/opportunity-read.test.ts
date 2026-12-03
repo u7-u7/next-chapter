@@ -13,6 +13,16 @@ test('detail rechecks its own saved document and allows explicit recovery after 
   const f = fixture();const result = await readOpportunityDetail('owner-A', { document: async () => { throw new RagError('gone', 404) } }, 'listing', f.dependencies)
   assert.equal(result.bookmark?.state, 'failed'); assert.equal(result.bookmark?.importedRevision, 0); assert.equal(result.bookmark?.applicationId, 'application'); assert.equal(f.invalidations(), 1)
 })
+test('re-indexing or a failed correction keeps the linked private JD and its application', async () => {
+  for (const status of ['processing','stored','failed'] as const) {
+    const f = fixture()
+    const result = await readOpportunityDetail('owner-A', { document: async () => ({status} as RagDocument) }, 'listing', f.dependencies)
+    assert.equal(result.documentStatus, status)
+    assert.equal(result.bookmark?.applicationId, 'application')
+    assert.equal(result.bookmark?.documentId, 'private')
+    assert.equal(f.invalidations(), 0)
+  }
+})
 test('a private storage outage cannot clear a receipt or silently authorize another import', async () => {
   const f = fixture();await assert.rejects(readOpportunityDetail('owner-A', { document: async () => { throw new RagError('unavailable', 503) } }, 'listing', f.dependencies))
   assert.equal(f.invalidations(), 0)

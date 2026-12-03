@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type {
   RagDocument, RagDocumentKind, RagDocumentText, RagHit, RagJobInput,
-  RagSearchResult, RagSelection, RagSession, RagUser,
+  RagSearchResult, RagSelection, RagSession, RagUser, RagVersionWrite,
 } from './types.js'
+import type { DocumentVersion, DocumentExtraction } from '../../../shared/document-versions.js'
+import { correctedTextDocx } from './manual-docx.js'
 
 type NativeObject = Record<string, unknown>
 type RequestOptions = {
@@ -177,20 +179,34 @@ export class RagClient {
     return identity(result.user, result.tenant)
   }
 
-  private async sources(): Promise<NativeObject[]> {
-    const sources: NativeObject[] = []
-    for (let offset = 0; offset < 200; offset += 20) {
-      const page = await this.request(`/career/knowledge/sources?limit=20&offset=${offset}`)
-      const current = rows(page.data)
-      sources.push(...current)
-      if (sources.length >= number(page.total) || current.length < 20) return sources
+  private async all(path: string, limit = 100): Promise<NativeObject[]> {
+    const result: NativeObject[] = [], seen = new Set<string>()
+    let total: number | undefined
+    for (let offset = 0; offset <= 10000;) {
+      const page = await this.request(`${path}?limit=${limit}&offset=${offset}`), current = rows(page.data)
+      const expected = typeof page.total === 'number' ? number(page.total) : undefined
+      if (total !== undefined && expected !== undefined && total !== expected) throw new RagError('资料列表正在变化，请刷新后重新读取。', 409, 'document_list_changed')
+      total = expected ?? total
+      for (const item of current) {
+        const id = text(item.policy_id) || text(item.id)
+        if (!id || seen.has(id)) throw new RagError('资料列表返回了重复或无效的记录，请刷新。', 502, 'invalid_rag_response')
+        seen.add(id); result.push(item)
+      }
+      offset += current.length
+      if (total !== undefined && result.length === total || total === undefined && current.length < limit) return result
+      if (!current.length || result.length > (total ?? Infinity)) throw new RagError('资料列表未完整读取，请刷新后重试。', 409, 'document_list_changed')
     }
-    throw new RagError('资料索引数量超过当前可展示范围，请先整理资料。', 409, 'source_page_limit')
+    throw new RagError('资料数量超出当前安全读取范围，本次没有返回部分列表。', 409, 'source_page_limit')
+  }
+  private sources(): Promise<NativeObject[]> { return this.all('/career/knowledge/sources', 20) }
+  async countDocuments(kind: RagDocumentKind): Promise<number> {
+    const page = await this.request(`${collection(kind)}?limit=1&offset=0`)
+    if (typeof page.total === 'number' && Number.isSafeInteger(page.total) && page.total >= rows(page.data).length) return page.total
+    return (await this.all(collection(kind))).length
   }
 
   async listDocuments(kind: RagDocumentKind): Promise<RagDocument[]> {
-    const [page, sources] = await Promise.all([this.request(`${collection(kind)}?limit=100&offset=0`), this.sources()])
-    const records = rows(page.data)
+    const [records, sources] = await Promise.all([this.all(collection(kind)), this.sources()])
     const documents: RagDocument[] = []
     // Bound state hydration: extraction runs, rather than immutable upload
     // metadata, own lifecycle status; no original text is returned in this list.
@@ -206,9 +222,13 @@ export class RagClient {
   }
 
   async assertJobOwnership(id: string): Promise<void> {
-    const record = object((await this.detail(id, 'job')).document)
-    if (record.kind !== 'job' || text(record.id).toLowerCase() !== id.toLowerCase()) {
-      throw new RagError('这份岗位已不存在或不在当前个人空间。', 404, 'job_not_found')
+    return this.assertDocumentOwnership(id, 'job')
+  }
+  async assertResumeOwnership(id: string): Promise<void> { return this.assertDocumentOwnership(id, 'resume') }
+  async assertDocumentOwnership(id: string, kind: RagDocumentKind): Promise<void> {
+    const record = object((await this.detail(id, kind)).document)
+    if (record.kind !== kind || text(record.id).toLowerCase() !== id.toLowerCase()) {
+      throw new RagError('这份资料已不存在或不在当前个人空间。', 404, 'job_not_found')
     }
   }
 
@@ -217,9 +237,132 @@ export class RagClient {
     return (await this.documentState(object(detail.document), sources, detail)).document
   }
 
+  private version(detail: NativeObject, id: string, kind: RagDocumentKind, versionId: string): NativeObject {
+    const record = object(detail.document)
+    if (record.kind !== kind || text(record.id).toLowerCase() !== id.toLowerCase()) throw new RagError('这份资料已不存在或无权读取。', 404, 'document_not_found')
+    const version = rows(detail.versions).find(item => text(item.id).toLowerCase() === versionId.toLowerCase())
+    if (!version || version.document_id && text(version.document_id).toLowerCase() !== id.toLowerCase()) throw new RagError('这个历史版本已不存在或无权读取。', 404, 'version_not_found')
+    if (!['file', 'manual'].includes(text(version.source_kind))) throw new RagError('这个版本的原件类型无法核对。', 502, 'invalid_rag_response')
+    return version
+  }
+
+  async versions(id: string, kind: RagDocumentKind): Promise<{ document: RagDocument; versions: DocumentVersion[] }> {
+    const detail = await this.detail(id, kind)
+    const record = object(detail.document), current = text(record.current_version_id)
+    const currentVersion = this.version(detail, id, kind, current)
+    // Version metadata/download remains available independently of index readiness and extraction output reads.
+    const document = { ...normalizeDocument(record, []), ...(currentVersion.file_name ? { fileName: text(currentVersion.file_name) } : {}) }
+    const versions: DocumentVersion[] = []
+    const entries = rows(detail.versions).sort((a, b) => number(b.version_number) - number(a.version_number))
+    for (let offset = 0; offset < entries.length; offset += 4) {
+      versions.push(...await Promise.all(entries.slice(offset, offset + 4).map(async entry => {
+        const version = this.version(detail, id, kind, text(entry.id))
+        const runs = version.source_kind === 'file' ? await this.extractionRuns(id, text(version.id), kind) : []
+        return { id: text(version.id), number: number(version.version_number), title: text(version.title), sourceKind: version.source_kind === 'manual' ? 'manual' as const : 'file' as const,
+          fileName: text(version.file_name), mediaType: text(version.media_type), byteSize: number(version.byte_size), sha256: text(version.sha256), createdAt: text(version.created_at),
+          isCurrent: text(version.id) === current, extraction: runs[0] ? extractionView(runs[0]) : null }
+      })))
+    }
+    return { document, versions }
+  }
+
+  async readVersionText(id: string, kind: RagDocumentKind, versionId: string, expectedTextSha256?: string): Promise<RagDocumentText> {
+    if (expectedTextSha256 && !/^[a-f0-9]{64}$/i.test(expectedTextSha256)) throw new RagError('历史文字校验值无效。', 422, 'invalid_text_sha256')
+    const detail = await this.detail(id, kind), version = this.version(detail, id, kind, versionId)
+    const document = { ...normalizeDocument(object(detail.document), []), versionId: text(version.id), title: text(version.title), fileName: text(version.file_name) }
+    const matches = (content: string) => !expectedTextSha256 || createHash('sha256').update(content).digest('hex') === expectedTextSha256.toLowerCase()
+    if (version.source_kind === 'manual') {
+      const content = text(version.extracted_text); assertUsableText(content)
+      if (!matches(content)) throw new RagError('历史版本文字与当时冻结的内容不一致。', 409, 'historical_text_mismatch')
+      return { document, text: content, versionId: text(version.id) }
+    }
+    const runs = await this.extractionRuns(id, text(version.id), kind)
+    const proven = runs.filter(run => run.status === 'succeeded' && text(run.version_id).toLowerCase() === text(version.id).toLowerCase() && text(run.document_id).toLowerCase() === id.toLowerCase() && text(run.source_sha256).toLowerCase() === text(version.sha256).toLowerCase())
+    let found: { content: string; runId: string } | undefined
+    for (const run of proven) {
+      let content: string
+      try { content = await this.outputText(text(run.id)) }
+      catch (error) { if (error instanceof RagError && ['source_text_empty', 'source_text_unreadable'].includes(error.code)) continue; throw error }
+      if (!matches(content)) continue
+      if (found && found.content !== content) throw new RagError('该历史版本存在不同的提取结果，请通过对应任务核对当时冻结的内容。', 409, 'historical_text_ambiguous')
+      found = { content, runId: text(run.id) }
+      if (expectedTextSha256) break
+    }
+    if (!found) throw new RagError('无法核对这个版本的成功提取文字，当前版本不会代替历史原文。', 409, 'historical_text_unavailable')
+    return { document, text: found.content, versionId: text(version.id), extractionRunId: found.runId }
+  }
+
+  async downloadVersion(id: string, kind: RagDocumentKind, versionId: string): Promise<{ data: Buffer; filename: string; mime: string }> {
+    const detail = await this.detail(id, kind), version = this.version(detail, id, kind, versionId), expectedSize = number(version.byte_size)
+    if (!expectedSize || expectedSize > 10 * 1024 * 1024 || !/^[a-f0-9]{64}$/i.test(text(version.sha256))) throw new RagError('原件信息不完整，未开始下载。', 502, 'invalid_document_file')
+    const response = await this.send(`${collection(kind)}/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/download`)
+    if (!response.ok || !response.body) { await response.body?.cancel(); throw new RagError('该历史原件不可下载或无权读取。', response.ok ? 502 : response.status, 'document_download_failed') }
+    const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0
+    for (;;) {
+      const value = await reader.read(); if (value.done) break
+      size += value.value.length
+      if (size > expectedSize) { await reader.cancel(); throw new RagError('原件大小校验未通过。', 502, 'invalid_document_file') }
+      chunks.push(value.value)
+    }
+    const data = Buffer.concat(chunks)
+    if (size !== expectedSize || createHash('sha256').update(data).digest('hex') !== text(version.sha256).toLowerCase()) throw new RagError('原件内容校验未通过。', 502, 'invalid_document_file')
+    return { data, filename: text(version.file_name) || `${text(version.title, kind)}-v${number(version.version_number)}.txt`, mime: version.source_kind === 'manual' ? 'text/plain; charset=utf-8' : text(version.media_type, 'application/octet-stream') }
+  }
+
+  async uploadVersion(id: string, kind: RagDocumentKind, file: Blob, filename: string, input: RagVersionWrite): Promise<RagDocument> {
+    if (!file.size || file.size > 10 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(filename)) throw new RagError('请选择不超过 10 MiB 的 PDF 或 DOCX。', 422, 'invalid_document_file')
+    const form = new FormData(); form.set('file', file, filename); form.set('title', input.title); form.set('idempotency_key', input.requestKey); form.set('expected_revision', String(input.expectedRevision))
+    if (kind === 'job') form.set('company', input.company ?? '')
+    const mutation = await this.data(`${collection(kind)}/${encodeURIComponent(id)}/${kind === 'resume' ? 'versions' : 'file-versions'}`, { form })
+    return this.indexMutation(mutation, input.requestKey)
+  }
+
+  async textVersion(id: string, kind: RagDocumentKind, content: string, input: RagVersionWrite): Promise<RagDocument> {
+    assertUsableText(content)
+    if (kind === 'resume') return this.uploadVersion(id, kind, new Blob([correctedTextDocx(content)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), 'user-corrected.docx', input)
+    const mutation = await this.data(`${collection(kind)}/${encodeURIComponent(id)}`, { method: 'PUT', json: { title: input.title, company: input.company ?? '', location: '', text: content, expected_revision: input.expectedRevision, idempotency_key: input.requestKey } })
+    return this.indexMutation(mutation, input.requestKey)
+  }
+
+  private async indexMutation(mutation: NativeObject, requestKey: string): Promise<RagDocument> {
+    const document = normalizeDocument(object(mutation.document), []), version = object(mutation.version)
+    if (document.versionId !== version.id) throw new RagError('这次操作已保存为历史版本，当前资料又有更新，请刷新后核对。', 409, 'version_changed')
+    if (version.source_kind === 'manual') {
+      assertUsableText(text(version.extracted_text))
+      return this.publish(document, undefined, jobOperationKey(requestKey, 'version-index'))
+    }
+    return this.indexFile(document, requestKey)
+  }
+
+  async reprocess(id: string, kind: RagDocumentKind, versionId: string, expectedRevision: number, requestKey: string, extractionRunId?: string): Promise<RagDocument> {
+    const detail = await this.detail(id, kind), version = this.version(detail, id, kind, versionId), document = normalizeDocument(object(detail.document), [])
+    if (document.versionId !== versionId || document.revision !== expectedRevision) throw new RagError('资料版本已变化，请刷新后再处理。', 409, 'version_changed')
+    if (version.source_kind === 'manual') { assertUsableText(text(version.extracted_text)); return this.publish(document, undefined, jobOperationKey(requestKey, 'reprocess-index')) }
+    let runId = extractionRunId
+    if (runId) {
+      const run = await this.data(`/career/extractions/${encodeURIComponent(runId)}`)
+      if (run.document_id !== id || run.version_id !== versionId || run.document_kind !== kind) throw new RagError('解析记录不属于这个版本。', 404, 'extraction_not_found')
+      const retried = await this.data(`/career/extractions/${encodeURIComponent(runId)}/retry`, { json: { idempotency_key: jobOperationKey(requestKey, 'extraction-retry') } })
+      runId = text(retried.id)
+    } else {
+      const runs = await this.extractionRuns(id, versionId, kind), latest = runs[0]
+      if (latest?.status === 'succeeded') {
+        try { await this.outputText(text(latest.id)); runId = text(latest.id) }
+        catch (error) {
+          if (!(error instanceof RagError) || !['source_text_empty', 'source_text_unreadable'].includes(error.code)) throw error
+          runId = await this.parse(document, jobOperationKey(requestKey, 'extraction-start'))
+        }
+      }
+      else if (latest && activeExtractions.has(text(latest.status))) runId = text(latest.id)
+      else if (latest && failedExtractions.has(text(latest.status))) throw new RagError('这次失败需要明确选择重试，或上传/校正成新版本。', 409, 'extraction_retry_required')
+      else runId = await this.parse(document, jobOperationKey(requestKey, 'extraction-start'))
+    }
+    await this.waitExtraction(runId)
+    return this.publish(document, runId, jobOperationKey(requestKey, 'reprocess-index'))
+  }
+
   private async extractionRuns(id: string, versionId: string, kind: RagDocumentKind): Promise<NativeObject[]> {
-    const page = await this.request(`${collection(kind)}/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/extractions`)
-    return rows(page.data)
+    return this.all(`${collection(kind)}/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/extractions`)
   }
 
   private async outputText(runId: string): Promise<string> {
@@ -231,6 +374,10 @@ export class RagClient {
 
   private async documentState(record: NativeObject, sources: NativeObject[], detail?: NativeObject): Promise<DocumentState> {
     let document = normalizeDocument(record, sources)
+    if (detail) {
+      const version = rows(detail.versions).find(item => item.id === document.versionId)
+      if (version?.source_kind === 'file' && version.file_name) document = { ...document, fileName: text(version.file_name) }
+    }
     if (document.kind === 'job') {
       const current = detail ?? await this.detail(document.id, document.kind)
       document = normalizeDocument(object(current.document), sources)
@@ -281,9 +428,13 @@ export class RagClient {
     const path = `${collection(document.kind)}/${encodeURIComponent(document.id)}/versions/${encodeURIComponent(document.versionId)}/extractions`
     const run = await this.data(path, { json: { idempotency_key: key } })
     const runId = text(run.id)
+    await this.waitExtraction(runId)
+    return runId
+  }
+  private async waitExtraction(runId: string): Promise<void> {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const current = await this.data(`/career/extractions/${encodeURIComponent(runId)}`)
-      if (current.status === 'succeeded') { await this.outputText(runId); return runId }
+      if (current.status === 'succeeded') { await this.outputText(runId); return }
       if (failedExtractions.has(text(current.status))) throw extractionFailure(current)
       if (!activeExtractions.has(text(current.status))) throw new RagError('资料服务返回了无法核对的解析状态，请稍后重试。', 502, 'invalid_rag_response')
       await new Promise(resolve => setTimeout(resolve, 500))
@@ -292,6 +443,8 @@ export class RagClient {
   }
 
   private async publish(document: RagDocument, extractionRunId?: string, idempotencyKey: string = randomUUID()): Promise<RagDocument> {
+    const record = object((await this.detail(document.id, document.kind)).document)
+    if (record.current_version_id !== document.versionId) throw new RagError('当前资料已有新版本，本次未将旧版作为当前资料处理。', 409, 'version_changed')
     await this.data('/career/knowledge/sources', { json: {
       document_kind: document.kind, document_id: document.id, version_id: document.versionId,
       ...(extractionRunId ? { extraction_run_id: extractionRunId } : {}),
@@ -300,6 +453,7 @@ export class RagClient {
     const deadline = Date.now() + 10000
     for (let attempt = 0; attempt < 20; attempt++) {
       const current = await this.document(document.id, document.kind)
+      if (current.versionId !== document.versionId) throw new RagError('资料版本在处理期间已变化，请刷新后核对。', 409, 'version_changed')
       if (current.status === 'ready') return current
       if (current.status === 'failed' || Date.now() >= deadline) break
       // Publication may enqueue indexing; only read its durable state, never publish it again.
@@ -308,29 +462,30 @@ export class RagClient {
     throw new RagError('原件已保存，但个人检索索引尚未就绪。', 503, 'index_not_ready')
   }
 
-  async uploadResume(file: Blob, title: string, filename = 'resume.pdf'): Promise<RagDocument> {
+  async uploadResume(file: Blob, title: string, filename = 'resume.pdf', requestKey: string = randomUUID()): Promise<RagDocument> {
     if (file.size > 10 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(filename)) {
       throw new RagError('请上传不超过 10 MB 的 PDF 或 DOCX 简历。', 422, 'invalid_resume_file')
     }
     const form = new FormData()
     form.set('title', title)
-    form.set('idempotency_key', randomUUID())
+    form.set('idempotency_key', requestKey)
     form.set('file', file, filename)
     const mutation = await this.data('/career/resumes', { form })
-    const document = normalizeDocument(object(mutation.document), [])
-    return this.indexFile(document)
+    return this.indexMutation(mutation, requestKey)
   }
 
   private async indexFile(document: RagDocument, requestKey?: string): Promise<RagDocument> {
     try {
       if (requestKey) {
         const existing = await this.document(document.id, document.kind)
+        if (existing.versionId !== document.versionId) throw new RagError('这次原件操作对应旧版本，当前资料已有更新，请核对历史。', 409, 'version_changed')
         if (existing.status === 'ready') return existing
       }
       const runId = await this.parse(document, requestKey ? jobOperationKey(requestKey, 'job-file-parse') : undefined)
       return await this.publish(document, runId, requestKey ? jobOperationKey(requestKey) : undefined)
     } catch (cause) {
       if (!(cause instanceof RagError)) throw cause
+      if (cause.code === 'version_changed') throw cause
       return { ...document, status: cause.code === 'extraction_pending' ? 'processing' : 'failed', error: cause.message }
     }
   }
@@ -345,7 +500,7 @@ export class RagClient {
     form.set('idempotency_key', requestKey)
     form.set('file', file, filename)
     const mutation = await this.data('/career/jobs/files', { form })
-    return this.indexFile({ ...normalizeDocument(object(mutation.document), []), fileName: filename }, requestKey)
+    return { ...await this.indexMutation(mutation, requestKey), fileName: filename }
   }
 
   async downloadJobFile(id: string) {
@@ -383,26 +538,31 @@ export class RagClient {
     const mutation = await this.data('/career/jobs', { json: {
       title: input.title, text: input.text, company: input.company ?? '', location: '', idempotency_key: idempotencyKey ?? randomUUID(),
     } })
+    if (mutation.version && object(mutation.version).id !== object(mutation.document).current_version_id) throw new RagError('原操作已保留为历史版本，请刷新当前资料。', 409, 'version_changed')
     const document = normalizeDocument(object(mutation.document), [])
     try {
       if (idempotencyKey) {
         const existing = await this.document(document.id, 'job')
+        if (existing.versionId !== document.versionId) throw new RagError('原操作对应的岗位版本已变更，请核对历史。', 409, 'version_changed')
         if (existing.status === 'ready') return existing
       }
       return await this.publish(document, undefined, idempotencyKey ? jobOperationKey(idempotencyKey) : undefined)
     }
     catch (cause) {
       if (!(cause instanceof RagError)) throw cause
+      if (cause.code === 'version_changed') throw cause
       return { ...document, status: 'failed', error: cause.message }
     }
   }
 
   async deleteDocument(id: string, kind: RagDocumentKind): Promise<void> {
-    const current = await this.document(id, kind)
-    if (current.policyId && current.generation) {
-      await this.data(`/career/knowledge/sources/${encodeURIComponent(current.policyId)}?expected_generation=${current.generation}`, { method: 'DELETE' })
+    const detail = await this.detail(id, kind), record = object(detail.document)
+    this.version(detail, id, kind, text(record.current_version_id))
+    for (const source of await this.sources()) {
+      if (source.authority !== 'authorized' || !source.source || text(object(source.source).document_id).toLowerCase() !== id.toLowerCase()) continue
+      await this.data(`/career/knowledge/sources/${encodeURIComponent(text(source.policy_id))}?expected_generation=${number(source.generation)}`, { method: 'DELETE' })
     }
-    await this.request(`${collection(kind)}/${encodeURIComponent(id)}?expected_revision=${current.revision}`, { method: 'DELETE' })
+    await this.request(`${collection(kind)}/${encodeURIComponent(id)}?expected_revision=${number(record.revision)}`, { method: 'DELETE' })
   }
 
   async search(query: string, selections: RagSelection[] = []): Promise<RagSearchResult> {
@@ -438,4 +598,11 @@ function normalizeHit(hit: NativeObject, sources: Map<string, NativeObject>): Ra
     title: text(sources.get(policyId)?.title, '个人资料'), text: text(evidence.quote), score: number(hit.score),
     source: { policyId, generation: number(hit.generation), versionId: text(basis.version_id), start, end, basis, evidence },
   }
+}
+
+function extractionView(run: NativeObject): DocumentExtraction {
+  const status = text(run.status)
+  if (!['queued', 'running', 'succeeded', 'failed', 'cancelled', 'timed_out'].includes(status)) throw new RagError('解析记录状态无法核对。', 502, 'invalid_rag_response')
+  return { id: text(run.id), status: status as DocumentExtraction['status'], attempt: number(run.attempt), createdAt: text(run.created_at),
+    retryable: !!run.error && object(run.error).retryable === true, error: failedExtractions.has(status) ? extractionFailure(run).message : null }
 }

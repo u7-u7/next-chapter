@@ -66,7 +66,7 @@ export function catalogWhere(query: OpportunityQuery): { sql: string; values: un
   }
   if (query.location !== undefined) add('o.china_locations @> ARRAY[?]::text[]', query.location)
   if (query.availability && query.availability !== 'all') add(`${effectiveAvailabilitySql()}=?`, query.availability)
-  if (query.savedOnly) clauses.push('b.owner IS NOT NULL')
+  if (query.savedOnly) clauses.push("b.owner IS NOT NULL AND b.state='ready' AND b.document_id IS NOT NULL")
   return { sql: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values }
 }
 
@@ -244,7 +244,7 @@ export class OpportunityStore {
   async overview(owner: string): Promise<OpportunityOverview> {
     // Only public facts are shared. A bookmark count is always read for this owner, including on cache hits.
     const metadata = await publicMetadata(this.database)
-    const saved = await this.database.query<{ saved: string }>(`SELECT count(*) AS saved FROM job_assistant.opportunity_bookmarks b JOIN job_assistant.opportunities o ON o.id=b.opportunity_id WHERE b.owner=$1 AND ${chinaScopeSql()}`, [owner])
+    const saved = await this.database.query<{ saved: string }>(`SELECT count(*) AS saved FROM job_assistant.opportunity_bookmarks b JOIN job_assistant.opportunities o ON o.id=b.opportunity_id WHERE b.owner=$1 AND b.state='ready' AND b.document_id IS NOT NULL AND ${chinaScopeSql()}`, [owner])
     return { total: metadata.total, active: metadata.active, companies: metadata.companies, saved: Number(saved.rows[0]?.saved ?? 0), sources: structuredClone(metadata.sources) }
   }
 

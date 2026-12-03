@@ -3,25 +3,31 @@ import cookie from '@fastify/cookie'
 import multipart from '@fastify/multipart'
 import { z } from 'zod'
 import { config } from './config.js'
-import { ownerId, pool } from './db.js'
+import { ownerId, pool, transaction } from './db.js'
 import { AppError } from './errors.js'
 import { RagClient, RagError } from './rag/client.js'
 import type { User } from '../../shared/contracts.js'
 import { createCustomProvider, updateCustomProvider, deleteCustomProvider, discoverProviderModels, getSettings, putCredential, putPreferences } from './settings.js'
 import { providerDefinitionSchema } from './provider-config.js'
 import { activityCounts, approve, deleteApplication, getApplication, getApproved, getSession, listApplications, listApproved, listSessions, saveApplication, applicationInputSchema } from './store.js'
+import { registerTemplateDraftRoutes } from './template-drafts.js'
+import { registerDocumentVersionRoutes } from './document-version-routes.js'
+import { listTaskHistory, listSessionHistory, deleteSession } from './workspace-history.js'
+import { getRewriteReview } from './rewrite-review.js'
 import { registerJobFileRoutes } from './application-job-files.js'
+import { loadTask } from './ai/repository.js'
 import { AiService } from './ai/service.js'
 import { exportApproved } from './exports.js'
 import * as opportunities from './opportunities/store.js'
 import { readOpportunityDetail } from './opportunities/read.js'
-import { joinOpportunity, recordOpportunityApplication, invalidateSavedDocument } from './opportunities/join.js'
+import { joinOpportunity, recordOpportunityApplication, invalidateSavedDocumentWithClient } from './opportunities/join.js'
 import { getResumeTemplate } from '../../shared/resume-templates.js'
 
 interface Actor { owner: string; user: User; rag: RagClient }
 declare module 'fastify' { interface FastifyRequest { actor: Actor | null } }
 const modelKind = z.enum(['resume', 'job'])
 const idSchema = z.string().uuid()
+const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20), beforeId: z.uuid().optional() })
 const preferenceSchema = z.object({ expectedRevision: z.number().int().min(0), providerId: z.string(), modelId: z.string(), allowAi: z.boolean(), dailyLimit: z.number().int().min(0).max(10000) }).strict()
 const opportunityQuerySchema = z.object({
   // Legacy country query is accepted but cannot widen the fixed China work-location scope.
@@ -173,15 +179,34 @@ export async function createApp() {
   app.get('/api/documents/:id/text', request => actor(request).rag.readText(idSchema.parse(param(request)), modelKind.parse(query(request).kind)))
   app.delete('/api/documents/:id', async (request, reply) => {
     const current = actor(request), id = idSchema.parse(param(request)), kind = modelKind.parse(query(request).kind)
-    await current.rag.document(id, kind)
+    const deletion = [current.owner, id, kind]
+    const pending = await pool.query('SELECT 1 FROM job_assistant.pending_document_deletions WHERE owner=$1 AND document_id=$2 AND kind=$3', deletion)
+    if (!pending.rowCount) {
+      await current.rag.assertDocumentOwnership(id, kind)
+      await pool.query('INSERT INTO job_assistant.pending_document_deletions(owner,document_id,kind) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', deletion)
+    }
     const active = await pool.query<{ id: string }>("SELECT id FROM job_assistant.tasks WHERE owner=$1 AND status IN ('queued','running') AND input->'documentIds' @> $2::jsonb", [current.owner, JSON.stringify([id])])
     for (const task of active.rows) await ai.cancel(current.owner, task.id)
-    await current.rag.deleteDocument(id, kind)
-    if (kind === 'job') await invalidateSavedDocument(current.owner, id)
-    await pool.query(`DELETE FROM job_assistant.approved WHERE owner=$1 AND (resume_id=$2 OR task_id IN
-      (SELECT id FROM job_assistant.tasks WHERE owner=$1 AND input->'documentIds' @> $3::jsonb))`, [current.owner, id, JSON.stringify([id])])
-    await pool.query("UPDATE job_assistant.tasks SET output='',citations='[]',error='引用的资料已删除。',updated_at=now() WHERE owner=$1 AND input->'documentIds' @> $2::jsonb", [current.owner, JSON.stringify([id])])
-    await pool.query('DELETE FROM job_assistant.sessions WHERE owner=$1 AND document_ids @> $2::jsonb', [current.owner, JSON.stringify([id])])
+    try { await current.rag.deleteDocument(id, kind) }
+    catch (error) { if (!(error instanceof RagError && error.status === 404)) throw error }
+    await transaction(async db => {
+      const parameters = [current.owner, JSON.stringify([id])]
+      if (kind === 'resume') {
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [current.owner + ':template-source:' + id])
+        await db.query('DELETE FROM job_assistant.template_drafts WHERE owner=$1 AND resume_id=$2', [current.owner,id])
+      }
+      // Serialize with approval and task completion before removing derived copies.
+      await db.query(`UPDATE job_assistant.tasks SET status='cancelled',output='',citations='[]',error='引用的资料已删除。',
+        input=input-'sourcePins',updated_at=now() WHERE owner=$1 AND input->'documentIds' @> $2::jsonb`, parameters)
+      await db.query(`DELETE FROM job_assistant.approved WHERE owner=$1 AND (resume_id=$3 OR task_id IN
+        (SELECT id FROM job_assistant.tasks WHERE owner=$1 AND input->'documentIds' @> $2::jsonb))`, [...parameters,id])
+      await db.query('DELETE FROM job_assistant.sessions WHERE owner=$1 AND document_ids @> $2::jsonb', parameters)
+      if (kind === 'job') {
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['job-document:' + current.owner + ':' + id])
+        await invalidateSavedDocumentWithClient(db, current.owner, id)
+      }
+      await db.query('DELETE FROM job_assistant.pending_document_deletions WHERE owner=$1 AND document_id=$2 AND kind=$3', deletion)
+    })
     return reply.status(204).send()
   })
   app.post('/api/rag/search', async request => {
@@ -194,15 +219,36 @@ export async function createApp() {
     return rag.search(body.query, selected.filter(document => document.status === 'ready').flatMap(document => document.policyId && document.generation ? [{ policyId: document.policyId, generation: document.generation }] : []))
   })
   app.get('/api/sessions', async request => ({ sessions: await listSessions(actor(request).owner, z.enum(['chat', 'interview']).optional().parse(query(request).kind)) }))
+  app.get('/api/sessions/history', request => {
+    const input = historyQuery.extend({ kind: z.enum(['chat', 'interview']) }).strict().parse(query(request))
+    return listSessionHistory(actor(request).owner, input.kind, input)
+  })
+  app.delete('/api/sessions/:id', async (request, reply) => {
+    const { expectedUpdatedAt } = z.object({ expectedUpdatedAt: z.iso.datetime({ offset: true }) }).strict().parse(request.body)
+    await deleteSession(actor(request).owner, idSchema.parse(param(request)), expectedUpdatedAt)
+    return reply.status(204).send()
+  })
+  app.get('/api/ai/tasks', request => {
+    const input = historyQuery.extend({ kind: z.enum(['chat','rewrite','interview','review']).optional() }).strict().parse(query(request))
+    return listTaskHistory(actor(request).owner, input)
+  })
+  app.get('/api/ai/tasks/:id/rewrite-review', request => {
+    const current = actor(request)
+    return getRewriteReview(current.owner, idSchema.parse(param(request)), current.rag)
+  })
   app.get('/api/sessions/:id', request => getSession(actor(request).owner, idSchema.parse(param(request))))
   app.post('/api/ai/tasks', request => ai.create(actor(request), z.object({ kind: z.enum(['chat', 'rewrite', 'interview', 'review']), message: z.string().trim().min(1).max(12000), documentIds: z.array(z.string().uuid()).max(10), sessionId: z.string().uuid().optional(), idempotencyKey: z.string().min(8).max(128), expectedPreferencesRevision: z.number().int().min(0), expectedProviderRevision: z.number().int().min(0) }).strict().parse(request.body)))
   app.get('/api/ai/tasks/:id', request => ai.get(actor(request).owner, idSchema.parse(param(request))))
   app.post('/api/ai/tasks/:id/cancel', request => ai.cancel(actor(request).owner, idSchema.parse(param(request))))
+  app.get('/api/approved/:id', request => getApproved(actor(request).owner, idSchema.parse(param(request))))
   app.get('/api/approved', async request => ({ versions: await listApproved(actor(request).owner, idSchema.parse(query(request).resumeId)) }))
   app.post('/api/approved', async request => {
-    const body = z.object({ resumeId: z.string().uuid(), taskId: z.string().uuid(), title: z.string().trim().min(1).max(120), content: z.string().trim().min(1).max(100000) }).strict().parse(request.body)
-    await actor(request).rag.document(body.resumeId, 'resume')
-    return approve(actor(request).owner, body)
+    const body = z.object({ clientId: z.uuid().optional(), resumeId: z.uuid(), taskId: z.uuid(), title: z.string().trim().min(1).max(120), content: z.string().min(1).max(100000).refine(value => !!value.trim()) }).strict().parse(request.body)
+    const current = actor(request), task = await loadTask(current.owner, body.taskId)
+    const pins = task.input.sourcePins ?? []
+    if (task.kind !== 'rewrite' || task.status !== 'succeeded' || !pins.some(pin => pin.kind === 'resume' && pin.id === body.resumeId)) throw new AppError(409, 'not_approvable', '请从这份简历已完成的改写建议中确认保存。')
+    await Promise.all(pins.map(pin => current.rag.assertDocumentOwnership(pin.id, pin.kind)))
+    return approve(current.owner, body)
   })
   app.get('/api/approved/:id/export', async (request, reply) => {
     const value = await getApproved(actor(request).owner, idSchema.parse(param(request)))
@@ -229,11 +275,13 @@ export async function createApp() {
     return saveApplication(current.owner, body, idSchema.parse(param(request)), expectedRevision, id => current.rag.assertJobOwnership(id))
   })
   app.delete('/api/applications/:id', async (request, reply) => { await deleteApplication(actor(request).owner, idSchema.parse(param(request))); return reply.status(204).send() })
+  registerTemplateDraftRoutes(app, actor)
+  registerDocumentVersionRoutes(app, request => actor(request).rag)
   registerJobFileRoutes(app, request => actor(request).rag)
   app.get('/api/dashboard', async request => {
     const { owner, rag } = actor(request)
-    const [resumes, jobs, counts, sessions] = await Promise.all([rag.listDocuments('resume'), rag.listDocuments('job'), activityCounts(owner), listSessions(owner)])
-    return { resumeCount: resumes.length, jobCount: jobs.length, ...counts, recentSessions: sessions.slice(0, 5) }
+    const [resumeCount, jobCount, counts, recentSessions] = await Promise.all([rag.countDocuments('resume'), rag.countDocuments('job'), activityCounts(owner), listSessions(owner, undefined, 5)])
+    return { resumeCount, jobCount, ...counts, recentSessions }
   })
   app.addHook('onClose', async () => { await ai.close(); await pool.end() })
   return app

@@ -17,7 +17,7 @@ export interface Opportunity {
   fetchedAt: string | null; snapshotAt: string | null; firstSeenAt: string; lastSeenAt: string; updatedAt: string
   bookmark: OpportunityBookmark | null
 }
-export interface OpportunityDetail extends Opportunity { description: string; requirements: string }
+export interface OpportunityDetail extends Opportunity { description: string; requirements: string; documentStatus?: 'stored' | 'processing' | 'ready' | 'failed' }
 export interface OpportunityQuery {
   // country is legacy input only; the public catalog always applies the China work-location scope.
   q?: string; country?: string; location?: string; company?: string; category?: string; recruitmentType?: RecruitmentType

@@ -21,7 +21,9 @@ const navigation = [
   { to: '/interview', name: 'interview', text: '模拟面试', icon: AudioLines },
 ]
 watch(() => route.fullPath, () => { const wasOpen = menuOpen.value; menuOpen.value = false; if (wasOpen) nextTick(() => document.getElementById('main-content')?.focus()) })
+let accountEpoch = 0
 async function authenticated(user: User) {
+  accountEpoch++
   setUser(user)
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
   await router.replace(redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.startsWith('/login') ? redirect : '/')
@@ -29,18 +31,20 @@ async function authenticated(user: User) {
 async function logout() {
   if (logoutBusy.value) return
   logoutBusy.value = true; logoutError.value = ''
-  try { await api('/api/auth/logout', { method: 'POST' }); setUser(null); await router.replace('/login') }
+  try { await api('/api/auth/logout', { method: 'POST' }); accountEpoch++; setUser(null); await router.replace('/login') }
   catch (error) { logoutError.value = errorMessage(error) }
   finally { logoutBusy.value = false }
 }
-function expired() { setUser(null); void router.replace({ path: '/login', query: { redirect: route.fullPath } }) }
+function expired() { accountEpoch++; setUser(null); void router.replace({ path: '/login', query: { redirect: route.fullPath } }) }
 async function accountChanged() {
+  const epoch = ++accountEpoch
   setUser(null, false)
   try {
     const result = await api<{ user: User | null }>('/api/auth/me')
+    if (epoch !== accountEpoch) return
     setUser(result.user, false)
     if (!result.user) await router.replace('/login')
-  } catch { await router.replace('/login') }
+  } catch { if (epoch === accountEpoch) await router.replace('/login') }
 }
 function openMenu() { menuOpen.value = true; nextTick(() => sidebar.value?.querySelector<HTMLAnchorElement>('a')?.focus()) }
 function closeMenu() { menuOpen.value = false; nextTick(() => menuButton.value?.focus()) }

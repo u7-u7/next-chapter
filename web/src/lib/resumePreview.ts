@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'vue'
-import { getResumeBlockStyle, parseResumeMarkdown, type ResumeBlock, type ResumeLayout } from '../../../shared/resume-templates'
+import { getResumeBlockStyle, parseResumeMarkdown, type ResumeBlock, type ResumeLayout } from '../../../shared/resume-templates.js'
 
 export const resumeSample = `# 你的姓名
 求职方向：填写目标岗位 ｜ 城市：填写所在地

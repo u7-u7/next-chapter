@@ -1,4 +1,5 @@
-"""Exercise a disposable Compose installation, including a restart with persisted data."""
+"""Exercise a disposable Compose installation with synthetic data and no model key."""
+import hashlib
 import http.cookiejar
 import io
 import json
@@ -6,63 +7,172 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import urllib.error
 import urllib.request
+import uuid
 import zipfile
+from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[2]
 PORT = next(line.split("=", 1)[1] for line in (ROOT / ".runtime/local/stack.env").read_text().splitlines()
             if line.startswith("NC_LOCAL_PORT="))
 BASE = "http://127.0.0.1:" + PORT
-client = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-scope = ""
 
 
-def api(path, data=None, content_type="application/json", method=None):
-    headers = {"Origin": BASE}
-    if scope:
-        headers["X-User-Scope"] = scope
-    if data is not None:
-        headers["Content-Type"] = content_type
-        if not isinstance(data, bytes):
-            data = json.dumps(data).encode()
-    req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
-    with client.open(req, timeout=100) as res:
-        return json.load(res) if res.status != 204 else None
+class Session:
+    def __init__(self):
+        self.client = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.scope = ""
+
+    def request(self, path, data=None, content_type="application/json", method=None, binary=False, expected=200):
+        headers = {"Origin": BASE}
+        if self.scope:
+            headers["X-User-Scope"] = self.scope
+        if data is not None:
+            headers["Content-Type"] = content_type
+            if not isinstance(data, bytes):
+                data = json.dumps(data).encode()
+        req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+        try:
+            response = self.client.open(req, timeout=100)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response as res:
+            assert res.status == expected, (method or ("POST" if data is not None else "GET"), path, res.status, expected)
+            if expected >= 400 or expected == 204:
+                return None
+            if binary:
+                assert "attachment" in res.headers.get("Content-Disposition", ""), path
+                return res.read()
+            return json.load(res)
+
+    def register(self):
+        credentials = {"email": "clone-" + secrets.token_hex(8) + "@example.test", "password": "Test" + secrets.token_hex(12)}
+        user = self.request("/api/auth/register", {**credentials, "name": "开源验收"})["user"]
+        self.scope = f"{user['tenantId']}:{user['id']}"
+        return credentials, user
 
 
-def sample_docx():
-    # A small valid OOXML document assembled only from synthetic text.
+def sample_docx(text):
+    # A valid OOXML original assembled only from synthetic text; no fixture downloads.
     file = io.BytesIO()
     with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
         archive.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-        archive.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>合成简历。负责 quickstart 数据检索与质量评估。使用结构化数据验证搜索范围和交付结果。</w:t></w:r></w:p></w:body></w:document>')
+        archive.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>' + escape(text) + '</w:t></w:r></w:p></w:body></w:document>')
     return file.getvalue()
 
 
-def upload():
+def upload(session, original):
     boundary = "NextChapter" + secrets.token_hex(12)
     start = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="sample.docx"\r\n'
              'Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n').encode()
-    return api("/api/documents", start + sample_docx() + f"\r\n--{boundary}--\r\n".encode(),
-               "multipart/form-data; boundary=" + boundary)
+    return session.request("/api/documents", start + original + f"\r\n--{boundary}--\r\n".encode(),
+                           "multipart/form-data; boundary=" + boundary)
+
+
+def document_path(document):
+    return "/api/documents/" + document["id"]
+
+
+def assert_private_lists(session, documents, draft_id):
+    for kind in ["resume", "job"]:
+        own = session.request("/api/documents?kind=" + kind)["documents"]
+        assert {doc["id"] for doc in own} == {doc["id"] for doc in documents if doc["kind"] == kind}, kind
+    assert [draft["id"] for draft in session.request("/api/template-drafts")["drafts"]] == [draft_id]
+
+
+def run():
+    session = Session()
+    credentials, user = session.register()
+    original = sample_docx("合成简历。负责 quickstart 数据检索与质量评估。原始版本标记 oldversion。")
+    job = session.request("/api/jobs", {"title": "验收岗位", "company": "示例企业", "text": "负责 quickstart 关键词检索、数据质量分析以及交付验证。原始岗位 oldversion。"})
+    resume = upload(session, original)
+    frozen = []
+    for doc in [job, resume]:
+        path, kind = document_path(doc), doc["kind"]
+        assert doc["status"] == "ready", (kind, doc["status"])
+        assert session.request("/api/rag/search", {"query": "quickstart", "documentIds": [doc["id"]]})["hits"], kind
+        versions = session.request(path + "/versions?kind=" + kind)["versions"]
+        assert len(versions) == 1 and versions[0]["isCurrent"], kind
+        first = versions[0]
+        old_text = session.request(path + "/versions/" + first["id"] + "/text?kind=" + kind)["text"]
+        digest = hashlib.sha256(old_text.encode()).hexdigest()
+        text_path = path + "/versions/" + first["id"] + "/text?kind=" + kind + "&sha256=" + digest
+        assert session.request(text_path)["text"] == old_text
+        session.request(text_path.rsplit("=", 1)[0] + "=" + "0" * 64, expected=409)
+        file_path = path + "/versions/" + first["id"] + "/download?kind=" + kind
+        downloaded = session.request(file_path, binary=True)
+        assert hashlib.sha256(downloaded).hexdigest() == first["sha256"], kind
+        if kind == "resume":
+            assert downloaded == original, "uploaded DOCX original changed"
+        corrected_text = "合成资料新版本。quickstart currentversion，仅用于冷启动验收。"
+        correction = {"title": doc["title"], "text": corrected_text, "expectedRevision": doc["revision"],
+                      "requestKey": str(uuid.uuid4()), "confirmIndex": True}
+        current = session.request(path + "/text-versions?kind=" + kind, correction)
+        assert current["revision"] > doc["revision"] and current["versionId"] != first["id"], kind
+        assert current["status"] == "ready", (kind, current["status"])
+        assert "currentversion" in session.request(path + "/text?kind=" + kind)["text"], kind
+        assert session.request(text_path)["text"] == old_text, "historical text followed current version"
+        assert session.request(file_path, binary=True) == downloaded, "historical original changed"
+        versions = session.request(path + "/versions?kind=" + kind)["versions"]
+        assert len(versions) == 2 and sum(version["isCurrent"] for version in versions) == 1, kind
+        frozen.append((current, text_path, old_text, file_path, downloaded))
+    documents = [item[0] for item in frozen]
+    print("PASS: registration, DOCX parsing, job storage, scoped search, versions, frozen text and exact originals", flush=True)
+
+    draft_id = str(uuid.uuid4())
+    draft_path = "/api/template-drafts/" + draft_id
+    draft_body = {"title": "合成模板草稿", "templateId": "plain-paper", "content": "# 合成候选人\n\n只用于私有草稿持久化验收。",
+                  "expectedRevision": 0, "resumeId": None, "approvedId": None}
+    draft = session.request(draft_path, draft_body, method="PUT")
+    assert draft["revision"] == 1 and draft["content"] == draft_body["content"]
+    assert session.request(draft_path, draft_body, method="PUT")["revision"] == 1, "identical retry duplicated draft revision"
+    assert_private_lists(session, documents, draft_id)
+    stranger = Session()
+    stranger.register()
+    assert stranger.request("/api/template-drafts")["drafts"] == []
+    for doc in documents:
+        path, kind = document_path(doc), doc["kind"]
+        assert stranger.request("/api/documents?kind=" + kind)["documents"] == []
+        stranger.request(path + "/text?kind=" + kind, expected=404)
+        stranger.request(path + "/versions?kind=" + kind, expected=404)
+    stranger.request(draft_path, expected=404)
+    stranger.request(draft_path, {"expectedRevision": 1}, method="DELETE", expected=409)
+    assert session.request(draft_path)["content"] == draft_body["content"]
+    print("PASS: private draft save/retry, own lists and second-account isolation", flush=True)
+
+    subprocess.run([sys.executable, "scripts/local.py", "stop"], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "scripts/local.py", "up"], cwd=ROOT, check=True)
+    assert session.request("/api/auth/login", credentials)["user"]["id"] == user["id"]
+    assert_private_lists(session, documents, draft_id)
+    for doc, text_path, old_text, file_path, downloaded in frozen:
+        path, kind = document_path(doc), doc["kind"]
+        assert "currentversion" in session.request(path + "/text?kind=" + kind)["text"], kind
+        assert session.request(text_path)["text"] == old_text, kind
+        assert session.request(file_path, binary=True) == downloaded, kind
+        assert len(session.request(path + "/versions?kind=" + kind)["versions"]) == 2, kind
+    assert session.request(draft_path)["content"] == draft_body["content"]
+    continued_body = {**draft_body, "expectedRevision": 1, "templateId": "terracotta-editorial", "content": draft_body["content"] + "\n\n重启后继续编辑。"}
+    continued = session.request(draft_path, continued_body, method="PUT")
+    assert continued["revision"] == 2 and continued["content"] == continued_body["content"]
+    session.request(draft_path, {**continued_body, "expectedRevision": 1, "content": "过期保存不可覆盖"}, method="PUT", expected=409)
+    assert session.request(draft_path)["content"] == continued_body["content"]
+    print("PASS: restart persistence, historical originals, private draft reopen/continue and stale-save conflict", flush=True)
+
+    session.request(draft_path, {"expectedRevision": continued["revision"]}, method="DELETE", expected=204)
+    session.request(draft_path, expected=404)
+    for doc in documents:
+        path, kind = document_path(doc), doc["kind"]
+        session.request(path + "?kind=" + kind, method="DELETE", expected=204)
+        session.request(path + "/versions?kind=" + kind, expected=404)
+    for kind in ["resume", "job"]:
+        assert session.request("/api/documents?kind=" + kind)["documents"] == []
+    assert session.request("/api/template-drafts")["drafts"] == []
+    assert session.request("/api/settings")["usage"]["requests"] == 0
+    assert stranger.request("/api/settings")["usage"]["requests"] == 0
+    print("PASS: own deletion, empty lists and zero model requests", flush=True)
 
 
 if __name__ == "__main__":
-    credentials = {"email": "clone-" + secrets.token_hex(8) + "@example.test", "password": "Test" + secrets.token_hex(12)}
-    user = api("/api/auth/register", {**credentials, "name": "开源验收"})["user"]
-    scope = f"{user['tenantId']}:{user['id']}"
-    job = api("/api/jobs", {"title": "验收岗位", "company": "示例企业", "text": "负责 quickstart 关键词检索、数据质量分析以及交付验证。"})
-    resume = upload()
-    for doc in [job, resume]:
-        assert doc["status"] == "ready", (doc["kind"], doc["status"])
-        assert api("/api/rag/search", {"query": "quickstart", "documentIds": [doc["id"]]})["hits"]
-    subprocess.run([sys.executable, "scripts/local.py", "stop"], cwd=ROOT, check=True)
-    subprocess.run([sys.executable, "scripts/local.py", "up"], cwd=ROOT, check=True)
-    assert api("/api/auth/login", credentials)["user"]["id"] == user["id"]
-    for doc in [job, resume]:
-        path = "/api/documents/" + doc["id"]
-        assert "quickstart" in api(path + "/text?kind=" + doc["kind"])["text"]
-        api(path + "?kind=" + doc["kind"], method="DELETE")
-    assert api("/api/settings")["usage"]["requests"] == 0
-    print("PASS: registration, login, DOCX parsing, job storage, private search and persistence across restart")
+    run()

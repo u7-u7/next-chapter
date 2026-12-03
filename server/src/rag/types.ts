@@ -68,3 +68,4 @@ export interface RagJobInput {
   text: string
   company?: string
 }
+export interface RagVersionWrite { title: string; company?: string; expectedRevision: number; requestKey: string }

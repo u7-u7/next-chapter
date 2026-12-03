@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { RagClient, RagError } from '../src/rag/client.js'
+import { createHash } from 'node:crypto'
+import { correctedTextDocx } from '../src/rag/manual-docx.js'
 
 function fixture() {
   const documentId = '00000000-0000-4000-8000-000000000123'
@@ -19,7 +21,7 @@ function fixture() {
     let data: unknown
     const failed = state.dependencyFailure && path.endsWith(state.dependencyFailure)
     if (failed) return new Response(JSON.stringify({ success: false, error: { code: 'unavailable' } }), { status: 503 })
-    if (path === '/api/v1/career/resumes' && options?.method === 'POST') data = { document: record() }
+    if (path === '/api/v1/career/resumes' && options?.method === 'POST') data = { document: record(), version: { id: state.currentVersion, source_kind: 'file' } }
     else if (path === '/api/v1/career/resumes') data = [record()]
     else if (path === `/api/v1/career/resumes/${documentId}`) data = { document: record(), versions: [{ id: state.currentVersion, source_kind: 'file', extraction_status: 'not_started' }] }
     else if (path.endsWith('/extractions') && options?.method === 'POST') data = run()
@@ -130,6 +132,116 @@ test('dependency failures propagate instead of being converted to a successful r
     f.state.status = 'succeeded'; f.state.published = true; f.state.dependencyFailure = '/output'
     await assert.rejects(f.client().document(f.documentId, 'resume'), error => error instanceof RagError && error.status === 503)
   } finally { f.restore() }
+})
+
+test('metadata count uses the native total without loading sources, extraction state or original text', async () => {
+  const original = globalThis.fetch, paths: string[] = []
+  globalThis.fetch = async input => { const url = new URL(String(input)); paths.push(url.pathname + url.search); return new Response(JSON.stringify({ success: true, total: 87, data: [{ id: 'one' }] })) }
+  try { assert.equal(await new RagClient('http://controlled.invalid', 'synthetic').countDocuments('resume'), 87); assert.deepEqual(paths, ['/api/v1/career/resumes?limit=1&offset=0']) }
+  finally { globalThis.fetch = original }
+})
+
+test('metadata count without a total reads every metadata page; source listing continues beyond the former 200 limit', async () => {
+  const original = globalThis.fetch, offsets: number[] = [], sourceOffsets: number[] = []
+  const policies = Array.from({ length: 205 }, (_, i) => ({ policy_id: 'policy-' + i, generation: 1, authority: 'authorized', index_state: 'published', source: { document_id: i === 204 ? 'job' : 'other-' + i, version_id: 'version' } }))
+  globalThis.fetch = async input => {
+    const url = new URL(String(input)), offset = Number(url.searchParams.get('offset') ?? 0), limit = Number(url.searchParams.get('limit') ?? 100)
+    let data: unknown, total: number | undefined
+    if (url.pathname.endsWith('/resumes')) { offsets.push(offset); data = Array.from({ length: Math.min(limit, Math.max(0, 201 - offset)) }, (_, i) => ({ id: String(offset + i) })) }
+    else if (url.pathname.endsWith('/knowledge/sources')) { assert.ok(limit <= 20, 'native policy pagination permits at most 20 rows'); sourceOffsets.push(offset); data = policies.slice(offset, offset + limit); total = policies.length }
+    else if (url.pathname.endsWith('/jobs/job')) data = { document: { id: 'job', kind: 'job', current_version_id: 'version', revision: 1 }, versions: [{ id: 'version', source_kind: 'manual', extracted_text: 'Owned private text.' }] }
+    else throw Error('Unexpected metadata route')
+    return new Response(JSON.stringify({ success: true, data, total }))
+  }
+  try {
+    const client = new RagClient('http://controlled.invalid', 'synthetic')
+    assert.equal(await client.countDocuments('resume'), 201); assert.deepEqual(offsets, [0, 0, 100, 200])
+    assert.equal((await client.document('job', 'job')).status, 'ready'); assert.deepEqual(sourceOffsets, Array.from({ length: 11 }, (_, index) => index * 20))
+  } finally { globalThis.fetch = original }
+})
+
+test('historical file text is selected by exact version, source hash and frozen text SHA instead of current/latest output', async () => {
+  const original = globalThis.fetch, outputs: string[] = [], sha = (value: string) => createHash('sha256').update(value).digest('hex')
+  const doc = 'doc', old = 'old-version', current = 'new-version', sourceSha = sha('raw-original')
+  globalThis.fetch = async input => {
+    const path = new URL(String(input)).pathname; let data: unknown
+    if (path.endsWith('/resumes/doc')) data = { document: { id: doc, kind: 'resume', current_version_id: current, revision: 2 }, versions: [{ id: old, document_id: doc, source_kind: 'file', sha256: sourceSha, title: 'Old original' }, { id: current, source_kind: 'file' }] }
+    else if (path.endsWith('/extractions')) data = [{ id: 'wrong-version', version_id: current, document_id: doc, source_sha256: sourceSha, status: 'succeeded' }, ...['first', 'pinned'].map(id => ({ id, document_id: doc, version_id: old, source_sha256: sourceSha, status: 'succeeded' }))]
+    else if (path.endsWith('/output')) { const id = path.split('/').at(-2) ?? ''; outputs.push(id); data = { markdown: id === 'pinned' ? 'Frozen exact text' : 'Other parser output' } }
+    else throw Error('Unexpected history route')
+    return new Response(JSON.stringify({ success: true, data, total: Array.isArray(data) ? data.length : undefined }))
+  }
+  try {
+    const client = new RagClient('http://controlled.invalid', 'synthetic'), result = await client.readVersionText(doc, 'resume', old, sha('Frozen exact text'))
+    assert.equal(result.versionId, old); assert.equal(result.document.versionId, old); assert.equal(result.text, 'Frozen exact text'); assert.equal(result.extractionRunId, 'pinned')
+    assert.ok(!outputs.includes('wrong-version'))
+    await assert.rejects(client.readVersionText(doc, 'resume', old), error => error instanceof RagError && error.code === 'historical_text_ambiguous')
+    await assert.rejects(client.readVersionText(doc, 'resume', old, sha('Not stored')), error => error instanceof RagError && error.code === 'historical_text_unavailable')
+  } finally { globalThis.fetch = original }
+})
+
+test('historical manual text and downloads remain bound to the selected owned version and verified bytes', async () => {
+  const original = globalThis.fetch, bytes = Buffer.from('Old manual source'), digest = createHash('sha256').update(bytes).digest('hex')
+  let corrupt = false, denied = false
+  globalThis.fetch = async input => {
+    const path = new URL(String(input)).pathname
+    if (denied) return new Response(JSON.stringify({ success: false }), { status: 404 })
+    if (path.endsWith('/download')) { assert.ok(path.includes('/old/download')); return new Response(corrupt ? 'corrupt content' : bytes) }
+    return new Response(JSON.stringify({ success: true, data: { document: { id: 'job', kind: 'job', revision: 2, current_version_id: 'current' }, versions: [{ id: 'old', document_id: 'job', source_kind: 'manual', title: 'Old', extracted_text: bytes.toString(), byte_size: bytes.length, sha256: digest }, { id: 'current', source_kind: 'manual', extracted_text: 'Current content' }] } }))
+  }
+  try {
+    const client = new RagClient('http://controlled.invalid', 'synthetic')
+    assert.equal((await client.readVersionText('job', 'job', 'old', digest)).text, bytes.toString())
+    assert.deepEqual((await client.downloadVersion('job', 'job', 'old')).data, bytes)
+    corrupt = true; await assert.rejects(client.downloadVersion('job', 'job', 'old'), error => error instanceof RagError && error.code === 'invalid_document_file')
+    denied = true; await assert.rejects(client.readVersionText('job', 'job', 'old'), error => error instanceof RagError && error.status === 404)
+  } finally { globalThis.fetch = original }
+})
+
+test('manual correction DOCX bytes are deterministic and preserve special characters without executable XML', () => {
+  const value = '人工校正 <name> & "quotes"\nTypeScript / Go\n保留事实。'
+  assert.deepEqual(correctedTextDocx(value), correctedTextDocx(value))
+  assert.ok(Buffer.from(correctedTextDocx(value)).includes(Buffer.from('&lt;name&gt; &amp; &quot;quotes&quot;')))
+  assert.throws(() => correctedTextDocx('  ')); assert.throws(() => correctedTextDocx('x\u0001'))
+})
+
+test('a replayed old version operation cannot return or publish a newer current version as its result', async () => {
+  const original = globalThis.fetch
+  let detailReads = 0
+  globalThis.fetch = async input => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith('/resumes/doc/versions')) return Response.json({ success: true, data: { document: { id: 'doc', kind: 'resume', revision: 3, current_version_id: 'v3' }, version: { id: 'v2', source_kind: 'file' }, replayed: true } })
+    detailReads++; throw new Error('No newer source should be parsed or published')
+  }
+  try {
+    await assert.rejects(new RagClient('http://controlled.invalid', 'synthetic').uploadVersion('doc', 'resume', new Blob(['synthetic']), 'source.docx', { title: 'synthetic', expectedRevision: 1, requestKey: 'synthetic' }), error => error instanceof RagError && error.code === 'version_changed')
+    assert.equal(detailReads, 0)
+  } finally { globalThis.fetch = original }
+})
+
+test('retry pins its original failed run and stable key, and only publishes after a usable successful replacement output', async () => {
+  const original = globalThis.fetch, retryKeys: string[] = []
+  const document = { id: 'doc', kind: 'resume', current_version_id: 'v1', revision: 1 }
+  let published = false, retries = 0
+  globalThis.fetch = async (input, options) => {
+    const path = new URL(String(input)).pathname; let data: unknown
+    if (path.endsWith('/resumes/doc')) data = { document, versions: [{ id: 'v1', source_kind: 'file' }] }
+    else if (path.endsWith('/extractions/failed')) data = { id: 'failed', document_id: 'doc', document_kind: 'resume', version_id: 'v1', status: 'failed', error: { retryable: true } }
+    else if (path.endsWith('/extractions/failed/retry')) { retries++; retryKeys.push(JSON.parse(String(options?.body)).idempotency_key); data = { id: 'replacement' } }
+    else if (path.endsWith('/extractions/replacement')) data = { id: 'replacement', status: 'succeeded' }
+    else if (path.endsWith('/extractions/replacement/output')) data = { markdown: 'Usable recovered synthetic text.' }
+    else if (path.endsWith('/extractions')) data = [{ id: 'replacement', status: 'succeeded' }]
+    else if (path.endsWith('/knowledge/sources') && options?.method === 'POST') { published = true; data = { policy_id: 'policy' } }
+    else if (path.endsWith('/knowledge/sources')) data = published ? [{ policy_id: 'policy', generation: 1, authority: 'authorized', index_state: 'published', source: { document_id: 'doc', version_id: 'v1', extraction_run_id: 'replacement' } }] : []
+    else throw new Error('Unexpected retry route')
+    return Response.json({ success: true, data, total: Array.isArray(data) ? data.length : undefined })
+  }
+  try {
+    const client = new RagClient('http://controlled.invalid', 'synthetic')
+    assert.equal((await client.reprocess('doc', 'resume', 'v1', 1, 'stable-operation', 'failed')).status, 'ready')
+    assert.equal((await client.reprocess('doc', 'resume', 'v1', 1, 'stable-operation', 'failed')).status, 'ready')
+    assert.equal(retries, 2); assert.equal(retryKeys[0], retryKeys[1])
+  } finally { globalThis.fetch = original }
 })
 
 test('a stable job import recovers an acknowledged-lost publication without another private document or index', async () => {

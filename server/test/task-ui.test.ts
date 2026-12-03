@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
@@ -12,6 +13,7 @@ import ts from 'typescript'
 import type { Session, Task } from '../../shared/contracts.js'
 import * as frontendApi from '../../web/src/lib/api.js'
 import * as format from '../../web/src/lib/format.js'
+import * as rewriteReview from '../../web/src/lib/rewriteReview.js'
 
 const first = '00000000-0000-4000-8000-000000000123'
 const second = '00000000-0000-4000-8000-000000000456'
@@ -47,8 +49,8 @@ function evaluate<T>(script: string, dependencies: Record<string, unknown>): T {
   const exports: Record<string, unknown> = {}
   const compiled = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText
   runInNewContext(compiled, {
-    exports, console, AbortController, DOMException, URL, crypto, setTimeout, clearTimeout,
-    window: { confirm: () => true, dispatchEvent: () => true },
+    exports, console, AbortController, DOMException, URL, URLSearchParams, crypto, setTimeout, clearTimeout,
+    window: { confirm: () => true, dispatchEvent: () => true, addEventListener() {}, removeEventListener() {} },
     require(name: string) {
       if (name in dependencies) return dependencies[name]
       if (name.endsWith('.vue')) return { default: {} }
@@ -70,7 +72,7 @@ function component(path: string, ssr = false): TestComponent {
   const script = ssr ? compiled.content : compiled.content.replace('__expose();', '').replace('return __returned__', '__expose(__returned__); return __returned__')
   const exported = evaluate<{ default: TestComponent }>(script, {
     vue, 'vue-router': routerApi, '@lucide/vue': icons, 'vue/server-renderer': vueSsr,
-    '../lib/api': frontendApi, '../lib/format': format, '../lib/useTask': { useTask: composable() },
+    '../lib/api': frontendApi, '../lib/format': format, '../lib/useTask': { useTask: composable() }, '../lib/rewriteReview': rewriteReview,
   })
   return exported.default
 }
@@ -208,8 +210,13 @@ test('restored rewrite tasks bind their own resume before and after query naviga
   const resumeB = '00000000-0000-4000-8000-000000000102'
   const job = '00000000-0000-4000-8000-000000000103'
   const record = { kind: 'resume', company: '', revision: 1, versionId: 'synthetic-version', createdAt: '2026-12-01', updatedAt: '2026-12-01', status: 'ready' }
+  const frozen = (id: string) => `# SYNTHETIC ${id === first ? 'A' : 'B'}\n\n## 教育背景\n合成学校\n\n## 项目经历\n合成原始职责\n`
   globalThis.fetch = async input => {
     const path = String(input)
+    if (path.endsWith('/rewrite-review')) {
+      const id = path.split('/').at(-2)!, text = frozen(id)
+      return response({ taskId: id, status: 'succeeded', resume: { id: id === first ? resumeA : resumeB, title: '合成冻结简历', versionId: 'synthetic-version', textSha256: createHash('sha256').update(text).digest('hex'), text }, proposal: { format: 'structured', text: text.replace('合成原始职责', '明确的合成职责'), notes: [], reason: null } })
+    }
     if (path.startsWith('/api/ai/tasks/')) {
       const id = path.split('/').at(-1)!
       return response({ ...task(id), output: id === first ? 'SYNTHETIC A' : 'SYNTHETIC B', documentIds: [id === first ? resumeA : resumeB, job] })
@@ -224,14 +231,15 @@ test('restored rewrite tasks bind their own resume before and after query naviga
   const Rewrite = component('web/src/pages/RewritePage.vue'); Rewrite.render = () => null
   const router = routerApi.createRouter({ history: routerApi.createMemoryHistory(), routes: [{ path: '/rewrite', component: Rewrite }] })
   await router.push('/rewrite?task=' + first); await router.isReady()
-  const app = renderer.createApp(Rewrite); app.use(router)
-  const vm = app.mount({}) as vue.ComponentPublicInstance & RewriteControls
+  let vm: (vue.ComponentPublicInstance & RewriteControls) | undefined
+  const app = renderer.createApp({ render: () => vue.h(routerApi.RouterView, null, { default: ({ Component }: { Component: vue.VNode }) => Component ? vue.cloneVNode(Component, { ref: (value: Element | vue.ComponentPublicInstance | null) => { if (value && '$' in value) vm = value as vue.ComponentPublicInstance & RewriteControls } }) : null }) }); app.use(router)
+  app.mount({})
   t.after(() => app.unmount())
-  await settle(() => vm.task?.id === first && vm.boundResumeId === resumeA, 'task-only restoration must discover the real resume A source')
+  await settle(() => vm?.task?.id === first && vm?.boundResumeId === resumeA, 'task-only restoration must discover the real resume A source')
   await router.push(`/rewrite?task=${second}&resume=${resumeB}&job=${job}`)
-  await settle(() => vm.task?.id === second && vm.edited === 'SYNTHETIC B', 'task B should replace the previous suggestions')
-  assert.equal(vm.resumeId, resumeB)
-  assert.equal(vm.boundResumeId, resumeB, 'the approved version must be bound to task B resume, not resume A')
+  await settle(() => vm?.task?.id === second && vm?.edited === frozen(second), 'task B must start with its own frozen original, not automatic AI output')
+  assert.equal(vm?.resumeId, resumeB)
+  assert.equal(vm?.boundResumeId, resumeB, 'the approved version must be bound to task B resume, not resume A')
 })
 
 test('TaskPanel exposes a real retry button when the task has not loaded but its failed read can continue', async () => {
@@ -255,7 +263,7 @@ test('starting a new conversation aborts slow history loading and ignores its la
     }
     if (path.startsWith('/api/documents?')) return response({ documents: [] })
     if (path === '/api/settings') return response({ providers: [], preferences: { providerId: 'deepseek', modelId: 'deepseek-flash', allowAi: false, dailyLimit: 10, revision: 0 }, usage: { requests: 0, remaining: 10 } })
-    if (path === '/api/sessions?kind=chat') return response({ sessions: [] })
+    if (path === '/api/sessions/history?kind=chat') return response({ items: [], nextCursor: null })
     throw new Error('Unexpected conversation request: ' + path)
   }
   t.after(() => { globalThis.fetch = original })

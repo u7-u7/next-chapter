@@ -53,6 +53,7 @@ const currentSource = computed(() => overview.value?.sources.find(source => sour
 const sourceIssues = computed(() => overview.value?.sources.some(source => ['idle', 'partial', 'failed'].includes(source.status) || stale(source.snapshotAt) || stale(source.lastSuccessAt)))
 const bookmark = computed(() => detail.value?.bookmark ?? null)
 const ready = computed(() => bookmark.value?.state === 'ready' && bookmark.value.importedRevision > 0)
+const materialsReady = computed(() => ready.value && detail.value?.documentStatus === 'ready')
 const frozenRevision = computed(() => bookmark.value && bookmark.value.importedRevision > 0 ? bookmark.value.importedRevision : 0)
 const expectedRevision = computed(() => frozenRevision.value || detail.value?.revision || 0)
 const canJoin = computed(() => !!detail.value && !ready.value && !joining.value && !detailReading.value && !joinNeedsRead.value && (detail.value.availability !== 'closed' || frozenRevision.value > 0))
@@ -356,10 +357,11 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
             <h2>求职准备</h2>
             <template v-if="ready">
               <p class="success joined-success" role="status"><Check :size="16"/> 已加入个人求职流程</p>
+              <p v-if="detail.documentStatus && !materialsReady" class="notice">个人岗位仍在你的空间里。打开个人岗位，查看新版本的解析状态或修正原文。</p>
               <div class="ready-links">
                 <RouterLink v-if="bookmark?.documentId" :to="{ path: '/jobs', query: { document: bookmark.documentId } }">查看个人岗位 <ArrowRight :size="16"/></RouterLink>
-                <RouterLink v-if="bookmark?.documentId" :to="{ path: '/rewrite', query: { job: bookmark.documentId } }">按岗位优化简历 <ArrowRight :size="16"/></RouterLink>
-                <RouterLink v-if="bookmark?.documentId" :to="{ path: '/interview', query: { job: bookmark.documentId } }">按岗位练面试 <ArrowRight :size="16"/></RouterLink>
+                <RouterLink v-if="materialsReady && bookmark?.documentId" :to="{ path: '/rewrite', query: { job: bookmark.documentId } }">按岗位优化简历 <ArrowRight :size="16"/></RouterLink>
+                <RouterLink v-if="materialsReady && bookmark?.documentId" :to="{ path: '/interview', query: { job: bookmark.documentId } }">按岗位练面试 <ArrowRight :size="16"/></RouterLink>
                 <RouterLink v-if="bookmark?.applicationId" :to="{ path: '/applications', query: { application: bookmark.applicationId } }">在管理表中跟进 <ArrowRight :size="16"/></RouterLink>
               </div>
               <p v-if="!bookmark?.documentId" class="notice">暂时无法读取个人岗位，请刷新核对。</p>

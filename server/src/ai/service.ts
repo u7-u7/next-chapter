@@ -35,8 +35,8 @@ export class AiService {
     const revision = credential.revision
     credential.apiKey = ''
     const sources = await prepareSources(actor.rag, input.documentIds)
-    if (input.kind === 'rewrite' && !sources.some(source => source.pin.kind === 'resume')) {
-      throw new AppError(422, 'resume_required', '请至少选择一份需要改写的简历。')
+    if (input.kind === 'rewrite' && sources.filter(source => source.pin.kind === 'resume').length !== 1) {
+      throw new AppError(422, 'resume_required', '请为每次改写选择一份简历。')
     }
     this.assertOpen()
     const created = await createTask(actor.owner, { ...input, sourcePins: sources.map(source => source.pin), modelId: preferences.modelId }, preferences, revision)
@@ -161,6 +161,8 @@ function validateInput(input: AiInput): void {
   if ([input.expectedPreferencesRevision, input.expectedProviderRevision].some(value => value !== undefined && (!Number.isSafeInteger(value) || value < 0))) {
     throw new AppError(422, 'invalid_revision', '请刷新并核对当前连接与默认模型配置。')
   }
+  if (input.kind === 'review' && !input.sessionId) throw new AppError(422, 'interview_required', '请选择已回答过问题的模拟面试。')
+  if (input.kind === 'rewrite' && input.sessionId) throw new AppError(422, 'standalone_rewrite', '请在简历优化页面单独发起改写。')
   if (input.kind === 'rewrite' && !input.documentIds.length) throw new AppError(422, 'resume_required', '请先选择需要改写的简历。')
 }
 

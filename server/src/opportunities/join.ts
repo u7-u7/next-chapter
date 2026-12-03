@@ -180,14 +180,13 @@ export class OpportunityJoinService {
 
   private async verifyReady(owner: string, rag: OpportunityRag, receipt: ReceiptRow): Promise<OpportunityJoinResult> {
     if (!receipt.document_id) throw dependencyError()
-    let document: RagDocument
     try {
-      document = await rag.document(receipt.document_id, 'job')
+      await rag.document(receipt.document_id, 'job')
     } catch (error) {
       if (!missingPrivateDocument(error)) throw dependencyError()
       return this.unavailableReady(owner, receipt.document_id)
     }
-    if (document.status !== 'ready') return this.unavailableReady(owner, receipt.document_id)
+    // An existing private document can be re-indexing after a version change. Its saved receipt remains valid.
     const current = await this.database.query<ReceiptRow>(`SELECT *,FALSE AS leased FROM job_assistant.opportunity_bookmarks WHERE owner=$1 AND opportunity_id=$2 AND state='ready' AND document_id=$3`, [owner, receipt.opportunity_id, receipt.document_id])
     if (!current.rows[0]) throw lostClaim()
     return { bookmark: bookmarkView(current.rows[0]), created: false }

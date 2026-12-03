@@ -24,11 +24,12 @@ python3 scripts/local.py up
 
 - 独立登录和注册，每个账号拥有自己的资料空间。
 - 岗位大全只收录工作地点可归入中国的岗位。可直接选常用城市，也可搜索其他城市、按校招/实习/社招和企业来源筛选。加入后可进入个人目标岗位与待投递记录。
-- PDF / DOCX 简历上传、JD 录入、原文查看和个人资料检索。
-- 求职对话、文字模拟面试、多轮追问与复盘。
-- 按简历和岗位生成建议，人工编辑确认后保存批准稿，导出 PDF、DOCX、Markdown。
+- PDF / DOCX 简历和岗位附件、文字 JD、个人资料检索。可以查看历史版本、下载对应原件、校正解析文字或重试解析。
+- 工作台可以找回改写、问答和面试任务。求职对话可以回看引用原文，文字面试支持多轮回答和复盘。
+- 按简历和岗位生成建议，对照任务当时的原文，逐项采用或保留、手动编辑并保存批准稿。旧稿可继续排版，并导出 PDF、DOCX 或 Markdown。
 - 求职管理表。手动收集机会，或从岗位大全加入。收集表记录招聘条件、链接和截止日期，进度表记录从投递、笔试到各轮面试的时间。表格、日历和看板共用同一份私人记录，可关联个人目标岗位或上传 PDF/DOCX 岗位说明。 [收集表](docs/assets/application-collection-desktop.png) · [进度表](docs/assets/application-tracker-desktop.png) · [手机日程](docs/assets/application-agenda-mobile.png)
-- 简历模板库：114 个 CodeCV 目录参考方向、10 套原创版式，搜索/筛选/预览/编辑，可载入个人简历或批准稿并导出 PDF、Word、Markdown。
+- 可从飞书或 Excel 导出的 CSV 导入管理表，预览和映射列后确认。可导出全表或完整筛选结果，同一编号重试会跳过已有记录。
+- 简历模板库：114 个 CodeCV 目录参考方向、10 套原创版式，搜索/筛选/预览/编辑，可载入个人简历或批准稿，保存私人排版草稿并导出 PDF、Word、Markdown。
 - 独立 API Key 页：DeepSeek、OpenAI、Anthropic 模板；自定义名称、地址、协议、Key 和模型，同一厂商可保存多个连接。
 - 主动获取模型或手填 ID，复制公开配置、个人 Key 保存/替换/删除、连接测试；默认模型与每日请求上限单独保存。
 - 真实任务输出、取消、历史恢复、重复提交幂等和私有引用。
@@ -39,7 +40,7 @@ DeepSeek 已使用真实个人 Key 验证。其他预设接入 Pi SDK，但尚�
 
 进入 API Key 设置，点击“添加服务商”，选择官方模板或“自定义连接”，再填写名称、Base URL、协议、个人 Key 和模型。支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages。预设只是填写起点，复制配置不会带出旧 Key。
 
-模型 ID 可以手填，也可主动获取目录；目录接口不可用时仍能保存手填结果。保存连接不测试、不自动切换默认；在下方明确选择默认连接和模型后再使用。Key 可稍后补充；清除 Key 保留连接配置，删除连接则同时删除配置和 Key。修改已有连接的目标或协议，需要重新填写 Key。
+模型 ID 可以手填，也可主动获取目录，按名称或 ID 搜索后加入连接。每条连接最多选 32 个模型。保存连接不测试、不自动切换默认；在下方明确选择默认连接和模型后再使用。Key 可稍后补充；清除 Key 保留连接配置，删除连接则同时删除配置和 Key。修改已有连接的目标或协议，需要重新填写 Key。
 
 [桌面配置表单](docs/assets/custom-provider-desktop.png) · [手机配置表单](docs/assets/custom-provider-mobile.png)。交互参考 [CC Switch 添加供应商](https://github.com/farion1231/cc-switch/blob/main/docs/user-manual/zh/2-providers/2.1-add.md)，实现与数据由本项目独立维护。
 
@@ -129,7 +130,7 @@ PDF 文本映射回归需要 Python 的 `pypdf`。可用 `PDF_VALIDATION_PYTHON=
 
 构建结果位于 `dist/web`。执行 `npm start` 时，BFF 会同时提供已构建的 Web 和 SPA 路由。远程部署需配置 HTTPS、`APP_ORIGIN`，以及需要时的 `HOST` / `PORT`；本项目当前仅完成本地部署验证。
 
-最新真实文件与模板验证见 [真实简历验收](docs/acceptance/2026-12-01-real-resumes.md)，历史验证见 [ACCEPTANCE.md](docs/ACCEPTANCE.md)，HTTP 契约见 [API.md](docs/API.md)。
+已上线页面的逐项验证见[工作区验收](docs/acceptance/2026-12-03-workspace.md)。真实文件与模板验证见 [真实简历验收](docs/acceptance/2026-12-01-real-resumes.md)，历史验证见 [ACCEPTANCE.md](docs/ACCEPTANCE.md)，HTTP 契约见 [API.md](docs/API.md)。
 
 ## 数据与 Key
 

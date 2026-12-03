@@ -4,6 +4,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ChatMessage, Preferences, Task, RagHit as PublicHit } from '../../../shared/contracts.js'
 import type { RagHit } from '../rag/types.js'
 import { pool, transaction } from '../db.js'
+import { canReviewInterview } from '../workspace-history.js'
 import { AppError, notFound } from '../errors.js'
 import type { AgentOutcome, AgentProgress, AiInput, SourcePin, TaskInput, TaskRow } from './types.js'
 
@@ -66,12 +67,13 @@ export async function createTask(owner: string, input: TaskInput, preferences: P
     await guardCredential(db, owner, preferences.providerId, credentialRevision)
     let sessionId: string | null = null
     let history: AgentMessage[] = []
-    if (input.kind !== 'rewrite' || input.sessionId) {
+    if (input.kind !== 'rewrite') {
       const session = await ensureSession(db, owner, input)
       sessionId = session.id
       history = session.pi_messages ?? []
       const busy = await db.query('SELECT id FROM job_assistant.tasks WHERE owner=$1 AND session_id=$2 AND status IN (\'queued\',\'running\') LIMIT 1', [owner, sessionId])
       if (busy.rowCount) throw new AppError(409, 'session_busy', '这个会话已有任务正在进行，请等待完成或先取消。')
+      if (input.kind === 'review' && !await canReviewInterview(db, owner, session.id)) throw new AppError(409, 'interview_answer_required', '回答至少一道面试问题后，就可以复盘本场练习。')
       const message: ChatMessage = { role: 'user', content: input.message, createdAt: new Date().toISOString() }
       await db.query('UPDATE job_assistant.sessions SET messages=$3,updated_at=now() WHERE owner=$1 AND id=$2', [owner, sessionId, JSON.stringify([...session.messages, message])])
     }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus, Search, Table2, ListChecks, Columns3, CalendarDays, Pencil, Trash2, LoaderCircle, RefreshCw, BriefcaseBusiness, CalendarClock, ArrowUpRight, SlidersHorizontal, ChevronDown, ChevronLeft, ChevronRight, BellRing, Clock3, X } from '@lucide/vue'
+import { Plus, Search, Table2, ListChecks, Columns3, CalendarDays, Pencil, Trash2, LoaderCircle, RefreshCw, BriefcaseBusiness, CalendarClock, ArrowUpRight, SlidersHorizontal, ChevronDown, ChevronLeft, ChevronRight, BellRing, Clock3, X, FileUp } from '@lucide/vue'
 import type { Application } from '../../../shared/contracts'
 import { applicationProgressLabels, applicationProgressOrder, applicationStatusFor, examPolicyLabels, milestoneLabels } from '../../../shared/application-tracker'
 import type { MilestoneKey } from '../../../shared/application-tracker'
@@ -9,6 +9,7 @@ import { api, ApiError, errorMessage } from '../lib/api'
 import { isDeadlineSoon, needsFollowUp, nextFollowUp } from '../lib/applicationSchedule'
 import ApplicationEditor from '../components/ApplicationEditor.vue'
 import ApplicationCalendar from '../components/ApplicationCalendar.vue'
+import ApplicationTransfer from '../components/ApplicationTransfer.vue'
 
 const route = useRoute(), router = useRouter()
 type ManagementView = 'collection' | 'progress' | 'calendar' | 'board'
@@ -30,9 +31,10 @@ const applications = ref<Application[]>([]), loading = ref(true), loaded = ref(f
 const view = ref<ManagementView>(viewOptions.find(item => item.id === route.query.view)?.id || 'collection')
 const search = ref(''), progressFilter = ref(''), recruitmentFilter = ref(''), cityFilter = ref(''), industryFilter = ref(''), cohortFilter = ref(''), educationFilter = ref(''), examFilter = ref('')
 const quickView = ref<QuickView>('all'), sort = ref<SortOrder>('updated'), moreFilters = ref(false), page = ref(1), pageSize = ref(25)
+const transferOpen = ref(false), transferBusy = ref(false)
 const editorOpen = ref(false), editing = ref<Application | null>(null), editorEpoch = ref(0), deleting = ref(''), resolvingIntent = ref(false)
 const clock = ref(new Date()), boardLimit = ref<Record<Application['status'], number>>({ saved: 20, applied: 20, interview: 20, offer: 20, closed: 20 })
-const operationsBlocked = computed(() => editorOpen.value || !!deleting.value || resolvingIntent.value)
+const operationsBlocked = computed(() => editorOpen.value || transferOpen.value || !!deleting.value || resolvingIntent.value)
 const dateTimeFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 let alive = true, controller: AbortController | undefined, intentController: AbortController | undefined, clockTimer: ReturnType<typeof setInterval> | undefined, handledIntent = ''
 
@@ -137,7 +139,7 @@ async function clearIntent() {
   await router.replace({ query })
 }
 async function open(item?: Application) {
-  if (editorOpen.value || deleting.value || resolvingIntent.value) return
+  if (editorOpen.value || transferOpen.value || deleting.value || resolvingIntent.value) return
   editing.value = item ? recordSnapshot(item) : null; editorEpoch.value++; editorOpen.value = true; feedback.value = ''; intentError.value = ''
   if (item && route.query.application !== item.id) { handledIntent = item.id; await router.replace({ query: { ...route.query, application: item.id } }) }
 }
@@ -155,7 +157,7 @@ async function onSaved(item: Application, note?: string) {
 }
 async function resolveIntent() {
   const id = route.query.application
-  if (!loaded.value || typeof id !== 'string' || id === handledIntent || editorOpen.value || resolvingIntent.value || deleting.value) return
+  if (!loaded.value || typeof id !== 'string' || id === handledIntent || editorOpen.value || transferOpen.value || resolvingIntent.value || deleting.value) return
   handledIntent = id; intentError.value = ''
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) { intentError.value = '记录链接格式不正确，请从表格中选择一条记录。'; return }
   const item = applications.value.find(row => row.id === id)
@@ -189,6 +191,20 @@ async function load(quiet = false) {
     }
   } finally { if (alive && !request.signal.aborted) { loading.value = false; void resolveIntent() } }
 }
+function transferRecords(records: Application[]) {
+  controller?.abort(); loading.value = false; applications.value = records; loaded.value = true; error.value = ''
+}
+function transferSaved(item: Application) {
+  controller?.abort(); loading.value = false
+  applications.value = applications.value.some(row => row.id === item.id) ? applications.value.map(row => row.id === item.id ? item : row) : [item, ...applications.value]
+  loaded.value = true
+}
+function closeTransfer() { if (!transferBusy.value) { transferOpen.value = false; void load(true) } }
+function toggleTransfer() {
+  if (transferBusy.value || !loaded.value || editorOpen.value || deleting.value || resolvingIntent.value) return
+  if (transferOpen.value) closeTransfer()
+  else { transferOpen.value = true; feedback.value = '' }
+}
 async function remove(item: Application) {
   if (operationsBlocked.value || !window.confirm(`删除「${item.company} · ${item.role}」这条求职记录？此操作无法撤销，关联的岗位资料会保留。`)) return
   deleting.value = item.id; error.value = ''
@@ -215,7 +231,8 @@ onUnmounted(() => { alive = false; controller?.abort(); intentController?.abort(
 
 <template>
   <div class="application-management">
-    <header class="page-header management-header"><div><h1>求职管理表</h1><p>从岗位大全加入或手动收集，集中查看截止日期和各轮面试。</p></div><div class="management-header-actions"><button class="button secondary management-header-refresh" aria-label="刷新求职记录" :disabled="loading || editorOpen" @click="load()"><RefreshCw :size="17" :class="{ spin: loading }"/><span>{{ loading ? '正在刷新' : '刷新记录' }}</span></button><button class="button management-header-add" aria-label="添加求职记录" :disabled="operationsBlocked" @click="open()"><Plus :size="18"/><span class="management-add-full">添加求职记录</span><span class="management-add-short" aria-hidden="true">添加</span></button></div></header>
+    <header class="page-header management-header"><div><h1>求职管理表</h1><p>从岗位大全加入或手动收集，集中查看截止日期和各轮面试。</p></div><div class="management-header-actions"><button class="button secondary management-header-refresh" aria-label="刷新求职记录" :disabled="loading || editorOpen" @click="load()"><RefreshCw :size="17" :class="{ spin: loading }"/><span>{{ loading ? '正在刷新' : '刷新记录' }}</span></button><button type="button" class="button secondary management-transfer-trigger" aria-label="导入或导出求职记录" :aria-expanded="transferOpen" :disabled="loading || !loaded || editorOpen || !!deleting || resolvingIntent || transferBusy" @click="toggleTransfer"><FileUp :size="17"/><span>导入 / 导出</span></button><button class="button management-header-add" aria-label="添加求职记录" :disabled="operationsBlocked" @click="open()"><Plus :size="18"/><span class="management-add-full">添加求职记录</span><span class="management-add-short" aria-hidden="true">添加</span></button></div></header>
+    <ApplicationTransfer v-if="transferOpen" :applications="applications" :filtered="filtered" @close="closeTransfer" @records="transferRecords" @saved="transferSaved" @activity="transferBusy = $event"/>
     <div v-if="loaded" class="management-count-filters" role="group" aria-label="快捷筛选"><button :class="{ active: quickView === 'all' }" :aria-pressed="quickView === 'all'" :disabled="editorOpen" @click="quickView = 'all'">全部 <strong>{{ applications.length }}</strong></button><button :class="{ active: quickView === 'followup' }" :aria-pressed="quickView === 'followup'" :disabled="editorOpen" @click="quickView = quickView === 'followup' ? 'all' : 'followup'">待跟进 <strong>{{ followUpCount }}</strong></button><button :class="{ active: quickView === 'deadline' }" :aria-pressed="quickView === 'deadline'" :disabled="editorOpen" @click="quickView = quickView === 'deadline' ? 'all' : 'deadline'">七天内截止 <strong>{{ deadlineCount }}</strong></button></div>
     <div v-if="error" class="error management-read-error" role="alert"><span>{{ error }}<small v-if="loaded">刷新未完成，仍显示上次读取的记录。</small></span><button class="text-button" :disabled="loading" @click="load()">重新读取</button></div><p v-if="feedback" class="success" role="status">{{ feedback }}</p><p v-if="intentError" class="notice" role="alert">{{ intentError }} <button class="text-button" :disabled="resolvingIntent || editorOpen" @click="retryIntent">重新打开记录</button> <button class="text-button" @click="clearIntent">关闭记录链接</button></p><p v-if="resolvingIntent" class="loading-state" role="status"><LoaderCircle :size="18" class="spin"/>正在打开这条求职记录…</p>
     <nav class="management-views" role="tablist" aria-label="求职管理视图"><button v-for="(option, index) in viewOptions" :id="`applications-tab-${option.id}`" :key="option.id" role="tab" :aria-selected="view === option.id" :tabindex="view === option.id ? 0 : -1" aria-controls="application-management-panel" :disabled="editorOpen" :class="{ active: view === option.id }" @click="selectView(option.id)" @keydown="viewKey($event, index)"><component :is="option.icon" :size="19" :stroke-width="1.6"/>{{ option.label }}</button></nav>
@@ -279,7 +296,7 @@ onUnmounted(() => { alive = false; controller?.abort(); intentController?.abort(
  .management-header p { display: none; }
  .management-header-actions { width: auto; gap: .375rem; }
  .management-header-actions > .button { flex: none; padding-inline: .625rem; min-width: 2.75rem; min-height: 2.75rem; }
- .management-header-refresh > span, .management-add-full { display: none; }
+ .management-header-refresh > span, .management-transfer-trigger > span, .management-add-full { display: none; }
  .management-add-short { display: inline; }
  .management-count-filters { gap: .25rem; margin-bottom: .375rem; }
  .management-count-filters > button { font-size: var(--text-control); padding-inline: .625rem; }

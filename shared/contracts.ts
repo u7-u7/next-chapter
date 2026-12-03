@@ -9,7 +9,7 @@ export interface Provider extends Omit<ProviderDefinition, 'api'> { id: string; 
 export interface Preferences { providerId: string; modelId: string; allowAi: boolean; dailyLimit: number; revision: number }
 export interface Settings { providers: Provider[]; preferences: Preferences; usage: { requests: number; remaining: number } }
 export interface ChatMessage { role: 'user' | 'assistant'; content: string; createdAt: string; citations?: RagHit[] }
-export interface Session { id: string; kind: 'chat' | 'interview'; title: string; documentIds: string[]; messages: ChatMessage[]; updatedAt: string }
+export interface Session { id: string; kind: 'chat' | 'interview'; title: string; documentIds: string[]; messages: ChatMessage[]; updatedAt: string; canReview?: boolean; activeTaskId?: string | null }
 export interface Task { id: string; documentIds?: string[]; kind: 'chat' | 'rewrite' | 'interview' | 'review'; sessionId: string | null; status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'; output: string; error: string | null; citations: RagHit[]; usage?: { input: number; output: number; total: number }; createdAt: string; updatedAt: string }
 export interface ApprovedVersion { id: string; resumeId: string; taskId: string; title: string; content: string; version: number; createdAt: string }
 export interface Application { id: string; company: string; role: string; status: ApplicationStatus; notes: string; nextAt: string | null; tracking: ApplicationTracking; origin: ApplicationOrigin | null; revision: number; createdAt: string; updatedAt: string }
