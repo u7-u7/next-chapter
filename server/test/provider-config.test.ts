@@ -7,6 +7,7 @@ import { providerEndpoint } from '../../shared/provider-endpoints.js'
 import { seal, unseal } from '../src/crypto.js'
 import { connectionModel, modelCollection, selectedModel } from '../src/providers.js'
 import { runAgent } from '../src/ai/runtime.js'
+import { providerResponseError } from '../src/provider-errors.js'
 import {
   creationFingerprint, customProviderId, decodeProviderConfig, encodeProviderConfig,
   mergeProviderUpdate, normalizeDefinition, optionalApiKey, providerConfigPrefix,
@@ -84,6 +85,65 @@ test('known template protocol compatibility survives a proxy hostname without co
   assert.deepEqual(custom.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 })
 
+test('GLM inherits supported thinking levels while preserving the general API endpoint and explicit personal authentication', async () => {
+  const value: ProviderDefinition = { ...definition('https://open.bigmodel.cn/api/paas/v4'), models: [{ id: 'glm-5.3-flash', name: '我的 GLM' }] }
+  const model = connectionModel(id, value, 'glm-5.3-flash')
+  assert.equal(model.reasoning, true)
+  assert.equal(model.baseUrl, value.baseUrl)
+  assert.equal(model.headers, undefined)
+  assert.deepEqual(model.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
+  const received: { url: string; auth: string | null; payload: Record<string, unknown> }[] = []
+  let requestedReasoning: string | undefined
+  const result = await runAgent({
+    model, kind: 'chat', message: 'SYNTHETIC GLM CHECK', history: [], sources: [], controller: new AbortController(),
+    timeoutMs: 5000, requestLimit: 1, maxTokens: 64,
+    credential: async () => ({ apiKey: 'SYNTHETIC-GLM-KEY', revision: 1 }), reserve: async () => {},
+    guard: async () => {}, progress: async () => {}, search: async () => [],
+    stream: (selected, context, options) => {
+      requestedReasoning = options?.reasoning
+      return modelCollection(selected).streamSimple(selected, context, {
+        ...options,
+        fetch: async (input, init) => {
+          const request = new Request(input, init)
+          received.push({ url: request.url, auth: request.headers.get('authorization'), payload: JSON.parse(await request.text()) })
+          return new Response(`data: ${JSON.stringify({ id: 'synthetic-glm', choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+        },
+      })
+    },
+  })
+  assert.equal(result.status, 'succeeded')
+  assert.equal(result.output, 'OK')
+  assert.equal(requestedReasoning, 'low', 'the Agent runtime must preserve the model minimum when converting off to SDK options')
+  assert.equal(received.length, 1)
+  assert.equal(received[0]!.url, 'https://open.bigmodel.cn/api/paas/v4/chat/completions')
+  assert.equal(received[0]!.auth, 'Bearer SYNTHETIC-GLM-KEY')
+  assert.deepEqual(received[0]!.payload.thinking, { type: 'enabled', clear_thinking: false })
+  assert.equal(received[0]!.payload.reasoning_effort, 'low', 'GLM models that cannot disable thinking must use their lowest supported level')
+  assert.equal(received[0]!.payload.max_tokens, 64)
+  assert.ok(!JSON.stringify(received[0]!.payload).includes('SYNTHETIC-GLM-KEY'))
+  for (const baseUrl of ['https://proxy.example.com/v1', 'https://open.bigmodel.cn.example.com/api/paas/v4']) {
+    const unrelated = connectionModel(id, { ...value, baseUrl }, 'glm-5.3-flash')
+    assert.equal(unrelated.reasoning, false)
+    assert.equal(unrelated.thinkingLevelMap, undefined)
+  }
+})
+
+test('provider failures expose safe classifications without reflecting upstream messages or credentials', async () => {
+  for (const [status, code] of [[400, 'provider_request'], [401, 'provider_auth'], [402, 'provider_balance'], [403, 'provider_permission'], [404, 'provider_not_found'], [429, 'provider_rate_limit'], [503, 'provider_service']] as const) {
+    const response = new Response(JSON.stringify({ error: { code: 'unknown', message: 'SYNTHETIC-RAW-KEY private upstream data' } }), { status })
+    const error = await providerResponseError(response, 'https://open.bigmodel.cn/api/paas/v4')
+    assert.equal(error.code, code)
+    assert.ok(!error.message.includes('SYNTHETIC'))
+    assert.ok(!error.message.includes('private upstream data'))
+  }
+  const response = () => new Response(JSON.stringify({ error: { code: '1113', message: 'SYNTHETIC-RAW-KEY' } }), { status: 429 })
+  const balance = await providerResponseError(response(), 'https://open.bigmodel.cn/api/paas/v4')
+  assert.equal(balance.code, 'provider_balance')
+  assert.match(balance.message, /Coding Plan/)
+  assert.ok(!balance.message.includes('SYNTHETIC'))
+  assert.equal((await providerResponseError(response(), 'https://other.example.com/v1')).code, 'provider_rate_limit', 'vendor-specific codes must not override another provider')
+})
+
 function event(response: ServerResponse, name: string | undefined, value: unknown) {
   if (name) response.write(`event: ${name}\n`)
   response.write(`data: ${JSON.stringify(value)}\n\n`)
@@ -138,6 +198,11 @@ test('actual Pi SDK streams all three custom HTTP protocols through the bounded 
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     received.push({ path: request.url ?? '', auth: request.headers.authorization, apiKey: typeof request.headers['x-api-key'] === 'string' ? request.headers['x-api-key'] : undefined, body: Buffer.concat(chunks).toString() })
+    if (request.url?.startsWith('/rate-limited/')) {
+      response.writeHead(429, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ error: { message: 'SYNTHETIC-RAW-KEY private upstream data' } }))
+      return
+    }
     response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
     if (request.url?.endsWith('/chat/completions')) completions(response)
     else if (request.url?.endsWith('/responses')) responses(response)
@@ -182,6 +247,13 @@ test('actual Pi SDK streams all three custom HTTP protocols through the bounded 
     assert.ok(results.every(result => result.status === 'succeeded'))
     assert.equal(received.find(request => request.path === '/alice/v1/chat/completions')?.auth, 'Bearer SYNTHETIC-ALICE')
     assert.equal(received.find(request => request.path === '/bob/v1/chat/completions')?.auth, 'Bearer SYNTHETIC-BOB')
+    const rejected = await runConnection(definition(`${base}/rate-limited/v1`), 'SYNTHETIC-RATE-LIMIT-KEY')
+    assert.equal(rejected.status, 'failed')
+    assert.equal(rejected.reserved, 1)
+    assert.match(rejected.error ?? '', /频率或配额/)
+    assert.ok(!JSON.stringify(rejected).includes('SYNTHETIC-RAW-KEY'))
+    assert.ok(!JSON.stringify(rejected).includes('private upstream data'))
+    assert.equal(received.filter(request => request.path === '/rate-limited/v1/chat/completions').length, 1, 'a rejected billable request must not be retried')
     assert.equal(upgrades, 0, 'custom Responses must stay on HTTP SSE rather than opening WebSocket')
   } finally {
     if (original.origin === undefined) delete process.env.APP_ORIGIN; else process.env.APP_ORIGIN = original.origin
@@ -221,6 +293,7 @@ test('explicit model discovery uses each protocol endpoint and never exposes a f
     await assert.rejects(discoverProviderModels('synthetic-owner', { baseUrl: base + '/reject/v1', api: 'openai-completions', apiKey: 'SYNTHETIC-RAW-KEY' }), error => {
       assert.ok(error instanceof Error)
       assert.match(error.message, /手工填写模型/)
+      assert.match(error.message, /Key.*正确、过期或已撤销/)
       assert.ok(!error.message.includes('SYNTHETIC-RAW-KEY'))
       return true
     })

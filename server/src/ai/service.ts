@@ -139,7 +139,10 @@ export class AiService {
     try {
       const result = await runAgent({
         model: credential.model, kind: 'chat', message: '这是一次用户主动发起的 API 连接测试，请只回复 OK，不要调用工具。',
-        history: [], sources: [], controller, timeoutMs: 30_000, requestLimit: 1, maxTokens: 64,
+        history: [], sources: [], controller,
+        // Always-thinking models share their response budget with reasoning.
+        timeoutMs: credential.model.thinkingLevelMap?.off === null ? 60_000 : 30_000,
+        requestLimit: 1, maxTokens: credential.model.thinkingLevelMap?.off === null ? 1024 : 64,
         credential: () => resolveCredential(owner, provider, revision), reserve: () => reserveRequest(owner, false),
         guard: async () => {}, search: async () => [], progress: async () => {},
       })

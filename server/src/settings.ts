@@ -7,6 +7,7 @@ import { seal, unseal } from './crypto.js'
 import { AppError, conflict, notFound } from './errors.js'
 import { connectionModel, providerPresets, selectedModel } from './providers.js'
 import { providerFetch, validateProviderUrl } from './provider-transport.js'
+import { providerResponseError } from './provider-errors.js'
 import {
   creationFingerprint, customProviderId, decodeProviderConfig, encodeProviderConfig, isCustomProvider,
   mergeProviderUpdate, normalizeDefinition, optionalApiKey, unavailableConfiguration, providerDefinitionSchema,
@@ -221,7 +222,7 @@ export async function discoverProviderModels(owner: string, body: ProviderDiscov
   } else if (apiKey) headers.Authorization = `Bearer ${apiKey}`
   try {
     const response = await providerFetch(providerEndpoint(requested.baseUrl, requested.api, 'models'), { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(15_000) })
-    if (!response.ok) { await response.body?.cancel(); throw discoveryFailed() }
+    if (!response.ok) throw await providerResponseError(response, requested.baseUrl)
     const payload: unknown = await response.json()
     return { models: discoveredModels(payload) }
   } catch (error) {

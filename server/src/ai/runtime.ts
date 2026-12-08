@@ -1,11 +1,12 @@
 import { Agent, type AgentMessage, type AgentTool, type StreamFn } from '@earendil-works/pi-agent-core'
-import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai'
+import { clampThinkingLevel, type Api, type AssistantMessage, type Model } from '@earendil-works/pi-ai'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import { Type } from '@sinclair/typebox'
 import { AppError } from '../errors.js'
 import { modelCollection } from '../providers.js'
 import { isCustomProvider } from '../provider-config.js'
 import { providerFetch } from '../provider-transport.js'
+import { providerResponseError } from '../provider-errors.js'
 import type { RagHit } from '../rag/types.js'
 import type { AgentOutcome, AgentProgress, AiInput, PreparedSource } from './types.js'
 
@@ -119,9 +120,16 @@ class AgentRuntime {
       this.requests += 1
       const models = modelCollection(model)
       const stream = this.options.stream ?? models.streamSimple.bind(models)
+      const reasoning = clampThinkingLevel(model, 'off')
       return await stream(model, context, {
         ...options, apiKey: credential.apiKey, maxRetries: 0, timeoutMs: 90_000,
-        ...(isCustomProvider(model.provider) ? { fetch: providerFetch, transport: 'sse' as const } : {}),
+        ...(reasoning === 'off' ? {} : { reasoning }),
+        fetch: async (input, init) => {
+          const response = await (isCustomProvider(model.provider) ? providerFetch : fetch)(input, init)
+          if (!response.ok) { this.failure = await providerResponseError(response, model.baseUrl); throw this.failure }
+          return response
+        },
+        ...(isCustomProvider(model.provider) ? { transport: 'sse' as const } : {}),
         maxTokens: this.options.maxTokens ?? 3072, cacheRetention: 'none',
         signal: options?.signal ? AbortSignal.any([options.signal, this.options.controller.signal]) : this.options.controller.signal,
       })

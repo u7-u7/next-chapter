@@ -16,6 +16,9 @@ interface Controls {
   settings: Settings; draft: Preferences; defaultModelMissing: boolean; draftModelMissing: boolean
   savePreferences(): Promise<void>
   editorSaved(provider: Provider, reconciled: boolean): void
+  templates: Provider[]
+  chooseTemplate(provider: Provider): void
+  urlGuidance: ReturnType<typeof providerUi.connectionUrlGuidance>
 }
 async function mount(filename: string, props: Record<string, unknown>, api: (path: string, init?: RequestInit) => Promise<unknown>) {
   const { descriptor } = parse(readFileSync(new URL(filename, import.meta.url), 'utf8'), { filename })
@@ -37,6 +40,35 @@ async function mount(filename: string, props: Record<string, unknown>, api: (pat
 }
 const provider = (): Provider => ({ id: 'custom-84f7cc5c-d2bf-40b9-b652-7b909576f668', name: '合成测试连接', api: 'openai-completions', baseUrl: 'https://relay.example.com/v1', custom: true, configured: true, enabled: true, revision: 1, updatedAt: null, models: [{ id: 'model-a', name: 'Model A' }, { id: 'model-b', name: 'Model B' }] })
 const settings = (): Settings => ({ providers: [provider()], preferences: { providerId: provider().id, modelId: 'model-a', allowAi: true, dailyLimit: 20, revision: 1 }, usage: { requests: 4, remaining: 16 } })
+
+test('the GLM template fills the general API address, protocol and model in one selection', async t => {
+  const f = await mount('../../web/src/components/ProviderEditor.vue', { presets: [] }, async () => { throw new Error('No request expected') }); t.after(f.close)
+  const glm = f.vm.templates.find(template => template.id === 'zhipu-api-template')
+  assert.ok(glm)
+  f.vm.chooseTemplate(glm)
+  assert.equal(f.vm.definition.baseUrl, 'https://open.bigmodel.cn/api/paas/v4')
+  assert.equal(f.vm.definition.api, 'openai-completions')
+  assert.equal(f.vm.definition.models[0]?.id, 'glm-5.3-flash')
+  assert.equal(f.vm.canSave, true)
+  assert.match(f.vm.urlGuidance?.message ?? '', /独立的 API 额度/)
+  assert.equal(f.vm.urlGuidance?.suggestedBaseUrl, undefined)
+  f.vm.definition.baseUrl = 'https://open.bigmodel.cn/'
+  assert.match(f.vm.urlGuidance?.message ?? '', /根地址/)
+  assert.equal(f.vm.urlGuidance?.suggestedBaseUrl, 'https://open.bigmodel.cn/api/paas/v4')
+})
+
+test('GLM guidance explains Coding Plan endpoints and incorrect protocols without changing another provider', () => {
+  for (const path of ['/api/coding/paas/v4', '/api/anthropic', '/api/v1']) {
+    const guidance = providerUi.connectionUrlGuidance(`https://open.bigmodel.cn${path}`, 'openai-completions')
+    assert.match(guidance?.message ?? '', /Coding Plan.*编码工具/)
+    assert.equal(guidance?.suggestedBaseUrl, 'https://open.bigmodel.cn/api/paas/v4')
+  }
+  const anthropic = providerUi.connectionUrlGuidance('https://open.bigmodel.cn/api/anthropic', 'anthropic-messages')
+  assert.match(anthropic?.message ?? '', /Coding Plan/)
+  assert.equal(anthropic?.suggestedBaseUrl, undefined)
+  assert.match(providerUi.connectionUrlGuidance('https://open.bigmodel.cn/api/paas/v4', 'openai-responses')?.message ?? '', /Chat Completions/)
+  assert.equal(providerUi.connectionUrlGuidance('https://other.example.com/api/coding/paas/v4', 'openai-completions'), null)
+})
 
 test('editing only URL spelling or a trailing slash does not require re-entering a saved Key', async t => {
   const f = await mount('../../web/src/components/ProviderEditor.vue', { initial: provider(), presets: [] }, async () => { throw new Error('No request expected') }); t.after(f.close)
