@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": "..", "noEmit": false },
+  "include": ["src/**/*.ts", "../shared/**/*.ts", "../scripts/sync-opportunities.ts", "../scripts/migrate-opportunities.ts"]
+}

@@ -56,7 +56,7 @@ async function fixture(t: TestContext, options: Options = {}) {
   }
   const file = 'web/src/pages/RewritePage.vue', { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
   const source = compileScript(descriptor, { id: 'rewrite-ui' }).content.replace('__expose();', '').replace('return __returned__', '__expose(__returned__); return __returned__')
-  const dependencies: Record<string, unknown> = { vue, '@lucide/vue': icons, 'vue-router': routerApi, '../lib/api': { api, ApiError, errorMessage: (error: unknown) => error instanceof Error ? error.message : '合成读取错误', downloadFile: async () => {} }, '../lib/format': { formatDate: (value: string) => value }, '../lib/rewriteReview': reviewTools, '../lib/useTask': { useTask } }
+  const dependencies: Record<string, unknown> = { vue, '@lucide/vue': icons, 'vue-router': routerApi, '../lib/api': { api, ApiError, errorMessage: (error: unknown) => error instanceof Error ? error.message : '合成读取错误', downloadFile: async () => {} }, '../lib/format': { formatDate: (value: string) => value }, '../lib/aiIntent': { takeIntent: () => undefined }, '../lib/rewriteReview': reviewTools, '../lib/useTask': { useTask } }
   const exports: { default?: vue.Component & { render?: () => null } } = {}
   runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText, { exports, console, AbortController, URL, crypto: { randomUUID }, window: { confirm: () => confirm, addEventListener() {}, removeEventListener() {} }, require(name: string) { if (name in dependencies) return dependencies[name]; if (name.endsWith('.vue')) return { default: {} }; throw new Error(name) } })
   assert.ok(exports.default); exports.default.render = () => null

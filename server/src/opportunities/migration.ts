@@ -41,4 +41,8 @@ export async function applyOpportunityMigration(database: OpportunityDatabase, r
     }
     if (!done || rebuildLocations) await backfillLocations(client)
   })
+  await inTransaction(database, async client => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('job_assistant:opportunities:migration:005',0))")
+    await client.query(await readFile(new URL('../../migrations/005_opportunity_discovery.sql', import.meta.url), 'utf8'))
+  })
 }

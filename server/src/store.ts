@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Application, ApprovedVersion, ChatMessage, Session } from '../../shared/contracts.js'
 import { applicationProgressOrder, applicationStatusFor, emptyApplicationTracking, examPolicyLabels, type ApplicationOrigin, type ApplicationTracking } from '../../shared/application-tracker.js'
+import { changeSubmission, submissionSchema, type SubmissionReader } from './submissions.js'
 import { pool, transaction } from './db.js'
 import { canReviewInterview } from './workspace-history.js'
 import { conflict, notFound, AppError } from './errors.js'
@@ -15,11 +16,13 @@ export async function listSessions(owner: string, kind?: string, limit = 100) {
   return result.rows.map(sessionView)
 }
 export async function getSession(owner: string, id: string) {
-  const row = (await pool.query<SessionRow & { active_task_id: string | null }>(`SELECT s.id,s.kind,s.title,s.document_ids,s.messages,s.updated_at,
-    (SELECT t.id FROM job_assistant.tasks t WHERE t.owner=s.owner AND t.session_id=s.id AND t.status IN ('queued','running') ORDER BY t.created_at DESC LIMIT 1) AS active_task_id
+  const row = (await pool.query<SessionRow & { active_task_id: string | null; session_tokens: number; legacy_session: boolean }>(`SELECT s.id,s.kind,s.title,s.document_ids,s.messages,s.updated_at,
+    (SELECT t.id FROM job_assistant.tasks t WHERE t.owner=s.owner AND t.session_id=s.id AND t.status IN ('queued','running') ORDER BY t.created_at DESC LIMIT 1) AS active_task_id,
+    (SELECT COALESCE(SUM((t.usage->>'total')::bigint),0)::float8 FROM job_assistant.tasks t WHERE t.owner=s.owner AND t.session_id=s.id) AS session_tokens,
+    (jsonb_array_length(s.pi_messages)>0 AND coalesce(s.pi_messages->0->>'plainTurn','')<>'1') AS legacy_session
     FROM job_assistant.sessions s WHERE s.owner=$1 AND s.id=$2`, [owner, id])).rows[0]
   if (!row) throw notFound()
-  return { ...sessionView(row), activeTaskId: row.active_task_id, canReview: row.kind === 'interview' && await canReviewInterview(pool, owner, id) }
+  return { ...sessionView(row), activeTaskId: row.active_task_id, sessionTokens: row.session_tokens, legacySession: row.legacy_session, canReview: row.kind === 'interview' && await canReviewInterview(pool, owner, id) }
 }
 export async function activityCounts(owner: string) {
   const row = (await pool.query<{ applications: number; interviews: number }>(`SELECT
@@ -40,22 +43,32 @@ export const applicationTrackingPatchSchema = z.object({
   industry: z.string().trim().max(120), cohort: z.string().trim().max(120), education: z.string().trim().max(2000), salary: z.string().trim().max(1000),
   examPolicy: z.enum(Object.keys(examPolicyLabels) as Array<keyof typeof examPolicyLabels>), announcementUrl: webLink, applyUrl: webLink,
   opensOn: isoDay, deadlineOn: isoDay, deadlineNote: z.string().max(2000), jdText: z.string().max(20000), jdDocumentId: z.uuid().nullable(),
+  withdrawalReason: z.string().trim().max(120), interviewReview: z.string().max(5000),
   appliedAt: isoTime, assessmentAt: isoTime, writtenAt: isoTime, firstInterviewAt: isoTime, secondInterviewAt: isoTime, hrInterviewAt: isoTime,
 }).partial().strict()
 export const applicationInputSchema = z.object({
   company: z.string().trim().min(1).max(120), role: z.string().trim().min(1).max(120), status: z.enum(['saved', 'applied', 'interview', 'offer', 'closed']),
+  submission: submissionSchema.nullable().optional(),
   notes: z.string().max(5000).default(''), nextAt: isoTime.default(null), tracking: applicationTrackingPatchSchema.optional(),
 }).strict()
 export type ApplicationInput = z.infer<typeof applicationInputSchema> & { clientId?: string }
 type ValidateJobDocument = (id: string) => Promise<void>
 interface OriginRow { opportunity_id: string; document_id: string | null; imported_snapshot: Record<string, unknown>; source_url: string; source_link_kind: 'detail' | 'board' }
 interface ApplicationRow { id: string; company: string; role: string; status: Application['status']; notes: string; next_at: Date | null; tracking: Partial<ApplicationTracking> | null; origin_record?: OriginRow | null; revision: number; created_at: Date; updated_at: Date }
-const applicationSelect = `SELECT a.*,origin.record AS origin_record FROM job_assistant.applications a LEFT JOIN LATERAL (
-  SELECT jsonb_build_object('opportunity_id',b.opportunity_id,'document_id',b.document_id,'imported_snapshot',b.imported_snapshot,
+// Trim heavy fields in PostgreSQL before transmitting a list. Preserve the legacy metadata fallback.
+function selectApplication(mode: 'detail' | 'list' | 'summary') {
+  const fields = mode === 'detail' ? 'a.*' : `a.id,a.company,a.role,a.status,a.notes,a.next_at,a.revision,a.created_at,a.updated_at,
+    (a.tracking - 'submission' ${mode === 'summary' ? "- 'jdText' - 'interviewReview'" : ''})
+      || jsonb_build_object('hasSubmission', a.tracking ? 'submission', 'hasReview', btrim(COALESCE(a.tracking->>'interviewReview','')) <> '') AS tracking`
+  const snapshot = mode === 'summary' ? `CASE WHEN b.imported_snapshot ? 'metadata'
+    THEN (b.imported_snapshot - 'text') #- '{metadata,jdText}' ELSE b.imported_snapshot END` : 'b.imported_snapshot'
+  return `SELECT ${fields},origin.record AS origin_record FROM job_assistant.applications a LEFT JOIN LATERAL (
+  SELECT jsonb_build_object('opportunity_id',b.opportunity_id,'document_id',b.document_id,'imported_snapshot',${snapshot},
     'source_url',o.source_url,'source_link_kind',o.source_link_kind) AS record
   FROM job_assistant.opportunity_bookmarks b JOIN job_assistant.opportunities o ON o.id=b.opportunity_id
   WHERE b.owner=a.owner AND b.application_id=a.id ORDER BY b.updated_at DESC,b.opportunity_id LIMIT 1
 ) origin ON TRUE`
+}
 
 function trackingObject(value: Partial<ApplicationTracking> | null | undefined): Partial<ApplicationTracking> {
   return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as Partial<ApplicationTracking> : {}
@@ -79,9 +92,13 @@ const applicationView = (row: ApplicationRow): Application => ({ id: row.id, com
 
 export class ApplicationStore {
   constructor(private readonly database: OpportunityDatabase) {}
-  async list(owner: string): Promise<Application[]> {
-    const result = await this.database.query<ApplicationRow>(`${applicationSelect} WHERE a.owner=$1 ORDER BY a.updated_at DESC,a.id`, [owner])
-    return result.rows.map(applicationView)
+  async list(owner: string, summary = false): Promise<Application[]> {
+    const result = await this.database.query<ApplicationRow>(`${selectApplication(summary ? 'summary' : 'list')} WHERE a.owner=$1 ORDER BY a.updated_at DESC,a.id`, [owner])
+    return result.rows.map(row => {
+      const item = applicationView(row)
+      if (summary) item.tracking.jdText = ''
+      return item
+    })
   }
   async get(owner: string, id: string, database: Queryable = this.database): Promise<Application> {
     const row = await this.row(owner, id, database)
@@ -89,10 +106,10 @@ export class ApplicationStore {
     return applicationView(row)
   }
   private async row(owner: string, id: string, database: Queryable = this.database): Promise<ApplicationRow | undefined> {
-    return (await database.query<ApplicationRow>(`${applicationSelect} WHERE a.owner=$1 AND a.id=$2`, [owner, id])).rows[0]
+    return (await database.query<ApplicationRow>(`${selectApplication('detail')} WHERE a.owner=$1 AND a.id=$2`, [owner, id])).rows[0]
   }
-  async save(owner: string, input: ApplicationInput, id?: string, expectedRevision?: number, validateJob?: ValidateJobDocument): Promise<Application> {
-    if (id) return this.update(owner, input, id, expectedRevision, validateJob)
+  async save(owner: string, input: ApplicationInput, id?: string, expectedRevision?: number, validateJob?: ValidateJobDocument, rag?: SubmissionReader): Promise<Application> {
+    if (id) return this.update(owner, input, id, expectedRevision, validateJob, rag)
     const newId = input.clientId ?? randomUUID()
     if (input.clientId) {
       const existing = await this.row(owner, newId)
@@ -101,6 +118,7 @@ export class ApplicationStore {
     const tracking = { ...emptyApplicationTracking(input.status), ...trackingObject(input.tracking) }
     const status = applicationStatusFor(tracking.progress)
     return this.withNewJob(owner, null, input.tracking, validateJob, async db => {
+      await changeSubmission(db, owner, tracking, input, rag)
       const inserted = await db.query(`INSERT INTO job_assistant.applications(owner,id,company,role,status,notes,next_at,tracking)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT(id) DO NOTHING RETURNING id`, [owner, newId, input.company, input.role, status, input.notes, input.nextAt, JSON.stringify(tracking)])
       if (!inserted.rowCount) {
@@ -111,7 +129,7 @@ export class ApplicationStore {
       return this.get(owner, newId, db)
     })
   }
-  private async update(owner: string, input: ApplicationInput, id: string, expectedRevision?: number, validateJob?: ValidateJobDocument): Promise<Application> {
+  private async update(owner: string, input: ApplicationInput, id: string, expectedRevision?: number, validateJob?: ValidateJobDocument, rag?: SubmissionReader): Promise<Application> {
     const current = await this.row(owner, id)
     if (!current) throw notFound()
     if (current.revision !== expectedRevision) throw conflict()
@@ -119,6 +137,7 @@ export class ApplicationStore {
     if (input.tracking?.progress === undefined && input.status !== current.status) tracking.progress = emptyApplicationTracking(input.status).progress
     const status = applicationStatusFor(tracking.progress)
     return this.withNewJob(owner, prior.jdDocumentId, input.tracking, validateJob, async db => {
+      await changeSubmission(db, owner, tracking, input, rag)
       const updated = await db.query(`UPDATE job_assistant.applications SET company=$3,role=$4,status=$5,notes=$6,next_at=$7,tracking=$8::jsonb,
         revision=revision+1,updated_at=now() WHERE owner=$1 AND id=$2 AND revision=$9 RETURNING id`, [owner, id, input.company, input.role, status, input.notes, input.nextAt, JSON.stringify(tracking), expectedRevision])
       if (!updated.rowCount) throw conflict()
@@ -134,16 +153,19 @@ export class ApplicationStore {
       return write(db)
     })
   }
-  async delete(owner: string, id: string): Promise<void> {
-    const result = await this.database.query('DELETE FROM job_assistant.applications WHERE owner=$1 AND id=$2', [owner, id])
-    if (!result.rowCount) throw notFound()
+  async delete(owner: string, id: string, expectedRevision: number): Promise<void> {
+    const result = await this.database.query('DELETE FROM job_assistant.applications WHERE owner=$1 AND id=$2 AND revision=$3', [owner, id, expectedRevision])
+    if (!result.rowCount) {
+      if (!await this.row(owner, id)) throw notFound()
+      throw conflict()
+    }
   }
 }
 const applications = new ApplicationStore(pool)
-export const listApplications = (owner: string) => applications.list(owner)
+export const listApplications = (owner: string, summary = false) => applications.list(owner, summary)
 export const getApplication = (owner: string, id: string) => applications.get(owner, id)
-export const saveApplication = (owner: string, input: ApplicationInput, id?: string, expectedRevision?: number, validateJob?: ValidateJobDocument) => applications.save(owner, input, id, expectedRevision, validateJob)
-export const deleteApplication = (owner: string, id: string) => applications.delete(owner, id)
+export const saveApplication = (owner: string, input: ApplicationInput, id?: string, expectedRevision?: number, validateJob?: ValidateJobDocument, rag?: SubmissionReader) => applications.save(owner, input, id, expectedRevision, validateJob, rag)
+export const deleteApplication = (owner: string, id: string, expectedRevision: number) => applications.delete(owner, id, expectedRevision)
 interface ApprovedRow { id: string; resume_id: string; task_id: string; title: string; content: string; version: number; created_at: Date }
 const approvedView = (row: ApprovedRow): ApprovedVersion => ({ id: row.id, resumeId: row.resume_id, taskId: row.task_id, title: row.title, content: row.content, version: row.version, createdAt: row.created_at.toISOString() })
 export async function listApproved(owner: string, resumeId: string) {

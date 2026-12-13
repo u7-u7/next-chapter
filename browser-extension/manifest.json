@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "下一程 · 网申填写助手",
+  "version": "1.0.0",
+  "description": "在当前招聘表单预览并逐项填写自己的简历资料。不会提交投递。",
+  "minimum_chrome_version": "106",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_title": "下一程 · 核对网申字段",
+    "default_popup": "popup.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}

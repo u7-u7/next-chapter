@@ -5,7 +5,9 @@ import { ArrowRight, ArrowUpRight, FileCheck2, PenLine, LoaderCircle, Download, 
 import type { ApprovedVersion, RagDocument, Settings, Task } from '../../../shared/contracts'
 import { api, ApiError, downloadFile, errorMessage } from '../lib/api'
 import { formatDate } from '../lib/format'
-import { useTask } from '../lib/useTask'
+import { useTask, type ConfirmedScope } from '../lib/useTask'
+import { takeIntent } from '../lib/aiIntent'
+import AiDisclosure from '../components/AiDisclosure.vue'
 import { composeRewriteDraft, createRewriteDiff, validReviewContext } from '../lib/rewriteReview'
 import type { RewriteDiff, RewriteReviewContext } from '../lib/rewriteReview'
 import TaskPanel from '../components/TaskPanel.vue'
@@ -14,8 +16,14 @@ import RewriteReview from '../components/RewriteReview.vue'
 const route = useRoute(), router = useRouter()
 const resumes = ref<RagDocument[]>([]), jobs = ref<RagDocument[]>([]), settings = ref<Settings | null>(null)
 const resumeId = ref(typeof route.query.resume === 'string' ? route.query.resume : ''), jobId = ref(typeof route.query.job === 'string' ? route.query.job : '')
-const instructions = ref(''), sendConsent = ref(false), approveConsent = ref(false), edited = ref(''), approvedTitle = ref(''), boundResumeId = ref('')
-const preparing = ref(false)
+const instructions = ref(''), sendConsent = ref<ConfirmedScope | null>(null), approveConsent = ref(false), edited = ref(''), approvedTitle = ref(''), boundResumeId = ref('')
+const preparing = ref(false), draftNotice = ref('')
+watch([() => route.query.intent, () => route.query.message], ([intent, message]) => {
+  if (route.query.task) return
+  const text = typeof intent === 'string' ? takeIntent(intent) : typeof message === 'string' ? message : undefined
+  draftNotice.value = typeof intent === 'string' && !text ? '预填内容已失效，请从原页面重新进入或手动填写。' : ''
+  if (text) instructions.value = text
+}, { immediate: true })
 const loading = ref(false), approving = ref(false), error = ref(''), approvalError = ref(''), feedback = ref(''), versions = ref<ApprovedVersion[]>([]), downloading = ref(''), historyLoading = ref(false)
 const review = ref<RewriteReviewContext | null>(null), diff = ref<RewriteDiff | null>(null), adopted = ref(new Set<string>()), reviewLoading = ref(false), reviewError = ref('')
 const historyPreview = ref<ApprovedVersion | null>(null), loadedHistory = ref<ApprovedVersion | null>(null), pendingRestore = ref<ApprovedVersion | null>(null)
@@ -64,8 +72,8 @@ onBeforeRouteUpdate((to, from) => {
   if (startingReplacement) { if (target) allowedReplacements.add(target); return true }
   return permitReplacement(target)
 })
-watch([resumeId, jobId, instructions], () => { sendConsent.value = false })
-watch(() => [settings.value?.preferences.revision, provider.value?.revision], () => { sendConsent.value = false })
+watch([resumeId, jobId, instructions], () => { sendConsent.value = null })
+watch(() => [settings.value?.preferences.revision, provider.value?.revision], () => { sendConsent.value = null })
 watch([edited, approvedTitle], () => { approveConsent.value = false; approvalIntent = { signature: '', clientId: '' } }, { flush: 'sync' })
 watch(resumeId, () => { historyPreview.value = null; void loadVersions() })
 watch(() => [route.query.resume, route.query.job], () => {
@@ -149,16 +157,19 @@ function chooseChange(id: string, adopt: boolean) {
   if (adopt) next.add(id); else next.delete(id)
   adopted.value = next; loadedHistory.value = null; edited.value = composeRewriteDraft(diff.value, next)
 }
+const rewriteMessage = computed(() => {
+  const requestInstructions = instructions.value.trim()
+  return `请根据所选岗位优化简历表达，保留已提供的真实事实，不编造公司、学历、资格、数字或结果。只返回 JSON 对象 {"resumeMarkdown":"完整简历的 Markdown 正文","notes":["需要补充或核对的信息"]}，notes可为空。说明和问题只能放notes，不要混进resumeMarkdown；不要加代码围栏或开场说明。${requestInstructions ? `\n我的具体要求：${requestInstructions}` : ''}`
+})
 async function generate() {
   if (!sendConsent.value || !connected.value || !resumeId.value || !jobId.value || locked.value || !permitReplacement()) return
-  const selectedResume = resumeId.value, selectedJob = jobId.value, requestInstructions = instructions.value.trim()
+  const selectedResume = resumeId.value, selectedJob = jobId.value, scope = sendConsent.value, message = rewriteMessage.value
   const expectedPreferencesRevision = settings.value?.preferences.revision ?? 0, expectedProviderRevision = provider.value?.revision ?? 0
   startingReplacement = true; preparing.value = true; feedback.value = ''; approvalError.value = ''; approveConsent.value = false; pendingRestore.value = null
   try {
     await router.replace({ query: { ...route.query, resume: selectedResume, job: selectedJob } })
-    const message = `请根据所选岗位优化简历表达，保留已提供的真实事实，不编造公司、学历、资格、数字或结果。只返回 JSON 对象 {"resumeMarkdown":"完整简历的 Markdown 正文","notes":["需要补充或核对的信息"]}，notes可为空。说明和问题只能放notes，不要混进resumeMarkdown；不要加代码围栏或开场说明。${requestInstructions ? `\n我的具体要求：${requestInstructions}` : ''}`
-    const result = await start({ kind: 'rewrite', message, documentIds: [selectedResume, selectedJob], expectedPreferencesRevision, expectedProviderRevision })
-    if (result) { allowedReplacements.add(result.id); sendConsent.value = false; void loadReview() }
+    const result = await start({ kind: 'rewrite', message, documentIds: [selectedResume, selectedJob], ...scope, expectedPreferencesRevision, expectedProviderRevision })
+    if (result) { allowedReplacements.add(result.id); sendConsent.value = null; void loadReview() }
   } finally { startingReplacement = false; preparing.value = false }
 }
 async function approve() {
@@ -207,7 +218,11 @@ onUnmounted(() => { alive = false; controller?.abort(); clearPrivateReview(); wi
 </script>
 <template>
   <div class="rewrite-page"><header class="page-header"><div><h1>简历优化</h1><p>选择简历和岗位，逐项对照改写建议，再确认导出。</p></div><button class="button secondary small" :disabled="loading || approving" @click="load"><RefreshCw :size="16"/>刷新资料与连接</button></header>
-    <section class="card"><div class="card-heading"><div><h2>这次，想打磨哪份简历？</h2><p>只选本次需要的资料。原件保留，AI 建议会单独生成。</p></div><PenLine :size="22" :stroke-width="1.3"/></div><div v-if="loading && !settings" class="loading-state"><LoaderCircle class="spin" :size="17"/>正在读取资料与个人配置…</div><form v-else @submit.prevent="generate"><div class="form-grid"><div class="field"><label for="rewrite-resume">简历</label><select id="rewrite-resume" v-model="resumeId" :disabled="locked" required><option value="">选择一份简历</option><option v-if="review && reviewMissingInCatalog" :value="review.resume.id">{{ review.resume.title }}（任务绑定来源）</option><option v-for="document in resumes" :key="document.id" :value="document.id" :disabled="document.status !== 'ready'">{{ document.title }}{{ document.status !== 'ready' ? '（处理中或未就绪）' : '' }}</option></select><small v-if="!resumes.length"><RouterLink to="/resumes?upload=1">先导入一份简历 →</RouterLink></small></div><div class="field"><label for="rewrite-job">目标岗位</label><select id="rewrite-job" v-model="jobId" :disabled="locked" required><option value="">选择目标岗位</option><option v-for="document in jobs" :key="document.id" :value="document.id" :disabled="document.status !== 'ready'">{{ document.title }}{{ document.company ? ` · ${document.company}` : '' }}{{ document.status !== 'ready' ? '（尚未就绪）' : '' }}</option></select><small v-if="!jobs.length"><RouterLink to="/jobs?new=1">先添加一个目标岗位 →</RouterLink></small></div></div><div class="field"><label for="rewrite-instructions">还有什么想特别强调的？（选填）</label><textarea id="rewrite-instructions" v-model="instructions" rows="3" :disabled="locked" maxlength="5000" placeholder="例如：突出项目里的个人贡献，表达更精炼；不增加没有依据的数据。"/></div><div v-if="!connected" class="notice"><KeyRound :size="15"/><span>先在 <RouterLink to="/settings/api-keys">API Key 设置</RouterLink>连接自己的模型，并开启 AI 发送许可。</span></div><div class="disclosure"><strong>本次发送给 {{ provider?.name || '尚未选择的服务商' }} · {{ model?.name || settings?.preferences.modelId || '未选择模型' }}</strong><span v-if="provider?.custom" class="provider-address">{{ provider.baseUrl }}</span><br/>资料：{{ resumes.find(item => item.id === resumeId)?.title || (review?.resume.id === resumeId ? review.resume.title : '未选择简历') }}；{{ jobs.find(item => item.id === jobId)?.title || '未选择岗位' }}。系统会读取所选资料的文字用于这次改写；调用使用你自己的 Key。</div><label class="consent"><input v-model="sendConsent" type="checkbox" :disabled="locked || !connected"/><span>我已核对所选资料，同意将本次问题及所需资料文字发送给上方服务商生成建议。费用由我的模型账户承担。</span></label><div class="form-actions"><span class="fine-print grow">建议不会覆盖原件，未确认的信息请自行核实。</span><button class="button" :disabled="locked || !connected || !sendConsent || !resumeId || !jobId"><LoaderCircle v-if="locked" class="spin" :size="15"/>{{ locked ? '正在生成' : '生成改写建议' }}<ArrowRight v-if="!locked" :size="15"/></button></div></form></section>
+    <section class="card"><div class="card-heading"><div><h2>这次，想打磨哪份简历？</h2><p>只选本次需要的资料。原件保留，AI 建议会单独生成。</p></div><PenLine :size="22" :stroke-width="1.3"/></div><div v-if="loading && !settings" class="loading-state"><LoaderCircle class="spin" :size="17"/>正在读取资料与个人配置…</div><form v-else @submit.prevent="generate"><div class="form-grid"><div class="field"><label for="rewrite-resume">简历</label><select id="rewrite-resume" v-model="resumeId" :disabled="locked" required><option value="">选择一份简历</option><option v-if="review && reviewMissingInCatalog" :value="review.resume.id">{{ review.resume.title }}（任务绑定来源）</option><option v-for="document in resumes" :key="document.id" :value="document.id" :disabled="document.status !== 'ready'">{{ document.title }}{{ document.status !== 'ready' ? '（处理中或未就绪）' : '' }}</option></select><small v-if="!resumes.length"><RouterLink to="/resumes?upload=1">先导入一份简历 →</RouterLink></small></div><div class="field"><label for="rewrite-job">目标岗位</label><select id="rewrite-job" v-model="jobId" :disabled="locked" required><option value="">选择目标岗位</option><option v-for="document in jobs" :key="document.id" :value="document.id" :disabled="document.status !== 'ready'">{{ document.title }}{{ document.company ? ` · ${document.company}` : '' }}{{ document.status !== 'ready' ? '（尚未就绪）' : '' }}</option></select><small v-if="!jobs.length"><RouterLink to="/jobs?new=1">先添加一个目标岗位 →</RouterLink></small></div></div><div class="field"><label for="rewrite-instructions">还有什么想特别强调的？（选填）</label><textarea id="rewrite-instructions" v-model="instructions" rows="3" :disabled="locked" maxlength="11600" placeholder="例如：突出项目里的个人贡献，表达更精炼；不增加没有依据的数据。"/></div><div v-if="!connected" class="notice"><KeyRound :size="15"/><span>先在 <RouterLink to="/settings/api-keys">API Key 设置</RouterLink>连接自己的模型，并开启 AI 发送许可。</span></div><div class="disclosure"><strong>本次发送给 {{ provider?.name || '尚未选择的服务商' }} · {{ model?.name || settings?.preferences.modelId || '未选择模型' }}</strong><span v-if="provider?.custom" class="provider-address">{{ provider.baseUrl }}</span><br/>资料：{{ resumes.find(item => item.id === resumeId)?.title || (review?.resume.id === resumeId ? review.resume.title : '未选择简历') }}；{{ jobs.find(item => item.id === jobId)?.title || '未选择岗位' }}。</div>
+      <p v-if="draftNotice" class="notice">{{ draftNotice }}</p>
+      <AiDisclosure :key="task?.id || 'new'" kind="rewrite" :document-ids="[resumeId, jobId].filter(Boolean)" :message="rewriteMessage"
+        :disabled="locked || loading" :connected="connected" :preferences-revision="settings?.preferences.revision" :provider-revision="provider?.revision" @confirm="sendConsent = $event"/>
+      <div class="form-actions"><span class="fine-print grow">建议不会覆盖原件，未确认的信息请自行核实。</span><button class="button" :disabled="locked || !connected || !sendConsent || !resumeId || !jobId"><LoaderCircle v-if="locked" class="spin" :size="15"/>{{ locked ? '正在生成' : '生成改写建议' }}<ArrowRight v-if="!locked" :size="15"/></button></div></form></section>
 
     <TaskPanel :task="task" :background-task="backgroundTask" :error="taskError" :retryable="retryable" :reading="reading" :cancelling="cancelling" :hide-output="currentReview && task?.status === 'succeeded'" @cancel="cancel" @refresh="refresh()" @open-background="openBackgroundTask"/>
     <p v-if="reviewLoading" class="loading-state" role="status"><LoaderCircle class="spin" :size="18"/>正在读取任务绑定的原文版本…</p><div v-if="reviewError" class="error" role="alert">{{ reviewError }} <button class="text-button" :disabled="reviewLoading" @click="loadReview(true)">重新读取冻结原文</button></div>

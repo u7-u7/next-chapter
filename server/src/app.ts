@@ -21,6 +21,9 @@ import { exportApproved } from './exports.js'
 import * as opportunities from './opportunities/store.js'
 import { readOpportunityDetail } from './opportunities/read.js'
 import { joinOpportunity, recordOpportunityApplication, invalidateSavedDocumentWithClient } from './opportunities/join.js'
+import { registerPdfPreview } from './pdf-preview.js'
+import { registerCatalogRoutes } from './opportunities/routes.js'
+import { registerWorkspaceRoutes, archiveIds, confirmRemoval } from './workspace.js'
 import { getResumeTemplate } from '../../shared/resume-templates.js'
 
 interface Actor { owner: string; user: User; rag: RagClient }
@@ -29,15 +32,6 @@ const modelKind = z.enum(['resume', 'job'])
 const idSchema = z.string().uuid()
 const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20), beforeId: z.uuid().optional() })
 const preferenceSchema = z.object({ expectedRevision: z.number().int().min(0), providerId: z.string(), modelId: z.string(), allowAi: z.boolean(), dailyLimit: z.number().int().min(0).max(10000) }).strict()
-const opportunityQuerySchema = z.object({
-  // Legacy country query is accepted but cannot widen the fixed China work-location scope.
-  q: z.string().trim().max(300).optional(), country: z.string().max(300).optional(), location: z.string().max(120).optional(),
-  company: z.string().max(2000).optional(), category: z.string().max(300).optional(), sourceId: z.string().max(100).optional(),
-  recruitmentType: z.enum(['social', 'campus', 'internship', 'unknown']).optional(), availability: z.enum(['active', 'unknown', 'missing', 'closed', 'all']).default('all'),
-  savedOnly: z.enum(['true', 'false', '1', '0']).optional().transform(value => value === 'true' || value === '1'),
-  page: z.coerce.number().int().min(1).max(100000).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20),
-}).strict()
-
 function actor(request: FastifyRequest): Actor {
   if (!request.actor) throw new AppError(401, 'login_required', '请先登录你的求职空间。')
   return request.actor
@@ -85,6 +79,12 @@ export async function createApp() {
     const localOrigins = new Set([config.APP_ORIGIN, 'http://127.0.0.1:16200', 'http://localhost:16200', `http://127.0.0.1:${config.PORT}`, `http://localhost:${config.PORT}`])
     if (!['GET', 'HEAD'].includes(request.method) && origin && !localOrigins.has(origin)) throw new AppError(403, 'origin_rejected', '请求来源不匹配，请从当前应用重新操作。')
   })
+  app.addHook('onResponse', async (request, reply) => {
+    if (reply.statusCode >= 500 || reply.elapsedTime >= 3000) {
+      // Only the matched route pattern. Never include IDs, query values, user data or vendor errors.
+      console.warn('API 响应', { route: request.routeOptions.url, method: request.method, status: reply.statusCode, ms: Math.round(reply.elapsedTime) })
+    }
+  })
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof AppError || error instanceof RagError) return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
     if (error instanceof z.ZodError) return reply.status(422).send({ error: { code: 'invalid_input', message: '请核对必填内容、格式和长度后再试。' } })
@@ -94,6 +94,12 @@ export async function createApp() {
     return reply.status(500).send({ error: { code: 'request_failed', message: '本次操作没有完成，请稍后重试；已有资料不会自动替换。' } })
   })
   app.get('/health', () => ({ ready: true, service: 'next-chapter' }))
+  app.get('/ready', async (_request, reply) => {
+    const [database, materials] = await Promise.allSettled([pool.query('SELECT 1'),
+      fetch(new URL('/health', config.RAG_BASE_URL), { signal: AbortSignal.timeout(3000), redirect: 'error' }).then(r => r.ok)])
+    const ready = database.status === 'fulfilled' && materials.status === 'fulfilled' && materials.value
+    return reply.status(ready ? 200 : 503).send({ ready, database: database.status === 'fulfilled', materials: materials.status === 'fulfilled' && materials.value })
+  })
   app.get('/api/auth/me', async (request, reply) => {
     if (!request.cookies.chapter_session) return { user: null }
     try { return { user: (await currentActor(request.cookies.chapter_session)).user } }
@@ -159,7 +165,9 @@ export async function createApp() {
     const { expectedRevision, ...body } = preferenceSchema.parse(request.body)
     return putPreferences(actor(request).owner, expectedRevision, body)
   })
-  app.get('/api/opportunities', request => opportunities.list(actor(request).owner, opportunityQuerySchema.parse(query(request))))
+  registerPdfPreview(app, actor)
+  registerCatalogRoutes(app, actor)
+  registerWorkspaceRoutes(app, actor)
   app.get('/api/opportunities/overview', request => opportunities.overview(actor(request).owner))
   app.get('/api/opportunities/filters', request => { actor(request); return opportunities.filters() })
   app.get('/api/opportunities/:id', request => { const current = actor(request); return readOpportunityDetail(current.owner, current.rag, idSchema.parse(param(request))) })
@@ -172,13 +180,21 @@ export async function createApp() {
     const current = actor(request), body = z.object({ expectedRevision: z.number().int().min(1) }).strict().parse(request.body)
     return recordOpportunityApplication(current.owner, current.rag, idSchema.parse(param(request)), body.expectedRevision)
   })
-  app.get('/api/documents', async request => ({ documents: await actor(request).rag.listDocuments(modelKind.parse(query(request).kind)) }))
+  app.get('/api/documents', async request => {
+    const { owner, rag } = actor(request), kind = modelKind.parse(query(request).kind)
+    const [documents, archived, pending] = await Promise.all([rag.listDocuments(kind), archiveIds(owner, kind),
+      pool.query('SELECT document_id FROM job_assistant.pending_document_deletions WHERE owner=$1 AND kind=$2', [owner,kind])])
+    return { documents: documents.filter(item => archived.has(item.id) === (query(request).archived === '1')),
+      archivedCount: archived.size, pending: pending.rows.map(row => row.document_id) }
+  })
   app.post('/api/documents', uploadResume)
   app.post('/api/jobs', request => actor(request).rag.createJob(z.object({ title: z.string().trim().min(1).max(120), text: z.string().min(1).max(20000), company: z.string().max(120).optional() }).strict().parse(request.body)))
   app.get('/api/documents/:id', request => actor(request).rag.document(idSchema.parse(param(request)), modelKind.parse(query(request).kind)))
   app.get('/api/documents/:id/text', request => actor(request).rag.readText(idSchema.parse(param(request)), modelKind.parse(query(request).kind)))
   app.delete('/api/documents/:id', async (request, reply) => {
     const current = actor(request), id = idSchema.parse(param(request)), kind = modelKind.parse(query(request).kind)
+    const expected = z.object({ digest: z.string().length(64) }).strict().parse(request.body)
+    const revision = await confirmRemoval(current, id, kind, expected.digest)
     const deletion = [current.owner, id, kind]
     const pending = await pool.query('SELECT 1 FROM job_assistant.pending_document_deletions WHERE owner=$1 AND document_id=$2 AND kind=$3', deletion)
     if (!pending.rowCount) {
@@ -187,8 +203,17 @@ export async function createApp() {
     }
     const active = await pool.query<{ id: string }>("SELECT id FROM job_assistant.tasks WHERE owner=$1 AND status IN ('queued','running') AND input->'documentIds' @> $2::jsonb", [current.owner, JSON.stringify([id])])
     for (const task of active.rows) await ai.cancel(current.owner, task.id)
-    try { await current.rag.deleteDocument(id, kind) }
-    catch (error) { if (!(error instanceof RagError && error.status === 404)) throw error }
+    try { await current.rag.deleteDocument(id, kind, revision) }
+    catch (error) {
+      if (!(error instanceof RagError && error.status === 404)) throw error
+      // A missing knowledge source can also give a 404. Confirm that the original is gone.
+      try {
+        await current.rag.assertDocumentOwnership(id,kind)
+        throw new AppError(409,'removal_incomplete','原件仍存在，请刷新并继续清理。')
+      } catch (check) {
+        if (!(check instanceof RagError && check.status === 404)) throw check
+      }
+    }
     await transaction(async db => {
       const parameters = [current.owner, JSON.stringify([id])]
       if (kind === 'resume') {
@@ -205,18 +230,16 @@ export async function createApp() {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['job-document:' + current.owner + ':' + id])
         await invalidateSavedDocumentWithClient(db, current.owner, id)
       }
+      await db.query('DELETE FROM job_assistant.archived_documents WHERE owner=$1 AND document_id=$2',[current.owner,id])
       await db.query('DELETE FROM job_assistant.pending_document_deletions WHERE owner=$1 AND document_id=$2 AND kind=$3', deletion)
     })
     return reply.status(204).send()
   })
   app.post('/api/rag/search', async request => {
-    const body = z.object({ query: z.string().min(1).max(1000), documentIds: z.array(z.string().uuid()).max(10).optional() }).strict().parse(request.body)
-    const rag = actor(request).rag
-    const documents = [...await rag.listDocuments('resume'), ...await rag.listDocuments('job')]
-    if (body.documentIds?.some(id => !documents.some(document => document.id === id))) throw new AppError(404, 'source_not_found', '所选资料已不存在或无权读取。')
-    const selected = documents.filter(document => !body.documentIds || body.documentIds.includes(document.id))
-    if (body.documentIds && selected.some(document => document.status !== 'ready')) throw new AppError(409, 'source_not_ready', '所选资料尚未就绪，请先检查解析状态。')
-    return rag.search(body.query, selected.filter(document => document.status === 'ready').flatMap(document => document.policyId && document.generation ? [{ policyId: document.policyId, generation: document.generation }] : []))
+    const body = z.object({ query: z.string().trim().min(1).max(1000), documentIds: z.array(z.uuid()).max(10000).optional() }).strict().parse(request.body)
+    const { owner, rag } = actor(request)
+    const excluded = body.documentIds ? undefined : await archiveIds(owner)
+    return rag.searchDocuments(body.query, body.documentIds, excluded)
   })
   app.get('/api/sessions', async request => ({ sessions: await listSessions(actor(request).owner, z.enum(['chat', 'interview']).optional().parse(query(request).kind)) }))
   app.get('/api/sessions/history', request => {
@@ -237,7 +260,16 @@ export async function createApp() {
     return getRewriteReview(current.owner, idSchema.parse(param(request)), current.rag)
   })
   app.get('/api/sessions/:id', request => getSession(actor(request).owner, idSchema.parse(param(request))))
-  app.post('/api/ai/tasks', request => ai.create(actor(request), z.object({ kind: z.enum(['chat', 'rewrite', 'interview', 'review']), message: z.string().trim().min(1).max(12000), documentIds: z.array(z.string().uuid()).max(10), sessionId: z.string().uuid().optional(), idempotencyKey: z.string().min(8).max(128), expectedPreferencesRevision: z.number().int().min(0), expectedProviderRevision: z.number().int().min(0) }).strict().parse(request.body)))
+  const aiRequest = z.object({
+    kind: z.enum(['chat', 'rewrite', 'interview', 'review']), message: z.string().trim().min(1).max(12000),
+    documentIds: z.array(z.uuid()).max(10), sessionId: z.uuid().optional(),
+    sourceMode: z.enum(['excerpts','full']).optional(), maskContacts: z.boolean().optional(),
+  }).strict()
+  app.post('/api/ai/preview', request => ai.preview(actor(request), aiRequest.parse(request.body)))
+  app.post('/api/ai/tasks', request => ai.create(actor(request), aiRequest.extend({
+    idempotencyKey: z.string().min(8).max(128), expectedPreferencesRevision: z.number().int().min(0),
+    expectedProviderRevision: z.number().int().min(0), previewDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  }).parse(request.body)))
   app.get('/api/ai/tasks/:id', request => ai.get(actor(request).owner, idSchema.parse(param(request))))
   app.post('/api/ai/tasks/:id/cancel', request => ai.cancel(actor(request).owner, idSchema.parse(param(request))))
   app.get('/api/approved/:id', request => getApproved(actor(request).owner, idSchema.parse(param(request))))
@@ -264,24 +296,34 @@ export async function createApp() {
     const file = await exportApproved({ id: '', resumeId: '', taskId: '', title: body.title, content: body.content, version: 1, createdAt: new Date().toISOString() }, body.format, body.templateId)
     return reply.type(file.contentType).header('Content-Disposition', `attachment; filename="resume.${body.format}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`).send(file.buffer)
   })
-  app.get('/api/applications', async request => ({ applications: await listApplications(actor(request).owner) }))
+  app.get('/api/applications', async request => ({ applications: await listApplications(actor(request).owner, query(request).summary === '1') }))
   app.get('/api/applications/:id', request => getApplication(actor(request).owner, idSchema.parse(param(request))))
   app.post('/api/applications', request => {
     const current = actor(request), body = applicationInputSchema.extend({ clientId: z.uuid().optional() }).parse(request.body)
-    return saveApplication(current.owner, body, undefined, undefined, id => current.rag.assertJobOwnership(id))
+    return saveApplication(current.owner, body, undefined, undefined, id => current.rag.assertJobOwnership(id), current.rag)
   })
   app.put('/api/applications/:id', request => {
     const current = actor(request), { expectedRevision, ...body } = applicationInputSchema.extend({ expectedRevision: z.number().int().min(1) }).parse(request.body)
-    return saveApplication(current.owner, body, idSchema.parse(param(request)), expectedRevision, id => current.rag.assertJobOwnership(id))
+    return saveApplication(current.owner, body, idSchema.parse(param(request)), expectedRevision, id => current.rag.assertJobOwnership(id), current.rag)
   })
-  app.delete('/api/applications/:id', async (request, reply) => { await deleteApplication(actor(request).owner, idSchema.parse(param(request))); return reply.status(204).send() })
+  app.delete('/api/applications/:id', async (request, reply) => { await deleteApplication(actor(request).owner, idSchema.parse(param(request)), z.object({ expectedRevision: z.number().int().positive() }).strict().parse(request.body).expectedRevision); return reply.status(204).send() })
   registerTemplateDraftRoutes(app, actor)
   registerDocumentVersionRoutes(app, request => actor(request).rag)
   registerJobFileRoutes(app, request => actor(request).rag)
   app.get('/api/dashboard', async request => {
     const { owner, rag } = actor(request)
-    const [resumeCount, jobCount, counts, recentSessions] = await Promise.all([rag.countDocuments('resume'), rag.countDocuments('job'), activityCounts(owner), listSessions(owner, undefined, 5)])
-    return { resumeCount, jobCount, ...counts, recentSessions }
+    const [resumeCount, jobCount, counts, recent, applications, drafts, resumes, jobs] = await Promise.all([
+      rag.countDocuments('resume'), rag.countDocuments('job'), activityCounts(owner),
+      pool.query('SELECT id,kind,title,updated_at AS "updatedAt" FROM job_assistant.sessions WHERE owner=$1 ORDER BY updated_at DESC,id DESC LIMIT 3', [owner]),
+      listApplications(owner,true), pool.query('SELECT id,title FROM job_assistant.template_drafts WHERE owner=$1 ORDER BY updated_at DESC LIMIT 3',[owner]),
+      archiveIds(owner,'resume'), archiveIds(owner,'job'),
+    ])
+    return { resumeCount: Math.max(0,resumeCount-resumes.size), jobCount: Math.max(0,jobCount-jobs.size), ...counts,
+      recentSessions: recent.rows, drafts: drafts.rows, applications: applications.map(({ id, company, role, status, nextAt, tracking, updatedAt, createdAt }) => ({
+        id, company, role, status, nextAt, updatedAt, createdAt, tracking: { progress: tracking.progress, deadlineOn: tracking.deadlineOn, appliedAt: tracking.appliedAt,
+          firstInterviewAt: tracking.firstInterviewAt, secondInterviewAt: tracking.secondInterviewAt, hrInterviewAt: tracking.hrInterviewAt,
+          assessmentAt: tracking.assessmentAt, writtenAt: tracking.writtenAt } })) }
+
   })
   app.addHook('onClose', async () => { await ai.close(); await pool.end() })
   return app

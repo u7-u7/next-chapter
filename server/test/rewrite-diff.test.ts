@@ -39,3 +39,12 @@ test('varied finite edit sequences preserve both original and proposed identitie
     roundTrip(original.join(''), proposal.join(''))
   }
 })
+
+test('high-risk fact changes are called out next to the reversible suggestion', () => {
+  const original = '2023年 甲公司 初级工程师，参与支付系统建设。\n'
+  const proposed = '2024年 乙公司 高级工程师，主导支付系统建设。收入增加30%，节省20万元，精通Kubernetes。\n'
+  const diff = roundTrip(original, proposed)
+  const warnings = diff.changes[0]!.warnings.join('\n')
+  for (const phrase of ['日期', '公司', '职级', '参与 → 主导', '30%', '20万元', '岗位要求']) assert.ok(warnings.includes(phrase), phrase)
+  assert.deepEqual(roundTrip('梳理流程', '整理流程').changes[0]!.warnings, [])
+})

@@ -19,6 +19,7 @@ const payload = (status: ApplicationStatus = 'saved') => ({ company: '合成公�
 const fixture = (owner = 'owner-A', tracking: Partial<ApplicationTracking> = {}): Row => ({ id: randomUUID(), owner, ...payload(), next_at: null, tracking, revision: 1, created_at: new Date('2026-12-01T00:00:00Z'), updated_at: new Date('2026-12-01T00:00:00Z') })
 
 class MemoryApplications implements OpportunityDatabase {
+  drafts = new Map<string, { owner: string; title: string; content: string; template_id: string; resume_id: string; revision: number }>()
   rows = new Map<string, Row>()
   bookmarks: Bookmark[] = []
   calls: { sql: string; values: unknown[] }[] = []
@@ -48,15 +49,24 @@ class MemoryApplications implements OpportunityDatabase {
   add(row: Row) { this.rows.set(row.id, row); return row }
   async query<Result extends pg.QueryResultRow = pg.QueryResultRow>(sql: string, values: unknown[] = []) {
     this.calls.push({ sql, values }); let rows: object[] = []
-    if (sql.startsWith('SELECT a.*')) {
+    if (sql.startsWith('SELECT a.')) {
       assert.match(sql, /b.owner=a.owner AND b.application_id=a.id/)
       assert.match(sql, /WHERE a.owner=\$1/)
       const owned = [...this.rows.values()].filter(row => row.owner === values[0] && (!values[1] || row.id === values[1]))
       const limit = /ORDER BY a.updated_at[^]*LIMIT (\d+)/.exec(sql)
       for (const row of limit ? owned.slice(0, Number(limit[1])) : owned) {
         const bookmark = this.bookmarks.find(item => item.owner === row.owner && item.applicationId === row.id)
-        rows.push({ ...row, origin_record: bookmark ? { opportunity_id: bookmark.opportunityId, document_id: bookmark.documentId, imported_snapshot: bookmark.snapshot, source_url: 'https://example.org/current-r2', source_link_kind: 'detail' } : null })
+        const tracking = { ...row.tracking }
+        if (sql.includes("a.tracking - 'submission'")) {
+          tracking.hasSubmission = !!tracking.submission; delete tracking.submission
+          if (sql.includes("- 'jdText'")) { delete tracking.jdText; delete tracking.interviewReview }
+        }
+        rows.push({ ...row, tracking, origin_record: bookmark ? { opportunity_id: bookmark.opportunityId, document_id: bookmark.documentId, imported_snapshot: bookmark.snapshot, source_url: 'https://example.org/current-r2', source_link_kind: 'detail' } : null })
       }
+    } else if (sql.includes('FROM job_assistant.template_drafts')) {
+      assert.match(sql, /WHERE owner=\$1 AND id=\$2/)
+      const draft = this.drafts.get(String(values[1]))
+      if (draft?.owner === values[0] && draft) rows.push(draft)
     } else if (sql.startsWith('INSERT INTO job_assistant.applications')) {
       const id = String(values[1])
       assert.match(sql, /ON CONFLICT\(id\) DO NOTHING/)
@@ -79,7 +89,8 @@ class MemoryApplications implements OpportunityDatabase {
       }
     } else if (sql.startsWith('DELETE FROM job_assistant.applications')) {
       const row = this.rows.get(String(values[1]))
-      if (row && row.owner === values[0]) { this.rows.delete(row.id); rows = [{ id: row.id }] }
+      assert.match(sql, /AND revision=\$3/)
+      if (row && row.owner === values[0] && row.revision === values[2]) { this.rows.delete(row.id); rows = [{ id: row.id }] }
     } else throw new Error('Unexpected application query')
     return { rows: structuredClone(rows) as Result[], rowCount: rows.length }
   }
@@ -129,7 +140,7 @@ test('create clientId retries reuse current owned record without overwriting sta
   const lateRetry = await store.save('owner-A', { ...payload(), clientId })
   assert.equal(lateRetry.status, 'offer'); assert.equal(lateRetry.notes, 'Offer人工备注'); assert.equal(lateRetry.tracking.progress, 'verbal_offer'); assert.equal(lateRetry.revision, 2)
   await assert.rejects(() => store.save('owner-B', { ...payload(), clientId }), error => error instanceof AppError && error.status === 409)
-  await assert.rejects(() => store.delete('owner-B', clientId), error => error instanceof AppError && error.status === 404)
+  await assert.rejects(() => store.delete('owner-B', clientId, 2), error => error instanceof AppError && error.status === 404)
   assert.equal(database.rows.get(clientId)?.owner, 'owner-A')
 })
 
@@ -212,5 +223,46 @@ test('real application HTTP contracts keep readonly origin private and validate 
     assert.equal(updated.statusCode, 200); assert.equal(updated.json().tracking.jdDocumentId, ownedDocument); assert.equal(attachmentReads, 1)
     const forbidden = await app.inject({ method: 'PUT', url: '/api/applications/' + clientId, headers: headers(), payload: { ...payload(), expectedRevision: 2, tracking: { jdDocumentId: randomUUID() } } })
     assert.equal(forbidden.statusCode, 404); assert.equal(database.rows.get(clientId)?.revision, 2)
+    const remove = (expectedRevision?: number) => app.inject({ method: 'DELETE', url: '/api/applications/' + clientId, headers: headers(), payload: { expectedRevision } })
+    assert.equal((await remove()).statusCode, 422)
+    assert.equal((await remove(1)).statusCode, 409)
+    assert.equal(database.rows.get(clientId)?.revision, 2)
+    assert.equal((await remove(2)).statusCode, 204)
+    assert.equal(database.rows.has(clientId), false)
   } finally { await app.close() }
+})
+
+test('two submissions keep independent layouts, text, JD versions and PDF after the source changes or disappears', async () => {
+  const db = new MemoryApplications(), store = new ApplicationStore(db), id = randomUUID(), jobId = randomUUID(), jobVersionId = randomUUID()
+  const draft = { owner: 'me', title: '合成排版稿', content: '第一份定稿', template_id: 'plain-paper', resume_id: randomUUID(), revision: 1 }
+  db.drafts.set(id, draft)
+  const appliedAt = '2026-11-01T10:20:00Z', pdf = Buffer.from('%PDF-1.7\nsynthetic').toString('base64')
+  const reader = { readText: async () => ({ text: '实际岗位原文', versionId: jobVersionId, document: {
+    id: jobId, kind: 'job' as const, title: '', company: '', revision: 1, versionId: jobVersionId, status: 'ready' as const, createdAt: appliedAt, updatedAt: appliedAt,
+  } }) }
+  const input = (revision: number, company: string) => applicationInputSchema.parse({ ...payload('applied'), company,
+    tracking: { appliedAt, jdText: company + '岗位', jdDocumentId: jobId },
+    submission: { source: { kind: 'draft', id, revision }, jobVersionId, pdf },
+  })
+  const send = (owner: string, revision: number, company: string) => store.save(owner, input(revision, company), undefined, undefined, async () => {}, reader)
+  await assert.rejects(() => send('other', 1, '甲'), error => error instanceof AppError && error.status === 404)
+  const first = await send('me', 1, '甲')
+  Object.assign(draft, { revision: 2, content: '第二份定稿', template_id: 'blue-engineer' })
+  await assert.rejects(() => send('me', 1, '乙'), error => error instanceof AppError && error.status === 409)
+  const second = await send('me', 2, '乙')
+  db.drafts.clear()
+  await clearJobDocumentReferences(db, 'me', jobId)
+  const updated = await store.save('me', { ...payload('interview'), tracking: { jdText: '更新招聘信息', interviewReview: '面试记录' } }, first.id, 2)
+  const frozen = updated.tracking.submission
+  assert.equal(frozen?.content, '第一份定稿'); assert.equal(frozen?.layout?.id, 'plain-paper')
+  assert.equal(frozen?.jobVersionId, jobVersionId); assert.equal(frozen?.jobText, '实际岗位原文'); assert.equal(frozen?.jdText, '甲岗位')
+  assert.equal(frozen?.pdf, pdf); assert.equal(frozen?.pdfSha256?.length, 64)
+  assert.equal((await store.get('me', second.id)).tracking.submission?.content, '第二份定稿')
+  assert.equal(second.tracking.submission?.layout?.id, 'blue-engineer')
+  assert.equal(applicationInputSchema.safeParse({ ...payload(), tracking: { submission: frozen } }).success, false)
+  const summary = (await store.list('me', true))[0].tracking
+  assert.equal(summary.hasSubmission, true); assert.equal(summary.submission, undefined); assert.equal(summary.jdText, ''); assert.equal(summary.interviewReview, undefined)
+  assert.equal((await store.list('me'))[0].tracking.jdText, '更新招聘信息')
+  const cleared = await store.save('me', { ...payload('interview'), submission: null }, first.id, 3)
+  assert.equal(cleared.tracking.submission, undefined); assert.equal(cleared.tracking.interviewReview, '面试记录')
 })

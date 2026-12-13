@@ -1,8 +1,10 @@
-# 下一程 API 与开发分工
+# 下一程 API
 
 独立 Web 与 Node.js BFF；WeKnora 仅通过服务端适配器提供认证、私有资料存储和 RAG，Pi SDK 是唯一 AI 调用层。浏览器不接触底层服务凭据或模型 Key 的旧值。
 
 所有响应直接返回 JSON 数据（不包 success/data）；错误为 `{error:{code,message}}`。除 `/api/auth/*` 外，接口均需有效的同源 HttpOnly `chapter_session` Cookie 和当前账号的 `X-User-Scope: <tenantId>:<userId>`，标记只绑定请求意图，不能替代登录。客户端 fetch 使用 `credentials: include`；未登录返回 401，空间不匹配返回 409，写请求还校验 Origin。运行端口：Web 16200，BFF 18100。
+
+`GET /health` 检查应用进程，`GET /ready` 额外检查 PostgreSQL 和资料服务，失败返回 503。这两个健康端点不需要登录。
 
 ## 认证
 
@@ -29,24 +31,31 @@
 
 ## 资料与检索
 
-- GET /api/documents?kind=resume|job → `{documents:RagDocument[]}`。
+- GET /api/documents?kind=resume|job 返回 documents、archivedCount 和待清理编号 pending。默认读取常用资料，传 archived=1 查看归档。
+- PUT /api/documents/:id/archive?kind=resume|job 接收 `{archived:boolean}`。归档不撤销已有的授权和历史关联。
+- GET /api/documents/:id/impact?kind=resume|job 返回删除影响及摘要。GET /api/documents/:id/related-export?kind=resume|job 下载相关批准稿和排版草稿。
 - POST /api/documents multipart 字段 file/title；PDF/DOCX 简历存储→解析→个人索引，返回 `RagDocument`。
 - POST /api/jobs `{title,text,company?}` → `RagDocument`。
 - POST /api/jobs/files 使用 multipart 字段 `file`、`title`、`company`（可选）、`requestKey`（UUID）。支持 10 MiB 以内的 PDF/DOCX，返回当前账号的岗位文档。同一上传重试应复用 requestKey。返回的 status 指示私有索引是否就绪。
 - GET /api/jobs/:id/attachment 下载个人目标岗位的当前版本原件。需同一账号和空间，手工录入的纯文字岗位没有文件。上传的岗位在 `RagDocument.fileName` 中提供文件名。
 - GET /api/documents/:id?kind=resume|job → `RagDocument`。
 - GET /api/documents/:id/text?kind=resume|job → `{document,text,versionId}`。
-- DELETE /api/documents/:id?kind=resume|job → 204。
-- POST /api/rag/search `{query,documentIds?:string[]}` → `{query,hits:RagHit[]}`。
+- DELETE /api/documents/:id?kind=resume|job 提交最新 `{digest}`，资料或关联变化时返回 409，重新读取影响后再确认。成功返回 204。
+- POST /api/rag/search `{query,documentIds?:string[]}` → `{query,selections,hits:RagHit[]}`。最多 10,000 个编号，服务端每 20 份一组，合并保留前 20 条。省略编号时搜索未归档的就绪资料。
 
 以下接口都带 `?kind=resume` 或 `?kind=job`。
 
-- `POST /api/document-files` 创建文件资料，multipart 字段为 file、title、可选 company、requestKey 和 confirmIndex。新建纯文字岗位用 `POST /api/document-text`。
+- `POST /api/document-files` 创建文件资料，multipart 字段为 file、title、可选 company、requestKey 和 confirmIndex。新建纯文字岗位和粘贴简历用 `POST /api/document-text`，字段 title、text、requestKey、confirmIndex，岗位可选 company。粘贴简历生成 DOCX 后走常规解析。
 - `GET /api/documents/:id/versions` 返回版本列表。`GET /api/documents/:id/versions/:versionId/text` 读取历史文字，可传 sha256 核对任务冻结的文本摘要。`GET /api/documents/:id/versions/:versionId/download` 下载相应版本的原始文件。手工录入的岗位返回按该版本字节数与摘要核对过的 UTF-8 TXT。
 - `POST /api/documents/:id/versions` 上传新文件版本。`POST /api/documents/:id/text-versions` 将人工校正的简历写为新 DOCX，或将岗位正文存为新文字版本。两者均提交 title、expectedRevision、requestKey、confirmIndex，文字接口另传 text。
 - `POST /api/documents/:id/reprocess` 提交 versionId、expectedRevision、requestKey、confirmIndex 和可选的 extractionRunId。写入时 requestKey 使用 UUID，confirmIndex 为 true。请求结果不明时复用同一个 requestKey。
 
 每次资料操作由当前用户的底层认证执行，不借 owner token。上传表单应说明资料会建立仅个人可用的检索索引。
+
+## 经历素材
+
+- GET /api/experiences 返回本人 items，字段见 `shared/workspace.ts`。
+- PUT /api/experiences/:id 接收除 id 外的完整经历字段。新增用 revision=0，更新传当前版本。DELETE 需要 `{revision}`，版本冲突返回 409。
 
 ## 岗位大全
 
@@ -59,7 +68,12 @@
 - POST /api/opportunities/:id/join `{expectedRevision}` → `OpportunityJoinResult`：`{bookmark,created}`。ready 返回 200，pending 返回 202；明确执行私人 JD 导入和待投递记录创建，不联系招聘方。
 - POST /api/opportunities/:id/application `{expectedRevision}` → 同一结果结构，200。仅在私人岗位已就绪时，明确恢复被删除的投递记录；复用已有投递则 `created=false`，不重新导入 JD，不改变既有跟进阶段。
 
-列表可用参数：`q`（最多 300 字符，搜索岗位名/公司/正文）、`location`、`company`、`category`、`recruitmentType=social|campus|internship|unknown`、`sourceId`、`availability=active|unknown|missing|closed|all`、`savedOnly=true|false|1|0`、`page`、`pageSize`。默认 all / 第 1 页 / 每页 20 条；page 为 1–100000，pageSize 为 1–100。除关键词外，分类、公司和地点等按返回字段精确筛选；非法或额外参数返回 422。所有 :id 均为 UUID。旧参数 `country` 不再切换目录范围。能唯一识别的旧城市拼写仍可筛选，如 `location=Shanghai`，此时列表另返回 `canonicalLocation: "上海"`。列表按来源发布或更新的周倒序，同周用稳定的岗位 ID 分页。
+列表可用参数：`q`（最多 300 字符，搜索岗位名/公司/正文/任职要求）、`location`、`company`、`category`、`recruitmentType=social|campus|internship|unknown`、`sourceId`、`availability=open|active|unknown|missing|closed|all`、`savedOnly=true|false|1|0`、`page`、`pageSize`。默认 open / 第 1 页 / 每页 20 条，优先展示 active，含 unknown，收藏和已加入保留全部状态；page 为 1–100000，pageSize 为 1–100。除关键词、薪资、经验和学历外，分类、公司和地点等按返回字段精确筛选；非法或额外参数返回 422。所有 :id 均为 UUID。旧参数 `country` 不再切换目录范围。能唯一识别的旧城市拼写仍可筛选，如 `location=Shanghai`，此时列表另返回 `canonicalLocation: "上海"`。同等条件下按来源发布或更新的周倒序和稳定的岗位 ID 分页。
+
+还支持 salary、experience、education 原文包含筛选，resumeId 按个人简历中的技能词推荐，changedSince 时间过滤及 favoriteOnly 收藏过滤。推荐只使用本地技能词表，不调用模型。
+
+- PUT /api/opportunities/:id/favorite 提交 `{revision}` 以收藏或确认新版本，DELETE 取消收藏。收藏不创建私人岗位或投递记录。
+- GET /api/opportunities/searches 读取已保存条件和更新数。POST 提交筛选条件，每个账号最多 10 组。PATCH /api/opportunities/searches/:id 接收 `{subscribed}` 或 `{checkedAt}`，DELETE 移除。
 
 `expectedRevision` 在两个写接口中都必须为正整数，但含义不同：
 
@@ -72,12 +86,14 @@ availability 的 active 表示来源仍列出，不代表本站逐条实时核�
 
 ## AI 与会话
 
+`POST /api/ai/preview` 接收 kind、message、documentIds、可选 sessionId、sourceMode（excerpts 或 full）及 maskContacts，返回消息、材料、历史、materialChars 和 digest，不调用模型。网页创建任务时传同样的选项和 previewDigest，资料或历史改变返回 409。新会话只持久化正常问答作为后续上下文。会话详情包含 sessionTokens 和 legacySession。
+
 - GET /api/sessions?kind=chat|interview → `{sessions:Session[]}`。
 - GET /api/sessions/:id → `Session`，包含 messages、可继续读取的 activeTaskId 和 canReview。完成开场及一次回答后可以提交该场复盘。
 - GET /api/sessions/history?kind=chat|interview 返回个人会话摘要。DELETE /api/sessions/:id 提交 expectedUpdatedAt，校对版本并删除该段会话。
 - GET /api/ai/tasks 返回个人任务摘要，可传 kind。两个历史列表均支持 limit 与 beforeId，返回 `{items,nextCursor}`。打开历史记录只读取已保存内容。
 - GET /api/ai/tasks/:id/rewrite-review 返回冻结的简历原文、版本号、文字 SHA-256 及分离后的候选正文和说明。原文无法核实时返回错误。
-- POST /api/ai/tasks `{kind:'chat'|'rewrite'|'interview'|'review',message,documentIds:string[],sessionId?:string,idempotencyKey,expectedPreferencesRevision,expectedProviderRevision}` → `Task`。
+- POST /api/ai/tasks `{kind:'chat'|'rewrite'|'interview'|'review',message,documentIds:string[],sessionId?:string,sourceMode?,maskContacts?,previewDigest?,idempotencyKey,expectedPreferencesRevision,expectedProviderRevision}` → `Task`。
 - GET /api/ai/tasks/:id → `Task`（含任务绑定的 documentIds），进行中可 800ms 轮询，输出为已收到的真实文本。
 - POST /api/ai/tasks/:id/cancel → `Task`。
 
@@ -89,6 +105,7 @@ availability 的 active 表示来源仍列出，不代表本站逐条实时核�
 - GET /api/approved/:id 读取本人已确认的版本。
 - POST /api/approved `{resumeId,taskId,title,content,clientId?}` → `ApprovedVersion`。用户确认后保存。clientId 为 UUID，同一账号、内容和请求编号的重试返回原记录。
 - GET /api/approved/:id/export?format=pdf|docx|md&templateId=... → 附件；templateId 可选，未指定保持原默认排版。
+- POST /api/resume/preview 接收 title、content 和 templateId，返回 Base64 PDF、pageCount、shortLastPage、widowPages 和 orphanHeadings。
 - POST /api/resume/export `{title,content,templateId,format}` → 附件。登录后直接导出用户当前编辑内容，不新建批准稿、不改原件、不调用模型；PDF/DOCX 应用明确版式，MD 保留内容字节。非法模板返回 422。
 
 在模板编辑器明确点击「保存草稿」后，草稿写入当前账号的工作区。
@@ -99,22 +116,17 @@ availability 的 active 表示来源仍列出，不代表本站逐条实时核�
 
 ## 求职管理表与首页
 
-- GET /api/dashboard → `{resumeCount,jobCount,applicationCount,interviewCount,recentSessions:Session[]}`。
-- GET /api/applications → `{applications:Application[]}`。
+- GET /api/dashboard → `{resumeCount,jobCount,applicationCount,interviewCount,recentSessions:SessionSummary[],applications,drafts}`。
+- GET /api/applications 返回列表，省略快照正文和附件。summary=1 也省去岗位和复盘正文，打开详情时再读取。
 - GET /api/applications/:id → 当前账号的单条 `Application`。
-- POST /api/applications `{company,role,status,notes?,nextAt?,tracking?,clientId?}` → `Application`。新建时可传 UUID 作为 clientId，多次提交复用本人已有记录。
+- POST /api/applications `{company,role,status,notes?,nextAt?,tracking?,submission?,clientId?}` → `Application`。新建时可传 UUID 作为 clientId，多次提交复用本人已有记录。
 - PUT /api/applications/:id 同字段加 `{expectedRevision}` → `Application`。
-- DELETE /api/applications/:id → 204。
+- DELETE /api/applications/:id 需要 `{expectedRevision}`，成功返回 204。
+
+submission 省略时保持原快照，传 null 显式清除。首次记录时传 source 和可选 pdf、jobVersionId、jobSha256、contentSha256，详见 `shared/application-tracker.ts`。需已投递时间，关联个人岗位时校验其版本。真实面试复盘、放弃原因分别写入 tracking.interviewReview、tracking.withdrawalReason。
 
 五个看板阶段为 saved、applied、interview、offer、closed。`tracking.progress` 可细分到测评、笔试、一面、二面、HR 面、等反馈和不同结果。明确传入细阶段时，服务端据此更新看板阶段。更新只需提供发生变化的 tracking 字段，原有客户端仍可用 status 写入。
 
 tracking 可保存城市、招聘类型、行业、届次、学历、薪资、笔试要求、公告和投递网址、开放和截止日期、滚动截止说明、JD 文本及个人目标岗位编号。开放和截止日期使用 `YYYY-MM-DD`，六个投递与面试节点及 nextAt 接受带时区的 ISO 时间。origin 是本人从岗位大全加入时的只读来源关联。完整字段见[管理表数据结构](../shared/application-tracker.ts)。修改记录和查看日历均在个人工作区完成。
-
-## 分工
-
-主 agent：根依赖、shared/contracts.ts、server 除 rag 外全部、集成与测试。
-UI agent：web 除 ApiKeysPage.vue/AuthPage.vue 外全部（含 package-independent Vite/TS 配置）。
-Key agent：仅 web/src/pages/ApiKeysPage.vue 和 AuthPage.vue。
-RAG agent：server/src/rag/**、scripts/start-rag.py、docs/RAG_SETUP.md，以及首次写入私有 .env 的 RAG/PG 配置；写好通知主 agent 再合并开发 Key，避免同时修改。
 
 管理表的 CSV 在浏览器中解析。确认导入后沿用 POST /api/applications，先按本人记录核对编号，再逐行新增。已有记录保留其人工进度。CSV 导出含表内文字、日期与链接，文件附件须从对应资料版本下载。

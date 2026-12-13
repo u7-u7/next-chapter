@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import type pg from 'pg'
 import { catalogWhere, effectiveAvailability, effectiveAvailabilitySql, OpportunityStore, opportunityContentHash, opportunityMaxRows, prepareSnapshot, type OpportunityClient, type OpportunityDatabase } from '../src/opportunities/store.js'
 import { chinaLocation } from '../src/opportunities/china.js'
+import { CatalogWatchStore, searchCriteria } from '../src/opportunities/watchlist.js'
+import { opportunityQuerySchema } from '../src/opportunities/routes.js'
+import { resumeSkills } from '../src/opportunities/matches.js'
+import { catalogSchedule } from '../src/opportunities/schedule.js'
 import { applyOpportunityMigration } from '../src/opportunities/migration.js'
 import type { NormalizedOpportunity, OpportunitySnapshot } from '../src/opportunities/types.js'
 
@@ -193,21 +197,21 @@ test('expired sync lease rolls back without upserts; migration is explicit, lock
 
 test('an existing catalog gets its old addresses classified once during upgrade', async () => {
   const startup: Step[] = [{ match: /^BEGIN$/ }, { match: /pg_advisory_xact_lock/ }, { match: /CREATE TABLE IF NOT EXISTS/ }, { match: /^COMMIT$/ }, { match: /^BEGIN$/ }, { match: /pg_advisory_xact_lock/ }]
+  const discovery: Step[] = [{ match: /^BEGIN$/ }, { match: /pg_advisory_xact_lock.*005/ }, { match: /opportunity_favorites.*opportunity_searches/s }, { match: /^COMMIT$/ }]
   const migration = new ScriptedDatabase([...startup, { match: /to_regclass/, rows: [{ done: false }] },
     { match: /ADD COLUMN IF NOT EXISTS china_eligible/ }, { match: /SELECT id,country,locations/, rows: [{ id: 'row', country: 'CN', locations: ['广东省·深圳市'] }] },
     { match: /UPDATE job_assistant.opportunities/, check: values => assert.deepEqual(JSON.parse(String(values[0])), [{ id: 'row', eligible: true, cities: ['深圳'] }]) },
-    { match: /SELECT id,country,locations/, rows: [] }, { match: /^COMMIT$/ }])
+    { match: /SELECT id,country,locations/, rows: [] }, { match: /^COMMIT$/ }, ...discovery])
   await applyOpportunityMigration(migration)
   migration.done()
-  const restart = new ScriptedDatabase([...startup, { match: /to_regclass/, rows: [{ done: true, recent: true }] }, { match: /^COMMIT$/ }])
+  const restart = new ScriptedDatabase([...startup, { match: /to_regclass/, rows: [{ done: true, recent: true }] }, { match: /^COMMIT$/ }, ...discovery])
   await applyOpportunityMigration(restart)
   restart.done()
 })
 
 test('saved links using Shanghai select the same city as the current picker', async () => {
   const store = new OpportunityStore(new ScriptedDatabase([
-    { match: /o.china_locations @>/, rows: [{ total: '3' }], check: values => assert.deepEqual(values, ['owner', '上海']) },
-    { match: /ORDER BY/, rows: [] },
+    { match: /o.china_locations @>/, rows: [{ total: '3' }], check: values => assert.deepEqual(values, ['owner', '上海', 20, 0]) },
   ]))
   const page = await store.list('owner', { location: 'Shanghai', page: 1, pageSize: 20 })
   assert.equal(page.total, 3)
@@ -216,8 +220,7 @@ test('saved links using Shanghai select the same city as the current picker', as
 
 test('list owner binding and overview totals do not depend on pagination', async () => {
   const database = new ScriptedDatabase([
-    { match: /SELECT count\(\*\) AS total.*b.owner=\$1/s, rows: [{ total: '2500' }], check: values => assert.deepEqual(values, ['user-A']) },
-    { match: /b.owner=\$1.*LIMIT \$2 OFFSET \$3/s, rows: [], check: values => assert.deepEqual(values, ['user-A', 20, 20]) },
+    { match: /b.owner=\$1.*f.owner=\$1.*LIMIT \$2 OFFSET \$3.*SELECT count\(\*\) AS total FROM visible/s, rows: [{ total: '2500' }], check: values => assert.deepEqual(values, ['user-A', 20, 20]) },
     { match: /version_stamp/, rows: [] },
     { match: /^BEGIN$/ }, { match: /transaction_read_only=on/ },
     { match: /GROUPING SETS/, rows: [{ mask: 31, total: '2500', active: '800', next_expiry: null }, { mask: 23, value: '企业', total: '2500' }] },
@@ -228,7 +231,7 @@ test('list owner binding and overview totals do not depend on pagination', async
   const store = new OpportunityStore(database)
   assert.equal((await store.list('user-A', { page: 2, pageSize: 20 })).total, 2500)
   assert.deepEqual(await store.overview('user-B'), { total: 2500, active: 800, companies: 1, saved: 3, sources: [] })
-  assert.ok(!database.calls[2]?.sql.includes('LIMIT')); database.done()
+  assert.ok(!database.calls[1]?.sql.includes('LIMIT')); database.done()
 })
 
 test('long source location labels are retained and filtered rows can only be committed as partial', () => {
@@ -313,4 +316,55 @@ test('public cache expires at the seven-day source boundary and after its bounde
   assert.equal(database.aggregates, 2)
   t.mock.timers.tick(30_001); database.groups = groupedMetadata(8)
   assert.equal((await store.overview('owner-A')).total, 8); assert.equal(database.aggregates, 3)
+})
+
+test('public search covers requirements and literal job facts, defaults to active then unconfirmed, and groups before pagination', async () => {
+  const query = opportunityQuerySchema.parse({ q: 'TypeScript', experience: '3年', salary: '20K', education: '本科' })
+  assert.equal(job.description.includes(query.q!), false)
+  assert.equal(job.requirements, query.q)
+  const where = catalogWhere(query)
+  assert.match(where.sql, /o.requirements ILIKE \$2.*o.salary ILIKE \$3.*o.experience ILIKE \$4.*o.education ILIKE \$5/)
+  assert.deepEqual(where.values, ['%TypeScript%', '%20K%', '%3年%', '%本科%'])
+  assert.match(where.sql, /availability IN \('active','unknown'\)/)
+  assert.doesNotMatch(catalogWhere({ ...query, availability: 'all' }).sql, /availability IN/)
+  assert.match(catalogWhere({ ...query, favoriteOnly: true }).sql, /f.owner IS NOT NULL/)
+  const database = new ScriptedDatabase([{ match: /WHEN 'active' THEN 0 WHEN 'unknown' THEN 1.*HAVING min\(source_id\)<>max\(source_id\).*LIMIT.*AS alternatives/s, rows: [{ total: '0' }] }])
+  const result = await new OpportunityStore(database).list('owner', query)
+  assert.deepEqual(result.items, [])
+  database.done()
+})
+
+test('favorites and subscriptions only touch one owner and preserve the exact timestamp of the update check', async () => {
+  const at = '2026-11-01T02:30:44.123456Z'
+  const database = new ScriptedDatabase([
+    { match: /INSERT INTO .*opportunity_favorites.*o.china_eligible=TRUE.*greatest/s, count: 1, check: values => assert.deepEqual(values, ['A', 'job', 3]) },
+    { match: /DELETE FROM .*opportunity_favorites WHERE owner=\$1 AND opportunity_id=\$2/, check: values => assert.deepEqual(values, ['B', 'job']) },
+    { match: /opportunity_searches WHERE owner=\$1/, rows: [{ id: 'key', criteria: { q: 'Java' }, subscribed: true, seen_at: at }] },
+    { match: /f.owner=\$1.*seen_revision<o.revision/, rows: [{ checked_at: at, updates: '2' }] },
+    { match: /o.requirements.*o.updated_at>\$3.*o.updated_at<=\$1/, rows: [{ total: '4' }], check: values => assert.deepEqual(values, [at, '%Java%', at]) },
+    { match: /seen_at=greatest.*WHERE owner=\$1 AND id=\$2/, count: 1, check: values => assert.deepEqual(values, ['A', 'key', at]) },
+  ])
+  const store = new CatalogWatchStore(database)
+  await store.favorite('A', 'job', 3)
+  await store.favorite('B', 'job', null)
+  const data = await store.read('A')
+  assert.equal(data.favoriteUpdates, 2)
+  assert.equal(data.searches[0]?.updates, 4)
+  await store.change('A', 'key', { checkedAt: data.checkedAt })
+  database.done()
+})
+
+test('saved searches reject private selectors and recommendation terms come from a bounded vocabulary', () => {
+  assert.equal(searchCriteria.safeParse({ resumeId: 'private' }).success, false)
+  assert.equal(searchCriteria.safeParse({ owner: 'another' }).success, false)
+  assert.equal(opportunityQuerySchema.safeParse({ owner: 'another' }).success, false)
+  assert.deepEqual(resumeSkills('林小北 13800000000 使用 JavaScript 与 C++ 做自动化测试'), ['自动化测试', 'JavaScript', 'C++'])
+  assert.deepEqual(resumeSkills('Google 邮箱 example@example.org'), [])
+})
+
+test('catalog synchronization is opt-in and defaults to a single light source', () => {
+  assert.equal(catalogSchedule({}), null)
+  assert.throws(() => catalogSchedule({ JOB_SYNC_HOURS: '0.1' }))
+  assert.deepEqual(catalogSchedule({ JOB_SYNC_HOURS: '24' }), { hours: 24, sources: ['stapply-jd'] })
+  assert.deepEqual(catalogSchedule({ JOB_SYNC_HOURS: '3', JOB_SYNC_SOURCES: 'tencent, tencent, stapply-jd' }), { hours: 3, sources: ['tencent', 'stapply-jd'] })
 })

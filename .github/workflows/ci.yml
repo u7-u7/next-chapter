@@ -1,5 +1,10 @@
 name: Validate
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 18 * * *'
 permissions:
   contents: read
 jobs:
@@ -29,9 +34,9 @@ jobs:
       - run: npm run jobs:sync -- --help
 
   local-stack:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Make space for Go build caches and parser images on the disposable runner
@@ -41,5 +46,9 @@ jobs:
           df -h /
       - run: python3 scripts/local.py up
       - run: python3 .github/scripts/local-stack-smoke.py
+      - name: Verify cold recovery in a fresh checkout
+        env:
+          RECOVERY_RUNNER: ${{ runner.environment }}
+        run: python3 scripts/check_local_recovery.py
       - if: failure()
         run: python3 scripts/local.py status

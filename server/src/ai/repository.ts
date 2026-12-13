@@ -6,7 +6,7 @@ import type { RagHit } from '../rag/types.js'
 import { pool, transaction } from '../db.js'
 import { canReviewInterview } from '../workspace-history.js'
 import { AppError, notFound } from '../errors.js'
-import type { AgentOutcome, AgentProgress, AiInput, SourcePin, TaskInput, TaskRow } from './types.js'
+import type { AgentOutcome, AgentProgress, AiInput, PreviewInput, SourcePin, TaskInput, TaskRow } from './types.js'
 
 interface SessionRow {
   id: string
@@ -31,6 +31,7 @@ function publicCitations(hits: RagHit[]): PublicHit[] {
 
 export function requestSignature(input: AiInput): string {
   return JSON.stringify({ kind: input.kind, message: input.message, documentIds: [...input.documentIds].sort(), sessionId: input.sessionId ?? null,
+    sourceMode: input.sourceMode, maskContacts: input.maskContacts, previewDigest: input.previewDigest,
     expectedPreferencesRevision: input.expectedPreferencesRevision ?? null, expectedProviderRevision: input.expectedProviderRevision ?? null })
 }
 
@@ -56,7 +57,7 @@ export async function loadTask(owner: string, id: string): Promise<TaskRow> {
   return row
 }
 
-export async function createTask(owner: string, input: TaskInput, preferences: Preferences, credentialRevision: number): Promise<CreatedTask> {
+export async function createTask(owner: string, input: TaskInput, preferences: Preferences, credentialRevision: number, verifyPreview: (history: AgentMessage[]) => void): Promise<CreatedTask> {
   return transaction(async db => {
     const current = (await db.query<{ provider_id: string; model_id: string; allow_ai: boolean; revision: number }>('SELECT * FROM job_assistant.preferences WHERE owner=$1 FOR UPDATE', [owner])).rows[0]
     const existing = (await db.query<TaskRow>('SELECT * FROM job_assistant.tasks WHERE owner=$1 AND request_key=$2', [owner, input.idempotencyKey])).rows[0]
@@ -67,10 +68,12 @@ export async function createTask(owner: string, input: TaskInput, preferences: P
     await guardCredential(db, owner, preferences.providerId, credentialRevision)
     let sessionId: string | null = null
     let history: AgentMessage[] = []
-    if (input.kind !== 'rewrite') {
+    if (input.kind === 'rewrite') verifyPreview(history)
+    else {
       const session = await ensureSession(db, owner, input)
       sessionId = session.id
       history = session.pi_messages ?? []
+      verifyPreview(history)
       const busy = await db.query('SELECT id FROM job_assistant.tasks WHERE owner=$1 AND session_id=$2 AND status IN (\'queued\',\'running\') LIMIT 1', [owner, sessionId])
       if (busy.rowCount) throw new AppError(409, 'session_busy', '这个会话已有任务正在进行，请等待完成或先取消。')
       if (input.kind === 'review' && !await canReviewInterview(db, owner, session.id)) throw new AppError(409, 'interview_answer_required', '回答至少一道面试问题后，就可以复盘本场练习。')
@@ -83,15 +86,32 @@ export async function createTask(owner: string, input: TaskInput, preferences: P
   })
 }
 
+function validateSession(row: SessionRow | undefined, input: PreviewInput, pins: SourcePin[]): asserts row is SessionRow {
+  if (!row) throw notFound()
+  const kind = input.kind === 'review' ? 'interview' : input.kind
+  if (row.kind !== kind || pinSignature(row.source_pins ?? []) !== pinSignature(pins)) {
+    throw new AppError(409, 'session_materials_changed', '会话资料或版本已变化，请新建会话后再选择资料。')
+  }
+  if (row.pi_messages?.some((item, index) => index % 2 === 0
+    ? item.role !== 'user' || !('plainTurn' in item) || item.plainTurn !== 1
+    : item.role !== 'assistant')) {
+    throw new AppError(409, 'legacy_session', '旧版会话可能混有资料全文，已保留为只读。请新建对话或练习，重新选择需要发送的资料。')
+  }
+  if (JSON.stringify(row.pi_messages).length > 450_000) throw new AppError(409, 'session_context_limit', '这段会话较长，请新建会话继续。')
+}
+
+export async function previewHistory(owner: string, input: PreviewInput, pins: SourcePin[]): Promise<AgentMessage[]> {
+  if (!input.sessionId) return []
+  const row = (await pool.query<SessionRow>('SELECT kind, source_pins, pi_messages FROM job_assistant.sessions WHERE owner=$1 AND id=$2', [owner, input.sessionId])).rows[0]
+  validateSession(row, input, pins)
+  return row.pi_messages ?? []
+}
+
 async function ensureSession(db: PoolClient, owner: string, input: TaskInput): Promise<SessionRow> {
   const kind = input.kind === 'interview' || input.kind === 'review' ? 'interview' : 'chat'
   if (input.sessionId) {
     const row = (await db.query<SessionRow>('SELECT * FROM job_assistant.sessions WHERE owner=$1 AND id=$2 FOR UPDATE', [owner, input.sessionId])).rows[0]
-    if (!row) throw notFound()
-    if (row.kind !== kind || pinSignature(row.source_pins ?? []) !== pinSignature(input.sourcePins)) {
-      throw new AppError(409, 'session_materials_changed', '会话资料或版本已变化，请新建会话后再选择资料。')
-    }
-    if (JSON.stringify(row.pi_messages).length > 450_000) throw new AppError(409, 'session_context_limit', '这段会话较长，请新建会话继续。')
+    validateSession(row, input, input.sourcePins)
     return row
   }
   return (await db.query<SessionRow>(`INSERT INTO job_assistant.sessions(id,owner,kind,title,document_ids,source_pins)

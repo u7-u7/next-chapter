@@ -358,3 +358,39 @@ test('job attachments check the owned current file version and its checksum befo
     assert.equal(downloads, 2)
   } finally { globalThis.fetch = original }
 })
+
+test('100 indexed text jobs share metadata pages and use five scoped searches, without any detail reads', async () => {
+  const jobs = Array.from({ length: 100 }, (_, i) => ({ id: 'job-' + i, kind: 'job', current_version_id: 'v-' + i }))
+  const sources = jobs.map(j => ({ policy_id: j.id, generation: 1, index_state: 'published', authority: 'authorized',
+    source: { document_id: j.id, version_id: j.current_version_id } }))
+  const previous = globalThis.fetch, batches: string[][] = []
+  let count = 0
+  globalThis.fetch = async (input, options) => {
+    const url = new URL(String(input)), path = url.pathname.split('/').at(-1)
+    count++
+    if (path === 'search') {
+      const ids: string[] = JSON.parse(String(options?.body)).selections.map((s: { policy_id: string }) => s.policy_id)
+      batches.push(ids)
+      const data = ids.includes('job-99') ? [{ policy_id: 'job-99', generation: 1, source: sources[99]!.source,
+        evidence: { start: 0, end: 6, quote: 'needle' }, score: 1 }] : []
+      return Response.json({ success: true, data })
+    }
+    const all = path === 'resumes' ? [] : path === 'jobs' ? jobs : path === 'sources' ? sources : null
+    assert.ok(all, 'unexpected document details requested')
+    const offset = Number(url.searchParams.get('offset')), limit = Number(url.searchParams.get('limit'))
+    return Response.json({ success: true, data: all.slice(offset, offset + limit), total: all.length })
+  }
+  try {
+    const client = new RagClient('http://controlled.invalid', 'synthetic')
+    const ids = jobs.map(j => j.id)
+    const found = await client.searchDocuments('needle', ids)
+    assert.equal(count, 12)
+    assert.equal(found.hits[0]?.documentId, 'job-99')
+    assert.deepEqual(batches.flat(), ids)
+    assert.equal(batches.length, 5)
+    sources[99]!.authority = 'revoked'
+    await assert.rejects(client.searchDocuments('needle', ids), (error: RagError) => error.status === 409)
+    await assert.rejects(client.searchDocuments('needle', ['unknown']), (error: RagError) => error.status === 404)
+    assert.equal(batches.length, 5)
+  } finally { globalThis.fetch = previous }
+})

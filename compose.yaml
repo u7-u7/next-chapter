@@ -129,6 +129,8 @@ services:
       APP_ORIGIN: http://127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}
       DATABASE_URL: postgresql://next_chapter:${NC_LOCAL_DB_PASSWORD:?Use scripts/local.py up}@postgres:5432/next_chapter
       RAG_BASE_URL: http://rag:8080
+      JOB_SYNC_HOURS: ${JOB_SYNC_HOURS:-0}
+      JOB_SYNC_SOURCES: ${JOB_SYNC_SOURCES:-stapply-jd}
       APP_ENCRYPTION_KEY: ${NC_LOCAL_APP_KEY:?Use scripts/local.py up}
     ports:
       - "127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}:18100"

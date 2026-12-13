@@ -212,13 +212,58 @@ export class RagClient {
     return (await this.all(collection(kind))).length
   }
 
+  // Fetch metadata once per operation. Never reuse permissions between requests.
+  private async selection(ids?: string[], excluded?: Set<string>) {
+    const [resumes, jobs, sources] = await Promise.all([this.all(collection('resume')), this.all(collection('job')), this.sources()])
+    const wanted = ids && new Set(ids)
+    const available = new Map<string, NativeObject>()
+    for (const source of sources) {
+      if (!source.source || source.authority !== 'authorized') continue
+      const basis = object(source.source)
+      available.set(JSON.stringify([basis.document_id,basis.version_id]), source)
+    }
+    const documents = [...resumes, ...jobs].filter(record => !excluded?.has(text(record.id)) && (!wanted || wanted.has(text(record.id)))).map(record => {
+      const source = available.get(JSON.stringify([record.id,record.current_version_id]))
+      return normalizeDocument(record, source ? [source] : [])
+    })
+    if (wanted && documents.length !== wanted.size) throw new RagError('所选资料已不存在或无权读取。', 404, 'source_not_found')
+    return { documents, sources }
+  }
+
+  async selectedDocuments(ids: string[]): Promise<RagDocument[]> {
+    if (!ids.length) return []
+    return (await this.selection(ids)).documents
+  }
+
+  async searchDocuments(query: string, ids?: string[], excluded?: Set<string>): Promise<RagSearchResult> {
+    const { documents, sources } = await this.selection(ids, excluded)
+    const selected = documents.filter(d => d.status === 'ready' && d.policyId && d.generation)
+    if (ids && selected.length !== documents.length) throw new RagError('选中资料未就绪，请刷新。', 409, 'source_not_ready')
+    const selections = selected.map(d => ({ policyId: d.policyId!, generation: d.generation! }))
+    const unique = new Map<string,RagHit>()
+    for (let i = 0; i < selections.length; i += 20) {
+      const result = await this.search(query, selections.slice(i,i+20), sources, 20)
+      for (const hit of result.hits) {
+        const previous = unique.get(hit.id)
+        if (!previous || previous.score < hit.score) unique.set(hit.id,hit)
+      }
+    }
+    return { query, selections, hits: [...unique.values()].sort((a,b) => b.score-a.score || a.id.localeCompare(b.id)).slice(0,20) }
+  }
+
   async listDocuments(kind: RagDocumentKind): Promise<RagDocument[]> {
     const [records, sources] = await Promise.all([this.all(collection(kind)), this.sources()])
     const documents: RagDocument[] = []
     // Bound state hydration: extraction runs, rather than immutable upload
     // metadata, own lifecycle status; no original text is returned in this list.
     for (let start = 0; start < records.length; start += 4) {
-      const current = await Promise.all(records.slice(start, start + 4).map(record => this.documentState(record, sources)))
+      const current = await Promise.all(records.slice(start, start + 4).map(record => {
+        // Published text jobs have no extraction run or original file to hydrate.
+        const source = sourceFor(text(record.id), text(record.current_version_id), sources)
+        if (kind === 'job' && source?.index_state === 'published' && !source.search_blocked &&
+            source.source && !object(source.source).extraction_run_id) return { document: normalizeDocument(record, [source]) }
+        return this.documentState(record, sources)
+      }))
       documents.push(...current.map(state => state.document))
     }
     return documents
@@ -233,10 +278,14 @@ export class RagClient {
   }
   async assertResumeOwnership(id: string): Promise<void> { return this.assertDocumentOwnership(id, 'resume') }
   async assertDocumentOwnership(id: string, kind: RagDocumentKind): Promise<void> {
+    await this.documentRevision(id,kind)
+  }
+  async documentRevision(id: string, kind: RagDocumentKind): Promise<number> {
     const record = object((await this.detail(id, kind)).document)
     if (record.kind !== kind || text(record.id).toLowerCase() !== id.toLowerCase()) {
       throw new RagError('这份资料已不存在或不在当前个人空间。', 404, 'job_not_found')
     }
+    return number(record.revision)
   }
 
   async document(id: string, kind: RagDocumentKind): Promise<RagDocument> {
@@ -568,8 +617,9 @@ export class RagClient {
     }
   }
 
-  async deleteDocument(id: string, kind: RagDocumentKind): Promise<void> {
+  async deleteDocument(id: string, kind: RagDocumentKind, revision?: number): Promise<void> {
     const detail = await this.detail(id, kind), record = object(detail.document)
+    if (revision !== undefined && record.revision !== revision) throw new RagError('资料已更新，请重新确认删除范围。',409,'document_changed')
     this.version(detail, id, kind, text(record.current_version_id))
     for (const source of await this.sources()) {
       if (source.authority !== 'authorized' || !source.source || text(object(source.source).document_id).toLowerCase() !== id.toLowerCase()) continue
@@ -578,14 +628,14 @@ export class RagClient {
     await this.request(`${collection(kind)}/${encodeURIComponent(id)}?expected_revision=${number(record.revision)}`, { method: 'DELETE' })
   }
 
-  async search(query: string, selections: RagSelection[] = []): Promise<RagSearchResult> {
+  async search(query: string, selections: RagSelection[] = [], snapshot?: NativeObject[], topK = 8): Promise<RagSearchResult> {
     if (!selections.length) return { query, selections: [], hits: [] }
     if (selections.length > 20 || !query.trim()) throw new RagError('请选择至多 20 份资料并填写检索内容。', 422, 'invalid_search')
-    const sources = await this.sources()
+    const sources = snapshot ?? await this.sources()
     const byPolicy = new Map(sources.map(source => [text(source.policy_id), source]))
     for (const selection of selections) {
       const source = byPolicy.get(selection.policyId)
-      if (!source || source.authority !== 'authorized' || source.index_state !== 'published' || source.generation !== selection.generation) {
+      if (!source || source.search_blocked || source.authority !== 'authorized' || source.index_state !== 'published' || source.generation !== selection.generation) {
         throw new RagError('选中的资料已变化或不可检索，请重新选择。', 409, 'stale_search_selection')
       }
       const basis = source.source ? object(source.source) : undefined
@@ -593,9 +643,16 @@ export class RagClient {
       if (runId) await this.outputText(runId)
     }
     const response = await this.request('/career/knowledge/search', { json: {
-      query, top_k: 8, selections: selections.map(s => ({ policy_id: s.policyId, generation: s.generation })),
+      query, top_k: topK, selections: selections.map(s => ({ policy_id: s.policyId, generation: s.generation })),
     } })
     const hits = rows(response.data).map(hit => normalizeHit(hit, byPolicy))
+    for (const hit of hits) {
+      const basis = object(byPolicy.get(hit.source.policyId)?.source)
+      if (!selections.some(s => s.policyId === hit.source.policyId && s.generation === hit.source.generation) ||
+          basis.document_id !== hit.documentId || basis.version_id !== hit.source.versionId) {
+        throw new RagError('引用与所选资料版本不一致，请刷新。',409,'stale_search_selection')
+      }
+    }
     return { query, selections, hits }
   }
 }

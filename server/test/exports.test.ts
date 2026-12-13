@@ -109,3 +109,34 @@ test('resume Markdown becomes readable headings, lists and emphasis in PDF/DOCX 
     }
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
+
+test('PDF preview reports the same page count as export and detects short pages, wrapped lines and lonely headings', async () => {
+  const { previewResumePdf } = await import('../src/exports.js')
+  const single = await previewResumePdf(version('正文'), 'plain-paper')
+  assert.equal(single.pageCount, 1)
+  assert.equal(single.shortLastPage, false)
+  const input = version('# 测试\n' + '项目经历\n'.repeat(31) + '经'.repeat(110))
+  const result = await previewResumePdf(input, 'plain-paper')
+  const actual = await exportApproved(input, 'pdf', 'plain-paper')
+  assert.equal(result.pageCount, (actual.buffer.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length)
+  assert.equal(result.pageCount, 2)
+  assert.ok(result.shortLastPage)
+  assert.deepEqual(result.widowPages, [2])
+  assert.deepEqual((await previewResumePdf(version('# 测试\n正文\n## 教育背景'), 'plain-paper')).orphanHeadings, [1])
+  await assert.rejects(previewResumePdf(input, 'unknown'), { code: 'invalid_resume_template' })
+})
+
+test('preview validates the session and returns a private PDF with no persistent download link', async t => {
+  const { default: Fastify } = await import('fastify')
+  const { registerPdfPreview } = await import('../src/pdf-preview.js')
+  const app = Fastify()
+  t.after(() => app.close())
+  let checked = false
+  registerPdfPreview(app, () => { checked = true })
+  const response = await app.inject({ method: 'POST', url: '/api/resume/preview', payload: { title: '测试', content: '# 文本\n一页', templateId: 'plain-paper' } })
+  assert.ok(checked)
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.headers['cache-control'], 'private, no-store')
+  assert.equal(response.json().pageCount, 1)
+  assert.equal(Buffer.from(response.json().pdf, 'base64').subarray(0, 5).toString(), '%PDF-')
+})

@@ -1,0 +1,8 @@
+# Used only with "up --images" and --no-build. Keep the normal source build intact.
+services:
+  web:
+    image: ${NC_LOCAL_IMAGE_PREFIX:?Missing image prefix}-web:${NC_LOCAL_IMAGE_TAG:?Missing image tag}
+  rag:
+    image: ${NC_LOCAL_IMAGE_PREFIX:?Missing image prefix}-rag:${NC_LOCAL_IMAGE_TAG:?Missing image tag}
+  reader:
+    image: ${NC_LOCAL_IMAGE_PREFIX:?Missing image prefix}-reader:${NC_LOCAL_IMAGE_TAG:?Missing image tag}

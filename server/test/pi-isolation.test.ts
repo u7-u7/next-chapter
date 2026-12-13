@@ -210,3 +210,80 @@ test('service shutdown aborts the real Agent stream and yields interrupted rathe
   assert.equal(outcome.status, 'interrupted')
   assert.equal(outcome.output, '部分')
 })
+
+test('ten interview turns send one transient copy of the source, not a growing chain of attachments', async () => {
+  const contexts: string[] = []
+  const value = options((selected, context, flags) => {
+    contexts.push(JSON.stringify(context))
+    return textStream(selected, '你具体承担了什么职责？', flags, 0)
+  })
+  value.kind = 'interview'
+  value.sourceMode = 'full'
+  value.sources[0]!.text = 'SYNTHETIC-RESUME-MARKER' + '甲'.repeat(4000)
+  for (let turn = 1; turn <= 10; turn++) {
+    value.message = '练习轮次 ' + turn
+    const result = await runAgent(value)
+    assert.equal(result.status, 'succeeded')
+    assert.equal(result.messages.length, turn * 2)
+    assert.doesNotMatch(JSON.stringify(result.messages), /SYNTHETIC-RESUME-MARKER/)
+    value.history = result.messages
+  }
+  assert.equal(contexts.length, 10)
+  for (const context of contexts) assert.equal(context.split('SYNTHETIC-RESUME-MARKER').length, 2)
+  assert.match(contexts.at(-1)!, /练习轮次 1/)
+})
+
+test('preview and all model requests share masked input, including prior replies and tool arguments', async () => {
+  const { previewInput } = await import('../src/ai/model-input.js')
+  const calls: string[] = []
+  const contact = 'a.test+one@example.test 138-0000-1234'
+  const value = options((selected, context, flags) => {
+    calls.push(JSON.stringify(context))
+    if (calls.length > 1) return textStream(selected, '回答', flags)
+    const stream = createAssistantMessageEventStream()
+    const message = assistant(selected, [{ type: 'toolCall', id: 'lookup', name: 'search_materials', arguments: { query: contact } }], 'toolUse')
+    queueMicrotask(() => {
+      stream.push({ type: 'start', partial: message })
+      stream.push({ type: 'done', reason: 'toolUse', message })
+    })
+    return stream
+  })
+  value.history = [{ role: 'user', content: contact, timestamp: Date.now() }, assistant(model, [{ type: 'text', text: contact }])]
+  value.sources[0]!.pin.title = contact
+  value.sources[0]!.text = '项目经历 ' + contact + '甲'.repeat(3000) + 'EXCLUDED'
+  value.message = '请说明项目经历 ' + contact
+  value.maskContacts = true
+  value.sourceMode = 'excerpts'
+  value.search = async query => {
+    assert.equal(query, '[邮箱] [电话]')
+    return [{ id: 'local', text: 'EXCLUDED', title: contact, documentId: 'alice', score: 1, source: { policyId: 'policy', generation: 1, basis: { contact }, evidence: { contact } } }]
+  }
+  const preview = previewInput(value)
+  assert.doesNotMatch(JSON.stringify(preview), /138-0000|example.test|EXCLUDED/)
+  assert.notEqual(preview.digest, previewInput({ ...value, sourceMode: 'full' }).digest)
+  assert.notEqual(preview.digest, previewInput({ ...value, history: [] }).digest)
+  const result = await runAgent(value)
+  assert.equal(result.status, 'succeeded')
+  assert.equal(calls.length, 2)
+  for (const call of calls) {
+    assert.doesNotMatch(call, /138-0000|example.test|EXCLUDED/)
+    assert.ok(call.includes(preview.message))
+    assert.ok(call.includes(preview.materials[0]!.text.slice(0, 100)))
+  }
+  assert.doesNotMatch(JSON.stringify(result.messages), /toolCall|toolResult/)
+})
+
+test('source checks inspect only selected IDs and reject changed versions, grants and generations', async () => {
+  const { guardSources } = await import('../src/ai/sources.js')
+  const { pin } = options(() => { throw new Error('no provider') }).sources[0]!
+  const current = { ...pin, status: 'ready' }
+  const rag = {
+    selectedDocuments: async (ids: string[]) => { assert.deepEqual(ids, [pin.id]); return [current] },
+    listDocuments: async () => { throw new Error('unexpected catalog read') },
+  } as unknown as Parameters<typeof guardSources>[0]
+  await guardSources(rag, [pin])
+  for (const changed of [{ versionId: 'other' }, { policyId: 'other' }, { generation: 2 }, { status: 'failed' }]) {
+    Object.assign(current, pin, changed)
+    await assert.rejects(guardSources(rag, [pin]), { code: 'source_changed' })
+  }
+})

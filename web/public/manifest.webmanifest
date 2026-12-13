@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "下一程 · 个人求职工作区",
+  "short_name": "下一程",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf9f5",
+  "theme_color": "#faf9f5",
+  "icons": [
+    { "src": "/chapter.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/chapter-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/chapter-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "shortcuts": [
+    { "name": "求职日历", "url": "/applications?view=calendar" },
+    { "name": "添加目标岗位", "url": "/jobs?new=1" },
+    { "name": "模拟面试", "url": "/interview" }
+  ]
+}

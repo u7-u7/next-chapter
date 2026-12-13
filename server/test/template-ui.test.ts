@@ -17,6 +17,7 @@ const item = (id: string, revision = 1): TemplateDraft => ({ id, revision, title
 const renderer = vue.createRenderer<object, object>({ createElement: () => ({}), createText: () => ({}), createComment: () => ({}), insert() {}, remove() {}, setText() {}, setElementText() {}, patchProp() {}, parentNode: () => null, nextSibling: () => null })
 async function settle(predicate: () => boolean, message: string) { for (let n=0;n<60;n++) { await new Promise<void>(resolve => setImmediate(resolve)); await vue.nextTick(); if (predicate()) return }; assert.ok(predicate(), message) }
 interface Controls {
+  visible: templates.ResumeTemplate[]; filtered: templates.ResumeTemplate[]; byDirection: boolean
   mode: string; draftTitle: string; draftContent: string; draftId: string; draftRevision: number; dirty: boolean; draftBusy: boolean; draftError: string; conflictId: string; originResume: string|null; savedDrafts: unknown[]
   useTemplate(template: templates.ResumeTemplate): void; preview(template: templates.ResumeTemplate): void; backToCatalog():void; continueDraft():void; saveDraft(asNew?:boolean):Promise<void>; openStored(id:string,kind:'draft'|'approved'):Promise<void>; exportDraft(format:'md'):Promise<void>
 }
@@ -91,4 +92,67 @@ test('account expiry immediately clears personal buffers and aborts pending writ
   await f.vm.openStored(idA,'draft');f.vm.draftContent+='尚未保存';const saving=f.vm.saveDraft();await settle(()=>!!done,'save pending');f.events.get('session-expired')?.()
   assert.equal(f.vm.draftContent,'');assert.equal(f.vm.draftId,'');assert.equal(f.vm.savedDrafts.length,0);assert.equal(signal?.aborted,true)
   done!(item(idA,2));await saving;assert.equal(f.vm.draftContent,'');assert.equal(f.vm.draftId,'');assert.equal(f.vm.dirty,false)
+})
+
+test('the ten original layouts are directly selectable and draft links preserve dirty edits on cancellation', async t => {
+  const f = await fixture(t)
+  const catalog = f.vm
+  assert.equal(catalog.visible.length, 10)
+  assert.ok(catalog.visible.every(template => template.origin === 'original'))
+  catalog.byDirection = true
+  assert.equal(catalog.filtered.length, 114)
+  assert.ok(catalog.visible.every(template => template.origin === 'catalog-reference'))
+  await f.router.push('/templates?draft=' + idA)
+  await settle(() => f.vm.mode === 'edit' && !f.vm.draftBusy, 'linked draft should load')
+  assert.equal(f.vm.draftId, idA)
+  assert.equal(f.router.currentRoute.value.query.draft, undefined)
+  f.vm.draftContent += '本地修改'; f.confirm(false)
+  await f.router.push('/templates?draft=' + idB)
+  assert.equal(f.vm.draftId, idA)
+  assert.ok(f.vm.draftContent.endsWith('本地修改'))
+  f.confirm(true)
+  await f.router.push('/templates?draft=' + idB)
+  await settle(() => f.vm.draftId === idB && !f.vm.draftBusy, 'new link replaces draft only after confirmation')
+})
+
+test('direct draft launch opens the exact saved revision without writing any content', async t => {
+  const f = await fixture(t, async path => path.endsWith(idA) ? item(idA, 7) : undefined, '/templates?draft=' + idA)
+  await settle(() => f.vm.mode === 'edit' && !f.vm.draftBusy, 'direct draft URL resolves')
+  assert.equal(f.vm.draftRevision, 7)
+  assert.equal(f.vm.dirty, false)
+  assert.deepEqual(f.writes, [])
+})
+
+test('PDF preview runs only on demand and discards stale responses and blob URLs after edits', async t => {
+  const file = 'web/src/components/ResumePdfPreview.vue', { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
+  const source = compileScript(descriptor, { id: 'pdf-preview' }).content.replace('__expose();', '').replace('return __returned__', '__expose(__returned__); return __returned__')
+  const exports: { default?: vue.Component & { render?: () => null } } = {}
+  const urls: string[] = [], requests: { complete: () => void; signal: AbortSignal }[] = []
+  const api = (_path: string, options: RequestInit) => new Promise(resolve => requests.push({
+    signal: options.signal!, complete: () => resolve({ pdf: btoa('%PDF-1.7'), pageCount: 1, widowPages: [], orphanHeadings: [], shortLastPage: false }),
+  }))
+  const dependencies: Record<string, unknown> = { vue, '@lucide/vue': icons, '../lib/api': { api, errorMessage: () => '预览出错' } }
+  runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText, {
+    exports, console, AbortController, atob, Blob, URL: { createObjectURL: () => 'blob:test', revokeObjectURL: (url: string) => urls.push(url) },
+    require: (name: string) => dependencies[name],
+  })
+  assert.ok(exports.default); exports.default.render = () => null
+  const component = exports.default, props = vue.reactive({ title: '标题', content: '合成正文', templateId: 'plain-paper', disabled: false })
+  const editor = vue.ref<{ preview(): Promise<void>; url: string; stale: boolean }>()
+  const app = renderer.createApp({ render: () => vue.h(component, { ...props, ref: editor }) })
+  app.mount({}); t.after(() => app.unmount())
+  assert.equal(requests.length, 0)
+  const first = editor.value!.preview()
+  props.content += '再次修改'; await vue.nextTick()
+  assert.equal(requests[0]!.signal.aborted, true)
+  requests[0]!.complete(); await first
+  assert.equal(editor.value!.url, '')
+  const second = editor.value!.preview()
+  requests[1]!.complete(); await second
+  assert.equal(editor.value!.url, 'blob:test')
+  props.templateId = 'blue-engineer'; await vue.nextTick()
+  assert.deepEqual(urls, ['blob:test'])
+  assert.equal(editor.value!.stale, true)
+  assert.equal(editor.value!.url, '')
+  assert.equal(requests.length, 2)
 })

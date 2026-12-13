@@ -7,7 +7,7 @@ export interface RewriteReviewContext {
   proposal: { format: 'structured' | 'markdown' | 'ambiguous'; text: string | null; notes: string[]; reason: string | null }
 }
 export interface RewriteChange {
-  kind: 'change'; id: string; before: string; after: string
+  kind: 'change'; id: string; before: string; after: string; warnings: string[]
   originalStart: number; originalEnd: number; contextBefore: string; contextAfter: string
 }
 export type RewriteSegment = { kind: 'equal'; text: string } | RewriteChange
@@ -26,6 +26,33 @@ export function validReviewContext(value: unknown, taskId: string): value is Rew
     && (context.proposal.text === null || typeof context.proposal.text === 'string' && context.proposal.text.length <= maximumText)
     && Array.isArray(context.proposal.notes) && context.proposal.notes.every(note => typeof note === 'string')
     && (context.proposal.reason === null || typeof context.proposal.reason === 'string')
+}
+
+const factRules: [string, RegExp][] = [
+  ['日期或年限', /(?:19|20)\d{2}(?:[年./-]\d{1,2}月?(?:[./-]\d{1,2}日?)?)?年?|\d{1,4}\s*(?:年|个月|月|周|天)|至今/g],
+  ['金额', /[¥￥$€]\s*[\d,.]{1,32}[万亿kKmM]?|[\d,.]{1,32}\s*(?:万|亿|千)?(?:元|美元|人民币|美金|港币)|\d{1,16}(?:\.\d{1,8})?[万亿]/g],
+  ['数字或比例', /[+-]?\d+(?:[,.]\d+)*(?:[%％倍人家个项次台]|[kKmM]\b)?/g],
+  ['公司或组织', /[\p{Script=Han}a-zA-Z0-9·]{1,32}(?:公司|集团|科技|银行|研究院|工作室)|(?:公司|雇主|单位)[:：]\s*[^\s，。|]{1,30}|[a-z0-9.]{1,40} (?:Inc\.?|Ltd\.?|Corp\.?)/giu],
+  ['职级或岗位', /实习生?|初级|中级|高级|资深|专家|经理|主管|组长|总监|负责人|工程师|架构师|总裁|首席|总经理|合伙人|专员|助理|[PTLM]\d{1,2}|\b(?:junior|senior|staff|principal|director|manager|intern|VP|CTO)\b/gi],
+  ['职责范围', /参与|配合|协助|支持|执行|独立|负责|带领|主管|主导|牵头|领导|统筹|管理|全权|全面|从零|端到端|全流程|\b(?:assisted|supported|led|managed|owned)\b/gi],
+  ['技能或资格', /精通|熟练|掌握|熟悉|证书|资格|认证|本科|硕士|博士|任职要求|优先考虑|具备|[A-Za-z][\w+#.-]{1,32}/g],
+  ['联系方式', /\[电话\]|\[邮箱\]|[\w.+-]{1,128}@[\w.-]{1,128}|1[3-9]\d{9}/g],
+]
+
+/** Local prompts for manual review. Never infer that a change is true or false. */
+export function factWarnings(before: string, after: string): string[] {
+  const warnings: string[] = []
+  for (const [category, pattern] of factRules) {
+    const original = before.match(pattern) ?? [], proposed = after.match(pattern) ?? []
+    if (original.length === proposed.length && original.every((item, i) => item === proposed[i])) continue
+    const show = (items: string[]) => items.length ? items.slice(0, 4).join('、') + (items.length > 4 ? ' 等' : '') : '无'
+    warnings.push(`${category}：${show(original)} → ${show(proposed)}`)
+  }
+  if (!before.trim() && after.trim()) warnings.push('新增内容，请确认有真实经历支持。')
+  if (warnings.some(warning => warning.startsWith('技能或资格') || warning.startsWith('职责范围'))) {
+    warnings.push('请核实职责和技能的出处，避免把岗位要求写成个人经历。')
+  }
+  return warnings
 }
 
 function uniqueAnchors(before: string[], after: string[]): Array<[number, number]> {
@@ -64,7 +91,7 @@ export function createRewriteDiff(original: string, proposal: string): RewriteDi
   function change(start: number, end: number, proposedStart: number, proposedEnd: number) {
     const oldText = before.slice(start, end).join(''), newText = after.slice(proposedStart, proposedEnd).join('')
     if (oldText === newText) { equal(oldText); return }
-    segments.push({ kind: 'change', id: `${start}:${end}:${proposedStart}:${proposedEnd}`, before: oldText, after: newText,
+    segments.push({ kind: 'change', id: `${start}:${end}:${proposedStart}:${proposedEnd}`, before: oldText, after: newText, warnings: factWarnings(oldText, newText),
       originalStart: start + 1, originalEnd: end, contextBefore: before.slice(Math.max(0, start - 2), start).join(''), contextAfter: before.slice(end, end + 2).join('') })
   }
   function region(left: number, end: number, right: number, proposedEnd: number) {

@@ -118,3 +118,39 @@ export function applicationMonthDays(month: Date): ApplicationCalendarDay[] {
     return { key: localDayKey(current), date: current, inMonth: current.getFullYear() === first.getFullYear() && current.getMonth() === first.getMonth() }
   })
 }
+
+/** Only count recorded dates, in local calendar days including daylight-saving changes. */
+export function waitingDays(item: Application, now = new Date()): number | null {
+  const current = tracking(item)
+  if (!['applied', 'awaiting_result'].includes(current.progress)) return null
+  const dates = current.progress === 'applied' ? [current.appliedAt] : [current.firstInterviewAt, current.secondInterviewAt, current.hrInterviewAt]
+  const occurred = dates.map(instant).filter((at): at is number => at !== null && at <= now.getTime())
+  if (!occurred.length) return null
+  const date = new Date(Math.max(...occurred))
+  return (Date.parse(localDayKey(now)) - Date.parse(localDayKey(date))) / 86400000
+}
+
+function calendarText(value: string) {
+  return value.replaceAll('\\', '\\\\').replace(/\r\n?|\n/g, '\\n').replace(/([,;])/g, '\\$1')
+}
+function foldCalendarLine(value: string) {
+  const encoder = new TextEncoder()
+  let output = '', bytes = 0
+  for (const character of value) {
+    const size = encoder.encode(character).length
+    if (bytes + size > 75) { output += '\r\n '; bytes = 1 }
+    output += character; bytes += size
+  }
+  return output
+}
+export function calendarFile(events: readonly ApplicationCalendarEvent[], now = new Date()): string {
+  const utc = (date: Date) => date.toISOString().replace(/[:-]|\.\d{3}/g, '')
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Next Chapter//Job Tracker//ZH']
+  for (const event of events) {
+    const { application } = event
+    lines.push('BEGIN:VEVENT', 'UID:' + event.id + '@next-chapter.local', 'DTSTAMP:' + utc(now), 'SEQUENCE:' + application.revision,
+      event.allDay ? 'DTSTART;VALUE=DATE:' + event.day.replaceAll('-', '') : 'DTSTART:' + utc(new Date(event.at)),
+      'SUMMARY:' + calendarText(event.label + ' · ' + application.company + ' · ' + application.role), 'END:VEVENT')
+  }
+  return [...lines, 'END:VCALENDAR', ''].map(foldCalendarLine).join('\r\n')
+}

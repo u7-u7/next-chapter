@@ -94,7 +94,7 @@ async function runImport() {
     const result = await importApplicationRows(rows.value, {
       owner: account, ownerNow: () => current(context, account) ? owner.value : '', signal: controller.signal,
       gateway: {
-        list: async signal => (await api<{ applications: Application[] }>('/api/applications', { signal })).applications,
+        list: async signal => (await api<{ applications: Application[] }>('/api/applications?summary=1', { signal })).applications,
         save: (payload, clientId, signal) => api<Application>('/api/applications', { method: 'POST', body: JSON.stringify({ ...payload, clientId }), signal }),
       },
       onRecords: records => { if (current(context, account)) emit('records', records) },
@@ -109,7 +109,7 @@ async function refreshRecords() {
   if (busy.value || !accountReady.value) return
   const context = epoch, account = owner.value, controller = new AbortController(); readController = controller; refreshing.value = true; error.value = ''
   try {
-    const result = await api<{ applications: Application[] }>('/api/applications', { signal: controller.signal })
+    const result = await api<{ applications: Application[] }>('/api/applications?summary=1', { signal: controller.signal })
     if (current(context, account) && !controller.signal.aborted) { emit('records', result.applications); await nextTick() }
   } catch (cause) { if (current(context, account) && !controller.signal.aborted) error.value = message(cause) }
   finally { if (current(context, account)) { refreshing.value = false; if (table.value && !started.value) void rebuild() } }
@@ -118,9 +118,22 @@ function download(csv: string, filename: string) {
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), anchor = document.createElement('a')
   anchor.href = url; anchor.download = filename; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-function exportCsv() {
+async function exportCsv() {
   if (busy.value || !accountReady.value || !exportRows.value.length) return
-  download(exportApplicationsCsv(exportRows.value), `下一程-求职记录-${scope.value === 'all' ? '全部' : '当前筛选'}-${localDayKey(new Date())}.csv`)
+  const context = epoch, account = owner.value, controller = new AbortController(), selected = exportRows.value
+  readController?.abort(); readController = controller; refreshing.value = true; error.value = ''
+  try {
+    const result = await api<{ applications: Application[] }>('/api/applications', { signal: controller.signal })
+    if (!current(context, account) || controller.signal.aborted) return
+    const full = new Map(result.applications.map(item => [item.id, item]))
+    if (full.size !== props.applications.length || props.applications.some(item => full.get(item.id)?.revision !== item.revision)) {
+      emit('records', result.applications)
+      error.value = '记录有变化，已刷新列表。请核对筛选范围后再导出。'
+      return
+    }
+    download(exportApplicationsCsv(selected.map(item => full.get(item.id)!)), `下一程-求职记录-${scope.value === 'all' ? '全部' : '当前筛选'}-${localDayKey(new Date())}.csv`)
+  } catch (cause) { if (current(context, account)) error.value = message(cause) }
+  finally { if (current(context, account)) refreshing.value = false }
 }
 function downloadTemplate() { download('\uFEFF' + applicationTransferFields.map(field => `"${field.label}"`).join(',') + '\r\n', '下一程-求职记录-空白表头.csv') }
 function rowValue(row: ApplicationImportRow, field: ApplicationTransferField): string {
@@ -148,7 +161,7 @@ onUnmounted(() => { alive = false; reset(); window.removeEventListener('beforeun
   <section class="application-transfer card" aria-label="求职记录 CSV 导入与导出">
     <header class="transfer-header"><div><h2>带进已有表格，也把记录带走。</h2><p>只处理你选择的本机 CSV。导入前先预览，确认后才写入当前账号。</p></div><button type="button" class="icon-button" aria-label="关闭导入导出" :disabled="busy" @click="emit('close')"><X :size="20"/></button></header>
     <p v-if="!accountReady" class="error" role="alert">登录账号已变化，请关闭后重新打开导入导出。</p>
-    <section class="transfer-export" aria-label="导出求职记录"><div><h3>导出备份</h3><p>UTF-8 CSV，包含中文、备注和完整日期；当前筛选包含所有分页。</p></div><div class="transfer-export-actions"><select v-model="scope" aria-label="导出范围" :disabled="busy || !accountReady"><option value="filtered">当前筛选 · {{ filtered.length }} 条</option><option value="all">全部记录 · {{ applications.length }} 条</option></select><button type="button" class="button secondary" :disabled="busy || !accountReady || !exportRows.length" @click="exportCsv"><Download :size="16"/>导出 CSV</button><button type="button" class="text-button" :disabled="busy || !accountReady" @click="refreshRecords"><RefreshCw :size="15"/>读取最新记录</button></div></section>
+    <section class="transfer-export" aria-label="导出求职记录"><div><h3>导出表格</h3><p>UTF-8 CSV，含岗位正文、备注与复盘，覆盖筛选后的所有分页。快照及附件请从单条投递详情另行导出。</p></div><div class="transfer-export-actions"><select v-model="scope" aria-label="导出范围" :disabled="busy || !accountReady"><option value="filtered">当前筛选 · {{ filtered.length }} 条</option><option value="all">全部记录 · {{ applications.length }} 条</option></select><button type="button" class="button secondary" :disabled="busy || !accountReady || !exportRows.length" @click="exportCsv"><Download :size="16"/>导出 CSV</button><button type="button" class="text-button" :disabled="busy || !accountReady" @click="refreshRecords"><RefreshCw :size="15"/>读取最新记录</button></div></section>
     <section class="transfer-import"><h3>导入本机 CSV</h3><p class="transfer-explanation">导入只新增或恢复表格记录，不批量覆盖已有进度，也不恢复附件、私人岗位原件 ID 或来源回执。未映射列不会写入。</p><div class="transfer-file-controls"><label class="button secondary transfer-file"><FileUp :size="16"/>{{ name ? '选择其他 CSV' : '选择本机 CSV' }}<input ref="input" type="file" accept=".csv,text/csv" :disabled="busy || !accountReady" @change="chooseFile"/></label><button type="button" class="text-button" :disabled="busy || !accountReady" @click="downloadTemplate">下载空白 CSV 表头</button><span v-if="name" class="transfer-filename">{{ name }}</span></div><div v-if="name" class="transfer-options"><label>编码<select v-model="encoding" :disabled="busy || started" @change="parseFile"><option value="auto">自动识别</option><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></select></label><label>分隔符<select v-model="delimiter" :disabled="busy || started" @change="parseFile"><option value="">自动识别</option><option value=",">逗号</option><option value=";">分号</option><option :value="'\t'">制表符</option></select></label><span v-if="detectedEncoding">按 {{ detectedEncoding.toUpperCase() }} 读取，请核对中文。</span></div>
       <p v-if="reading || building" class="loading-state" role="status"><LoaderCircle class="spin" :size="17"/>正在读取并核对预览…</p><p v-if="error" class="error" role="alert">{{ error }}</p>
       <template v-if="table"><div class="transfer-mapping" aria-label="CSV 列映射"><p>将 CSV 列对应到管理表字段。公司、岗位必填；进度空白时默认为待投递。</p><div class="transfer-mapping-grid"><label v-for="field in primaryFields" :key="field.key"><span>{{ field.label }}{{ ['company', 'role'].includes(field.key) ? ' *' : '' }}</span><select :value="mapping[field.key] ?? ''" :aria-label="`映射${field.label}`" :disabled="busy || started" @change="mapField(field.key, $event)"><option value="">不导入这一列</option><option v-for="(header, index) in table.headers" :key="index" :value="index">{{ header || '空表头' }} · 第 {{ index + 1 }} 列</option></select></label></div><details><summary>其他字段映射（{{ otherFields.length }} 项，可选）</summary><div class="transfer-mapping-grid"><label v-for="field in otherFields" :key="field.key"><span>{{ field.label }}</span><select :value="mapping[field.key] ?? ''" :aria-label="`映射${field.label}`" :disabled="busy || started" @change="mapField(field.key, $event)"><option value="">不导入这一列</option><option v-for="(header, index) in table.headers" :key="index" :value="index">{{ header || '空表头' }} · 第 {{ index + 1 }} 列</option></select></label></div></details></div><p class="transfer-explanation">日期请带年份。开放 / 截止保持日期型；节点时间支持 ISO 或本地日期时间，只填日期时按本地 00:00 记录。城市可用顿号、分号或 JSON 数组。一次最多 1000 条、5 MiB。</p>

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { Opportunity, OpportunityAvailability, OpportunityBookmark, OpportunityDetail, OpportunityFilters, OpportunityOverview, OpportunityPage, OpportunityQuery, OpportunitySource } from '../../../shared/opportunities.js'
 import { AppError, notFound } from '../errors.js'
 import type { OpportunitySnapshot, OpportunitySourceDefinition } from './types.js'
+import { skillPattern } from './matches.js'
 import { chinaLocation, chinaScopeSql } from './china.js'
 
 export interface Queryable {
@@ -37,6 +38,7 @@ interface OpportunityRow extends pg.QueryResultRow {
   description: string; requirements: string; source_url: string; source_link_kind: Opportunity['sourceLinkKind']; effective_availability: OpportunityAvailability
   revision: number; posted_at: DateValue; source_updated_at: DateValue; fetched_at: DateValue; snapshot_at: DateValue
   first_seen_at: DateValue; last_seen_at: DateValue; updated_at: DateValue; bookmark: BookmarkRow | null
+  seen_revision: number | null; matches?: string[]; alternatives?: Opportunity['alternatives']; total: string
 }
 const dateString = (value: DateValue): string | null => value instanceof Date ? value.toISOString() : value
 export function bookmarkView(row: BookmarkRow): OpportunityBookmark {
@@ -49,23 +51,33 @@ function opportunityView(row: OpportunityRow): OpportunityDetail {
     requirements: row.requirements, sourceUrl: row.source_url, sourceLinkKind: row.source_link_kind, availability: row.effective_availability,
     revision: row.revision, postedAt: dateString(row.posted_at), sourceUpdatedAt: dateString(row.source_updated_at), fetchedAt: dateString(row.fetched_at),
     snapshotAt: dateString(row.snapshot_at), firstSeenAt: dateString(row.first_seen_at) ?? '', lastSeenAt: dateString(row.last_seen_at) ?? '',
-    updatedAt: dateString(row.updated_at) ?? '', bookmark: row.bookmark ? bookmarkView(row.bookmark) : null }
+    favorite: row.seen_revision != null, favoriteUpdated: row.seen_revision != null && row.seen_revision < row.revision,
+    matches: row.matches ?? undefined, alternatives: row.alternatives ?? undefined, updatedAt: dateString(row.updated_at) ?? '', bookmark: row.bookmark ? bookmarkView(row.bookmark) : null }
 }
 const catalogFrom = `FROM job_assistant.opportunities o JOIN job_assistant.opportunity_sources s ON s.id=o.source_id
-  LEFT JOIN job_assistant.opportunity_bookmarks b ON b.opportunity_id=o.id AND b.owner=$1`
-const catalogSelect = `SELECT o.*,s.name AS source_name,${effectiveAvailabilitySql()} AS effective_availability,
-  CASE WHEN b.owner IS NULL THEN NULL ELSE to_jsonb(b) END AS bookmark ${catalogFrom}`
+  LEFT JOIN job_assistant.opportunity_bookmarks b ON b.opportunity_id=o.id AND b.owner=$1
+  LEFT JOIN job_assistant.opportunity_favorites f ON f.opportunity_id=o.id AND f.owner=$1`
+const catalogFields = `o.*,s.name AS source_name,f.seen_revision,${effectiveAvailabilitySql()} AS effective_availability,
+  CASE WHEN b.owner IS NULL THEN NULL ELSE to_jsonb(b) END AS bookmark`
+const catalogSelect = `SELECT ${catalogFields} ${catalogFrom}`
 const literalLike = (value: string) => value.replace(/[\\%_]/g, '\\$&')
 
 export function catalogWhere(query: OpportunityQuery): { sql: string; values: unknown[] } {
   const clauses: string[] = [chinaScopeSql()]; const values: unknown[] = []
   const add = (sql: string, value: unknown) => { values.push(value); clauses.push(sql.replaceAll('?', `$${values.length + 1}`)) }
-  if (query.q?.trim()) add("(o.title ILIKE ? ESCAPE '\\' OR o.company ILIKE ? ESCAPE '\\' OR o.description ILIKE ? ESCAPE '\\')", `%${literalLike(query.q.trim())}%`)
+  if (query.q?.trim()) add("(o.title ILIKE ? ESCAPE '\\' OR o.company ILIKE ? ESCAPE '\\' OR o.description ILIKE ? ESCAPE '\\' OR o.requirements ILIKE ? ESCAPE '\\')", `%${literalLike(query.q.trim())}%`)
   for (const [key, column] of [['company', 'company'], ['category', 'category'], ['recruitmentType', 'recruitment_type'], ['sourceId', 'source_id']] as const) {
     if (query[key] !== undefined) add(`o.${column}=?`, query[key])
   }
+  for (const key of ['salary', 'experience', 'education'] as const) {
+    const value = query[key]?.trim()
+    if (value) add(`o.${key} ILIKE ? ESCAPE '\\'`, `%${literalLike(value)}%`)
+  }
+  if (query.changedSince) add('o.updated_at>?::timestamptz', query.changedSince)
+  if (query.favoriteOnly) clauses.push('f.owner IS NOT NULL')
   if (query.location !== undefined) add('o.china_locations @> ARRAY[?]::text[]', query.location)
-  if (query.availability && query.availability !== 'all') add(`${effectiveAvailabilitySql()}=?`, query.availability)
+  if ((!query.availability || query.availability === 'open') && !query.savedOnly && !query.favoriteOnly) clauses.push("o.availability IN ('active','unknown')")
+  else if (query.availability && query.availability !== 'all' && query.availability !== 'open') add(`${effectiveAvailabilitySql()}=?`, query.availability)
   if (query.savedOnly) clauses.push("b.owner IS NOT NULL AND b.state='ready' AND b.document_id IS NOT NULL")
   return { sql: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', values }
 }
@@ -144,7 +156,7 @@ function invalidatePublicMetadata(database: OpportunityDatabase) {
 }
 async function sourceVersions(database: OpportunityDatabase, state?: MetadataCache): Promise<SourceVersionRow[]> {
   if (state?.sourcesPending) return state.sourcesPending
-  const promise = database.query<SourceVersionRow>(`SELECT id,name,homepage,kind,license,status,generation,snapshot_at,last_attempt_at,last_success_at,last_error,extract(epoch FROM updated_at)::text AS version_stamp FROM job_assistant.opportunity_sources ORDER BY id`).then(result => result.rows)
+  const promise = database.query<SourceVersionRow>(`SELECT id,name,homepage,kind,license,CASE WHEN status='syncing' AND lease_until<=now() THEN 'failed' ELSE status END AS status,generation,snapshot_at,last_attempt_at,last_success_at,last_error,extract(epoch FROM updated_at)::text AS version_stamp FROM job_assistant.opportunity_sources ORDER BY id`).then(result => result.rows)
   if (state) state.sourcesPending = promise
   try { return await promise }
   finally { if (state?.sourcesPending === promise) state.sourcesPending = undefined }
@@ -220,19 +232,45 @@ async function publicMetadata(database: OpportunityDatabase): Promise<PublicMeta
 export class OpportunityStore {
   constructor(private readonly database: OpportunityDatabase) {}
 
-  async list(owner: string, query: OpportunityQuery): Promise<OpportunityPage> {
+  async list(owner: string, query: OpportunityQuery, skills: string[] = []): Promise<OpportunityPage> {
     // Links saved before the city picker can contain the original spelling (for example Shanghai).
     const cities = query.location ? chinaLocation('', [query.location]).cities : []
     const location = cities.length === 1 ? cities[0] : query.location
     const where = catalogWhere({ ...query, location }); const values = [owner, ...where.values]
     const page = Math.max(1, query.page); const pageSize = Math.min(100, Math.max(1, query.pageSize))
-    const count = await this.database.query<{ total: string }>(`SELECT count(*) AS total ${catalogFrom} ${where.sql}`, values)
-    // A bulk download gives every job in one feed the same local timestamp. Use the employer's week
-    // of publication or update and stable IDs within it so sync order cannot fill a page with one feed.
-    const order = "date_trunc('week', greatest(o.posted_at,o.source_updated_at) AT TIME ZONE 'Asia/Shanghai') DESC NULLS LAST,o.id"
-    const rows = await this.database.query<OpportunityRow>(`${catalogSelect} ${where.sql} ORDER BY ${order} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`, [...values, pageSize, (page - 1) * pageSize])
-    const items = rows.rows.map(row => { const { description: _description, requirements: _requirements, ...item } = opportunityView(row); return item })
-    return { items, total: Number(count.rows[0]?.total ?? 0), page, pageSize, ...(location && location !== query.location ? { canonicalLocation: location } : {}) }
+    // Keep the rows used for grouping and pagination narrow. Only read the full
+    // descriptions, bookmarks and related links for the current page.
+    const terms = skills.length ? `ARRAY(SELECT term FROM unnest($${values.length + 1}::text[], $${values.length + 2}::text[]) AS t(term,pattern)
+      WHERE concat_ws(' ',o.title,o.requirements,o.description) ~* pattern)` : 'NULL::text[]'
+    if (skills.length) values.push(skills, skills.map(skillPattern))
+    // In private collections, keep separate links to each saved receipt.
+    const collapse = !query.favoriteOnly && !query.savedOnly && !query.sourceId
+    const rank = 'priority,score DESC,week DESC NULLS LAST,id'
+    const rows = await this.database.query<OpportunityRow>(`WITH candidates AS MATERIALIZED (
+      SELECT o.id,o.source_id,
+        CASE WHEN ${collapse} AND cardinality(o.china_locations)>0 THEN md5(ROW(lower(trim(o.company)),lower(trim(o.title)),o.china_locations,o.recruitment_type)::text)::uuid END AS identity_key,
+        CASE ${effectiveAvailabilitySql()} WHEN 'active' THEN 0 WHEN 'unknown' THEN 1 WHEN 'missing' THEN 2 ELSE 3 END AS priority,
+        date_trunc('week', greatest(o.posted_at,o.source_updated_at) AT TIME ZONE 'Asia/Shanghai') AS week,
+        ${terms} AS matches ${catalogFrom} ${where.sql}
+    ), ranked AS (
+      SELECT *,cardinality(matches) AS score FROM candidates ${skills.length ? 'WHERE cardinality(matches)>0' : ''}
+    ), duplicates AS (
+      SELECT identity_key,array_agg(id ORDER BY ${rank}) AS ids FROM ranked
+      WHERE identity_key IS NOT NULL GROUP BY identity_key HAVING min(source_id)<>max(source_id)
+    ), visible AS (
+      SELECT r.*,d.ids FROM ranked r LEFT JOIN duplicates d USING(identity_key) WHERE d.ids IS NULL OR d.ids[1]=r.id
+    ), page AS (
+      SELECT *, row_number() OVER (ORDER BY ${rank}) AS ordinal FROM visible ORDER BY ${rank} LIMIT $${values.length + 1} OFFSET $${values.length + 2}
+    )
+    SELECT ${catalogFields},p.matches,counts.total,
+      (SELECT jsonb_agg(jsonb_build_object('id',a.id,'sourceName',src.name,'sourceUrl',a.source_url,
+        'sourceLinkKind',a.source_link_kind,'availability',${effectiveAvailabilitySql('a')}) ORDER BY src.name,a.id)
+        FROM job_assistant.opportunities a JOIN job_assistant.opportunity_sources src ON src.id=a.source_id
+        WHERE a.id=ANY(p.ids) AND a.id<>p.id) AS alternatives
+    ${catalogFrom} JOIN page p ON p.id=o.id
+    RIGHT JOIN (SELECT count(*) AS total FROM visible) counts ON TRUE ORDER BY p.ordinal`, [...values, pageSize, (page - 1) * pageSize])
+    const items = rows.rows.filter(row => row.id).map(row => { const { description: _description, requirements: _requirements, ...item } = opportunityView(row); return item })
+    return { items, total: Number(rows.rows[0]?.total ?? 0), page, pageSize, ...(location && location !== query.location ? { canonicalLocation: location } : {}) }
   }
 
   async detail(owner: string, id: string): Promise<OpportunityDetail> {

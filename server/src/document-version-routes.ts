@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { correctedTextDocx } from './rag/manual-docx.js'
 import { AppError } from './errors.js'
 import type { RagClient } from './rag/client.js'
 import type { RagDocumentKind } from './rag/types.js'
@@ -51,7 +52,11 @@ export function registerDocumentVersionRoutes(app: FastifyInstance, currentRag: 
   })
   app.post('/api/document-text', request => {
     const rag = currentRag(request), kind = query(request)
-    if (kind !== 'job') throw new AppError(422, 'resume_requires_file', '简历原件请上传 PDF / DOCX，人工校正会形成新的 DOCX 版本。')
+    if (kind === 'resume') {
+      const input = write.omit({ expectedRevision: true, company: true }).extend({ text: correction }).parse(request.body)
+      const file = new Blob([correctedTextDocx(input.text)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
+      return rag.uploadResume(file, input.title, 'resume.docx', input.requestKey)
+    }
     const input = write.omit({ expectedRevision: true }).extend({ text: z.string().trim().min(1).max(20000) }).parse(request.body)
     return rag.createJob({ title: input.title, company: input.company, text: input.text }, input.requestKey)
   })

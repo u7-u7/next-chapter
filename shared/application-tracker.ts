@@ -41,6 +41,11 @@ export interface ApplicationTracking extends Record<MilestoneKey, string | null>
   deadlineNote: string
   jdText: string
   jdDocumentId: string | null
+  withdrawalReason?: string
+  interviewReview?: string
+  submission?: ApplicationSubmission
+  hasSubmission?: boolean
+  hasReview?: boolean
 }
 export interface ApplicationOrigin {
   opportunityId: string
@@ -55,4 +60,44 @@ export function emptyApplicationTracking(status: ApplicationStatus = 'saved'): A
     deadlineNote: '', jdText: '', jdDocumentId: null, appliedAt: null, assessmentAt: null, writtenAt: null,
     firstInterviewAt: null, secondInterviewAt: null, hrInterviewAt: null,
   }
+}
+
+export const submissionLabels = {
+  resume: '原简历', approved: '批准稿', draft: '已保存的排版稿', external: '站外投递，版本未知',
+} as const
+export type SubmissionSource =
+  | { kind: 'resume'; id: string; versionId: string }
+  | { kind: 'approved' | 'draft'; id: string; revision: number }
+  | { kind: 'external' }
+
+export interface SubmissionChoice {
+  source: SubmissionSource
+  jobVersionId?: string
+  jobSha256?: string
+  contentSha256?: string
+  pdf?: string
+}
+
+/** An independent copy, never rehydrated from a mutable draft or a deleted source. */
+export interface ApplicationSubmission {
+  id: string
+  recordedAt: string
+  appliedAt: string
+  company: string
+  role: string
+  jobId: string | null
+  jobVersionId: string | null
+  jobText: string
+  jdText: string
+  applyUrl: string
+  announcementUrl: string
+  deadlineOn: string | null
+  source: SubmissionSource
+  resumeId: string | null
+  title: string
+  content: string
+  templateId: string | null
+  layout: import('./resume-templates.js').ResumeLayout | null
+  pdf?: string
+  pdfSha256?: string
 }

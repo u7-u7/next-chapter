@@ -5,6 +5,7 @@ import type { Application } from '../../shared/contracts.js'
 import { emptyApplicationTracking } from '../../shared/application-tracker.js'
 import { ApplicationCsvError, applicationCsvMaxBytes, applicationTransferClientId, applicationTransferInput, decodeApplicationCsv, exportApplicationsCsv, guessApplicationCsvMapping, parseApplicationCsv, previewApplicationCsv, type ApplicationTransferInput } from '../../shared/application-transfer.js'
 import { importApplicationRows, prepareApplicationImport, type ApplicationImportGateway } from '../../web/src/lib/applicationTransfer.js'
+import { applicationFields, fieldText, invalidFields } from '../../web/src/lib/applicationFields.js'
 import { ApiError } from '../../web/src/lib/api.js'
 
 const one = '00000000-0000-4000-8000-000000000001'
@@ -43,7 +44,7 @@ test('unsupported stages, bad dates, unsafe links and oversized cells are reject
 test('CSV backup is UTF-8 BOM and round-trips Chinese, timestamps, date-only fields, arrays and formula-like notes', () => {
   const input: ApplicationTransferInput = { company: '=合成公司', role: "'=原始文字", status: 'interview', notes: ' \t=HYPERLINK("https://example.invalid","仅文字")\r\n中文备注，原样保留', nextAt: '2026-12-04T08:09:10.000Z', tracking: {
     ...emptyApplicationTracking('interview'), progress: 'hr_interview', recruitmentType: '校招', locations: ['北京,中国', '上海', '上海'],
-    industry: '技术', cohort: '2027届', education: '本科', salary: '-20k', examPolicy: 'exempt',
+    withdrawalReason: '工作地点', interviewReview: '真实面试\n复盘', industry: '技术', cohort: '2027届', education: '本科', salary: '-20k', examPolicy: 'exempt',
     opensOn: '2026-12-01', deadlineOn: '2026-12-31', deadlineNote: '原文：12 月底截止',
     appliedAt: '2026-12-01T00:00:00.000Z', assessmentAt: '2026-12-02T01:00:00.000Z', writtenAt: '2026-12-03T02:00:00.000Z',
     firstInterviewAt: '2026-12-04T03:00:00.000Z', secondInterviewAt: '2026-12-05T04:00:00.000Z', hrInterviewAt: '2026-12-06T05:00:00.000Z',
@@ -116,4 +117,19 @@ test('cancel and account changes stop future writes, and validation errors keep 
   await importApplicationRows(fresh, { ...options, signal: new AbortController().signal, ownerNow: () => 'owner-b' }); assert.equal(writes, 0)
   await importApplicationRows(fresh, { ...options, signal: new AbortController().signal, gateway: { list: async () => [], save: async () => { throw new ApiError('invalid_input', 422, '合成坏行') } } })
   assert.ok(fresh.every(row => row.state === 'failed' && row.message === '合成坏行'))
+})
+
+test('job form preparation is explicit, drops ambiguous fields and uses the extension validation rules', () => {
+  const fields = applicationFields('姓名：林晓\n邮箱：a@example.test\n邮箱：b@example.test\n证件号：123456\n**手机号**：13800000000\n自我介绍：密码 123456', '质量工程师')
+  assert.equal(fieldText(fields), '')
+  const byName = (name: string) => fields.find(f => f.label === name)!
+  assert.equal(byName('邮箱').value, '')
+  assert.equal(byName('自我介绍').value, '')
+  byName('姓名').selected = true
+  byName('应聘职位').selected = true
+  assert.equal(fieldText(fields), '姓名：林晓\n应聘职位：质量工程师')
+  assert.equal(invalidFields(fields).length, 0)
+  byName('手机').selected = true
+  byName('手机').value = 'abc'
+  assert.deepEqual(invalidFields(fields), ['手机'])
 })

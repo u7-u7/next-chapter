@@ -146,6 +146,27 @@ def run():
     stranger.request(draft_path, expected=404)
     stranger.request(draft_path, {"expectedRevision": 1}, method="DELETE", expected=409)
     assert session.request(draft_path)["content"] == draft_body["content"]
+    experience_path = "/api/experiences/" + str(uuid.uuid4())
+    entry = {"title": "合成经历", "skills": "SQL", "outcome": "减少等待", "background": "检索", "challenge": "延迟", "responsibility": "测试", "action": "记录耗时", "revision": 0}
+    assert session.request(experience_path, entry, method="PUT")["revision"] == 1
+    session.request(experience_path, entry, method="PUT", expected=409)
+    assert not stranger.request("/api/experiences")["items"]
+    current_job = next(doc for doc in documents if doc["kind"] == "job")
+    job_path = document_path(current_job)
+    for archived in [True, False]:
+        session.request(job_path + "/archive?kind=job", {"archived": archived}, method="PUT", expected=204)
+        assert bool(session.request("/api/documents?kind=job&archived=1")["documents"]) is archived
+    job_preview = session.request(job_path + "/impact?kind=job")
+    record = session.request("/api/applications", {
+        "company": "示例企业", "role": "验收岗位", "status": "applied",
+        "tracking": {"jdDocumentId": current_job["id"], "progress": "applied", "appliedAt": "2026-12-01T06:00:00Z"},
+        "submission": {"jobVersionId": current_job["versionId"], "source": {"kind": "draft", "id": draft_id, "revision": 1}},
+    })
+    application_path = "/api/applications/" + record["id"]
+    stranger.request(application_path, expected=404)
+    session.request(job_path + "?kind=job", {"digest": job_preview["digest"]}, method="DELETE", expected=409)
+    session.request(application_path, {"expectedRevision": 2}, method="DELETE", expected=409)
+    assert session.request("/ready")["ready"]
     print("PASS: private draft save/retry, own lists and second-account isolation", flush=True)
 
     subprocess.run([sys.executable, "scripts/local.py", "stop"], cwd=ROOT, check=True)
@@ -170,11 +191,19 @@ def run():
     session.request(draft_path, expected=404)
     for doc in documents:
         path, kind = document_path(doc), doc["kind"]
-        session.request(path + "?kind=" + kind, method="DELETE", expected=204)
+        impact = session.request(path + "/impact?kind=" + kind)
+        session.request(path + "?kind=" + kind, {"digest": impact["digest"]}, method="DELETE", expected=204)
         session.request(path + "/versions?kind=" + kind, expected=404)
     for kind in ["resume", "job"]:
         assert session.request("/api/documents?kind=" + kind)["documents"] == []
     assert session.request("/api/template-drafts")["drafts"] == []
+    snapshot = session.request(application_path)["tracking"]["submission"]
+    assert snapshot["content"] == draft_body["content"] and "currentversion" in snapshot["jobText"]
+    assert session.request("/api/experiences")["items"][0]["title"] == entry["title"]
+    session.request(experience_path, {"revision": 1}, method="DELETE", expected=204)
+    application = session.request(application_path)
+    session.request(application_path, {"expectedRevision": application["revision"]}, method="DELETE", expected=204)
+    print("PASS: retained submission after edits, restart and source cleanup", flush=True)
     assert session.request("/api/settings")["usage"]["requests"] == 0
     assert stranger.request("/api/settings")["usage"]["requests"] == 0
     print("PASS: own deletion, empty lists and zero model requests", flush=True)

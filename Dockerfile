@@ -10,6 +10,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --include=dev --no-audit --no-fund
 COPY server/ ./server/
 COPY shared/ ./shared/
+COPY browser-extension/profile.js browser-extension/profile.d.ts ./browser-extension/
 COPY web/ ./web/
 RUN npm run build
 

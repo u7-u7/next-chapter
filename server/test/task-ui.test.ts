@@ -72,7 +72,7 @@ function component(path: string, ssr = false): TestComponent {
   const script = ssr ? compiled.content : compiled.content.replace('__expose();', '').replace('return __returned__', '__expose(__returned__); return __returned__')
   const exported = evaluate<{ default: TestComponent }>(script, {
     vue, 'vue-router': routerApi, '@lucide/vue': icons, 'vue/server-renderer': vueSsr,
-    '../lib/api': frontendApi, '../lib/format': format, '../lib/useTask': { useTask: composable() }, '../lib/rewriteReview': rewriteReview,
+    '../lib/api': frontendApi, '../lib/format': format, '../lib/useTask': { useTask: composable() }, '../lib/aiIntent': { takeIntent: () => undefined }, '../lib/rewriteReview': rewriteReview,
   })
   return exported.default
 }

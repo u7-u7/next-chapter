@@ -4,16 +4,27 @@ import { pool } from '../db.js'
 import { describeProvider, getPreferences, reserveRequest, resolveCredential, resolveProviderModel } from '../settings.js'
 import type { Task } from '../../../shared/contracts.js'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { AiActor, AiInput, AgentOutcome, TaskRow } from './types.js'
+import type { AiActor, AiInput, PreviewInput, AgentOutcome, TaskRow } from './types.js'
 import { guardSources, prepareSources, searchSources } from './sources.js'
+import { previewInput } from './model-input.js'
 import { runAgent } from './runtime.js'
-import { assertReplay, cancelTask, claimTask, createTask, findRequest, finishTask, loadTask, saveProgress, taskView } from './repository.js'
+import { assertReplay, cancelTask, claimTask, createTask, findRequest, finishTask, loadTask, previewHistory, saveProgress, taskView } from './repository.js'
 
 interface ActiveRun { owner: string; provider: string; controller: AbortController }
 export class AiService {
   private readonly active = new Map<string, ActiveRun>()
   private readonly owned = new Set<Promise<unknown>>()
   private closing = false
+
+  async preview(actor: AiActor, input: PreviewInput) {
+    this.assertOpen()
+    validateInput({ ...input, idempotencyKey: 'preview' })
+    const sources = await prepareSources(actor.rag, input.documentIds)
+    const pins = sources.map(source => source.pin)
+    const history = await previewHistory(actor.owner, input, pins)
+    await guardSources(actor.rag, pins)
+    return previewInput({ ...input, sources, history })
+  }
 
   create(actor: AiActor, input: AiInput): Promise<Task> {
     this.assertOpen()
@@ -39,7 +50,13 @@ export class AiService {
       throw new AppError(422, 'resume_required', '请为每次改写选择一份简历。')
     }
     this.assertOpen()
-    const created = await createTask(actor.owner, { ...input, sourcePins: sources.map(source => source.pin), modelId: preferences.modelId }, preferences, revision)
+    const created = await createTask(actor.owner, { ...input, sourcePins: sources.map(source => source.pin), modelId: preferences.modelId }, preferences, revision, history => {
+      // Compare inside the session lock. A concurrent completed turn also
+      // invalidates consent, even when the document versions are unchanged.
+      if (input.previewDigest && previewInput({ ...input, history, sources }).digest !== input.previewDigest) {
+        throw new AppError(409, 'preview_changed', '资料或会话内容已变化。请刷新预览后重新确认。')
+      }
+    })
     if (created.inserted && this.closing) {
       await finishTask(created.task, failedOutcome(new AppError(503, 'service_shutdown', '服务正在重启，本次任务已中断。')))
       return taskView(await loadTask(actor.owner, created.task.id))
@@ -101,6 +118,7 @@ export class AiService {
       const outcome = await runAgent({
         model: selected.model, kind: task.kind, message: task.input.message,
         history, sources, controller, initialCitations: citations,
+        maskContacts: task.input.maskContacts, sourceMode: task.input.sourceMode,
         credential: () => resolveCredential(actor.owner, task.provider_id, task.credential_revision),
         reserve: () => reserveRequest(actor.owner),
         guard: async () => {

@@ -59,6 +59,7 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS app_applications_owner ON job_assistant.applications(owner,updated_at DESC);`)
   await applyOpportunityMigration(pool)
   await applyApplicationTrackingMigration()
+  await pool.query(await readFile(new URL('../migrations/004_workspace.sql', import.meta.url), 'utf8'))
 }
 export async function applyApplicationTrackingMigration() {
   const sql = await readFile(new URL('../migrations/003_application_tracking.sql', import.meta.url), 'utf8')

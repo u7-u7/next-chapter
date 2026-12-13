@@ -4,11 +4,16 @@ import type { RagDocument, RagHit } from '../rag/types.js'
 import type { Task } from '../../../shared/contracts.js'
 
 export interface AiActor { owner: string; rag: RagClient }
-export interface AiInput {
+export interface PreviewInput {
   kind: Task['kind']
   message: string
   documentIds: string[]
   sessionId?: string
+  sourceMode?: 'excerpts' | 'full'
+  maskContacts?: boolean
+}
+export interface AiInput extends PreviewInput {
+  previewDigest?: string
   idempotencyKey: string
   expectedPreferencesRevision?: number
   expectedProviderRevision?: number

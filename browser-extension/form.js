@@ -1,0 +1,97 @@
+// Chrome copies this function into the isolated world of the current top-level document.
+// Never pass the résumé to preview. The second invocation gets only individually approved values.
+export function currentForm({ origin, fields, token, selected }) {
+  if (window !== window.top || location.protocol !== 'https:' || location.origin !== origin) return null
+  const applying = Array.isArray(selected)
+  const stateKey = Symbol.for('next-chapter:preview')
+  const previous = globalThis[stateKey]
+  delete globalThis[stateKey]
+  if (applying && (previous?.token !== token || previous.expires < Date.now())) return null
+
+  const recruitment = /求职|招聘|网申|应聘|申请职位|职位申请|申请岗位|岗位申请|简历投递|投递简历|申请工作|career[s]?\b|job (application|opening)|apply (now|for)/iu
+  const account = /登录|登陆|注册|找回|改密|重置|认证|验证码|密码|账号|账户|支付|login|log[ -]?in|sign[ -]?(in|up)|register|authenticat|password|checkout|payment|captcha|one.time.code|\botp\b/iu
+  const privateField = /密[钥码]|口令|证件|身份证|护照|签证|国籍|户籍|籍贯|民族|婚|性别|生日|出生|政治|健康|病史|残疾|年龄|住址|(?<!邮箱)地址|银行卡|社保|税号|薪资|收入|紧急|推荐人|联系人|担保人|亲属|家属|验证|安全问题|username|user[_ -]?id|account|code|token|pin\b|secret|passw|otp|identity|id[_ -]?(card|no|number)|passport|ssn|citizen|nationality|gender|birth|bank|credit|card|salary|(?<!email )address|emergency|reference|referr|guardian/iu
+  const title = document.title
+  if (account.test(title) || account.test(location.pathname)) return null
+  const clean = text => text.trim().toLowerCase().replace(/[＊*:：]/gu, '').replace(/[（(](必填|选填|required|optional)[）)]/giu, '').trim()
+  const find = label => fields.find(([key, aliases]) => key === label || aliases.includes(label))
+
+  function visible(el) {
+    if (el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[aria-readonly="true"]')) return false
+    const box = el.getBoundingClientRect()
+    const x = box.left + box.width / 2, y = box.top + box.height / 2
+    if (box.width < 24 || box.height < 12 || document.elementFromPoint(x, y) !== el) return false
+    for (let node = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node)
+      if (style.visibility !== 'visible' || Number(style.opacity) < .8 || style.clipPath !== 'none') return false
+    }
+    return true
+  }
+
+  function validForm(form) {
+    const action = new URL(form.action || location.href, location.href)
+    if (action.origin !== origin || action.protocol !== 'https:' || action.username || action.password) return false
+    const heading = form.querySelector('legend,h1,h2,h3')?.innerText || ''
+    const identity = [heading, form.id, form.getAttribute('name'), form.getAttribute('aria-label'), action.pathname].join(' ')
+    if (!recruitment.test(title + ' ' + identity) || account.test(identity) || /订阅|客服|反馈|留言|newsletter|subscribe|contact.us/iu.test(identity)) return false
+    return !Array.from(form.elements).some(item => item.type === 'password' ||
+      account.test([item.autocomplete, item.name, item.id, item.placeholder, item.getAttribute('aria-label')].join(' ')))
+  }
+
+  function candidate(el) {
+    if (!el.form || el.matches(':disabled,[readonly],[is]') || el.tabIndex < 0 ||
+        !['text','tel','email','url','month','date','number','select-one','textarea'].includes(el.type) ||
+        el.value !== '' || el.validity.badInput || !visible(el)) return
+    if (el.type === 'select-one' && el.selectedIndex >= 0 && !/^(?:[-— ]*|请选择.*|select.*|choose.*)$/iu.test(el.selectedOptions[0].label.trim())) return
+    const labels = Array.from(el.labels || [], label => label.innerText)
+    const aria = el.getAttribute('aria-label')
+    if (aria) labels.push(aria)
+    const refs = el.getAttribute('aria-labelledby')
+    if (refs) labels.push(refs.split(/\s+/).map(id => document.getElementById(id)?.innerText || '').join(' '))
+    const label = labels[0] || el.placeholder || ''
+    if (label.length > 64 || /[\p{Cf}]/u.test(label)) return
+    const field = find(clean(label))
+    if (!field || !field[2].includes(el.type) || labels.some(item => find(clean(item)) !== field)) return
+    const hints = [el.id, el.name, el.title, el.placeholder, el.closest('fieldset')?.querySelector('legend')?.innerText, ...labels].join(' ')
+    if (account.test(hints) || privateField.test(hints) || /验证码|口令|登录|密码|证件|推荐人|紧急联系人/iu.test((el.parentElement === el.form ? '' : el.parentElement?.innerText?.slice(0, 80)) || '')) return
+    const expected = { 姓名: 'name', 手机: 'tel', 邮箱: 'email', 所在城市: 'address-level2', 最近公司: 'organization', 个人网站: 'url' }
+    if (!['', 'on', 'off', expected[field[0]]].includes(el.getAttribute('autocomplete') || '')) return
+    return { key: field[0], label: label.trim(), type: el.type }
+  }
+
+  const forms = new Map(), nodes = new WeakMap(), rows = []
+  const approved = applying ? new Map(selected.map(item => [item.id, item.value])) : null
+  let count = 0
+  for (const el of document.querySelectorAll('input,textarea,select')) {
+    const prior = applying && previous.nodes.get(el)
+    if (applying && (!prior || !approved.has(prior.id))) continue
+    const item = candidate(el)
+    if (!item) continue
+    if (!forms.has(el.form)) forms.set(el.form, validForm(el.form))
+    if (!forms.get(el.form)) continue
+    if (!applying) {
+      const id = crypto.randomUUID()
+      nodes.set(el, { ...item, id, form: el.form })
+      rows.push({ ...item, id })
+      continue
+    }
+    if (prior.form !== el.form || prior.label !== item.label || prior.key !== item.key || prior.type !== item.type) continue
+    const value = approved.get(prior.id)
+    if (!value || (el.maxLength >= 0 && value.length > el.maxLength) || (el.minLength > 0 && value.length < el.minLength)) continue
+    if (el.type === 'select-one') {
+      const option = Array.from(el.options).find(opt => opt.label.trim() === value && !opt.matches(':disabled') && !opt.hidden && opt.value)
+      if (!option) continue
+      el.selectedIndex = option.index
+    } else {
+      // No click, keystroke, input/change event or form submission.
+      el.value = value
+      if (el.value !== value || !el.validity.valid) { el.value = ''; continue }
+    }
+    count++
+  }
+  if (applying) return { count }
+  // Bind confirmation to the same DOM nodes without storing any pasted values on the page.
+  globalThis[stateKey] = { nodes, token, expires: Date.now() + 120000 }
+  setTimeout(() => { if (globalThis[stateKey]?.token === token) delete globalThis[stateKey] }, 120000)
+  return { rows }
+}

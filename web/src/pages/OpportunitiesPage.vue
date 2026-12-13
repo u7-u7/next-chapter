@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, Bookmark, Building2, Check, ChevronDown, ExternalLink, FileText, ListFilter, LoaderCircle, MapPin, RefreshCw, Search } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, Bookmark, Building2, Check, ChevronDown, ExternalLink, FileText, ListFilter, LoaderCircle, MapPin, RefreshCw, Search, Star } from '@lucide/vue'
+import CatalogSync from '../components/CatalogSync.vue'
+import CatalogWatchlist from '../components/CatalogWatchlist.vue'
 import CatalogPicker from '../components/CatalogPicker.vue'
 import type { Opportunity, OpportunityAvailability, OpportunityDetail, OpportunityFilters, OpportunityJoinResult, OpportunityOverview, OpportunityPage, OpportunityQuery, OpportunitySource, RecruitmentType } from '../../../shared/opportunities'
 import { api, ApiError, errorMessage } from '../lib/api'
@@ -14,7 +16,9 @@ const sourceStatusNames: Record<OpportunitySource['status'], string> = { idle: '
 const overview = ref<OpportunityOverview | null>(null), facets = ref<OpportunityFilters | null>(null), metadataLoading = ref(false), metadataError = ref('')
 const result = ref<OpportunityPage | null>(null), listLoading = ref(false), listError = ref('')
 const detail = ref<OpportunityDetail | null>(null), detailReading = ref(false), detailError = ref(''), joining = ref(false), joinError = ref(''), joinFeedback = ref(''), joinNeedsRead = ref(false)
-const searchText = ref('')
+const searchText = ref(''), salary = ref(''), education = ref(''), experience = ref('')
+const watchVersion = ref(0), favoriteBusy = ref(new Set<string>()), favoriteError = ref('')
+let syncTimer: ReturnType<typeof setTimeout> | undefined
 const showSources = ref(false), moreFilters = ref(false)
 type PickerKey = 'location' | 'company' | 'category' | 'sourceId' | 'availability'
 interface FilterChoice { value: string; label: string; count?: number }
@@ -37,7 +41,9 @@ const query = computed<OpportunityQuery>(() => {
     q: queryText(raw.q).trim() || undefined, location: queryText(raw.location) || undefined,
     company: queryText(raw.company) || undefined, category: queryText(raw.category) || undefined, sourceId: queryText(raw.sourceId) || undefined,
     recruitmentType: ['social', 'campus', 'internship', 'unknown'].includes(recruitmentType) ? recruitmentType as RecruitmentType : undefined,
-    availability: ['active', 'unknown', 'missing', 'closed'].includes(availability) ? availability as OpportunityAvailability : 'all',
+    salary: queryText(raw.salary).trim() || undefined, education: queryText(raw.education).trim() || undefined, experience: queryText(raw.experience).trim() || undefined,
+    favoriteOnly: raw.favoriteOnly === '1' || raw.favoriteOnly === 'true', resumeId: queryText(raw.resumeId) || undefined, changedSince: queryText(raw.changedSince) || undefined,
+    availability: ['active', 'unknown', 'missing', 'closed', 'all'].includes(availability) ? availability as OpportunityQuery['availability'] : 'open',
     savedOnly: raw.savedOnly === '1' || raw.savedOnly === 'true', page: positiveInteger(raw.page, 1, 100000), pageSize: positiveInteger(raw.pageSize, 20, 100),
   }
 })
@@ -47,8 +53,9 @@ const companies = computed(() => (facets.value?.companies ?? []).filter(company 
 const visibleCompanies = computed(() => companies.value.slice((query.value.page - 1) * query.value.pageSize, query.value.page * query.value.pageSize))
 const total = computed(() => companyView.value ? companies.value.length : result.value?.total ?? 0)
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / query.value.pageSize)))
-const hasFilters = computed(() => !!(query.value.q || query.value.location || query.value.company || query.value.category || query.value.recruitmentType || query.value.sourceId || query.value.savedOnly || query.value.availability !== 'all'))
-const advancedCount = computed(() => advancedKeys.filter(key => query.value[key] && query.value[key] !== 'all').length)
+const hasFilters = computed(() => !!(query.value.q || query.value.location || query.value.company || query.value.category || query.value.recruitmentType || query.value.sourceId || query.value.savedOnly || query.value.favoriteOnly || query.value.changedSince || query.value.resumeId || advancedCount.value))
+const advancedCount = computed(() => advancedKeys.filter(key => query.value[key] && query.value[key] !== 'open').length + [query.value.salary, query.value.education, query.value.experience].filter(Boolean).length)
+const pendingFilters = computed(() => searchText.value.trim() !== (query.value.q || '') || salary.value.trim() !== (query.value.salary || '') || education.value.trim() !== (query.value.education || '') || experience.value.trim() !== (query.value.experience || ''))
 const currentSource = computed(() => overview.value?.sources.find(source => source.id === detail.value?.sourceId))
 const sourceIssues = computed(() => overview.value?.sources.some(source => ['idle', 'partial', 'failed'].includes(source.status) || stale(source.snapshotAt) || stale(source.lastSuccessAt)))
 const bookmark = computed(() => detail.value?.bookmark ?? null)
@@ -58,7 +65,10 @@ const frozenRevision = computed(() => bookmark.value && bookmark.value.importedR
 const expectedRevision = computed(() => frozenRevision.value || detail.value?.revision || 0)
 const canJoin = computed(() => !!detail.value && !ready.value && !joining.value && !detailReading.value && !joinNeedsRead.value && (detail.value.availability !== 'closed' || frozenRevision.value > 0))
 
-watch(queryKey, () => { searchText.value = query.value.q ?? ''; if (!props.id) void loadList() }, { flush: 'sync' })
+function resetInputs() {
+  searchText.value = query.value.q ?? ''; salary.value = query.value.salary ?? ''; experience.value = query.value.experience ?? ''; education.value = query.value.education ?? ''
+}
+watch(queryKey, () => { resetInputs(); if (!props.id) void loadList() }, { flush: 'sync' })
 watch(advancedCount, value => { if (value) moreFilters.value = true }, { immediate: true })
 watch(() => route.query.country, value => {
   if (value === undefined) return
@@ -68,7 +78,7 @@ watch(() => route.query.country, value => {
 watch(() => props.id, () => {
   contextEpoch++; detailEpoch++; detailController?.abort(); joinController?.abort(); stopPoll()
   detail.value = null; detailReading.value = false; detailError.value = ''; joining.value = false; joinError.value = ''; joinFeedback.value = ''; joinNeedsRead.value = false; pollAttempts = 0
-  searchText.value = query.value.q ?? ''
+  resetInputs()
   if (props.id) { listEpoch++; listController?.abort(); result.value = null; void loadDetail() }
   else void loadList()
 }, { immediate: true, flush: 'sync' })
@@ -86,8 +96,8 @@ function listingDate(job: Opportunity) {
 }
 function stale(value: string | null) { return !!value && Number.isFinite(Date.parse(value)) && Date.parse(value) < Date.now() - 7 * 86400000 }
 function count(value: number | undefined) { return value === undefined ? '—' : value.toLocaleString('zh-CN') }
-function sourceUrl(job: Opportunity) { try { const url = new URL(job.sourceUrl); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '' } catch { return '' } }
-function sourceLabel(job: Opportunity) { return job.sourceLinkKind === 'board' ? '去来源列表查找' : '去原站' }
+function sourceUrl(job: Pick<Opportunity, 'sourceUrl'>) { try { const url = new URL(job.sourceUrl); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '' } catch { return '' } }
+function sourceLabel(job: Pick<Opportunity, 'sourceLinkKind'>) { return job.sourceLinkKind === 'board' ? '去来源列表查找' : '去原站' }
 function sourceName(value: string) { return value.replace(/^开放快照\s*·\s*/, '') }
 const choices = computed<Record<PickerKey, FilterChoice[]>>(() => {
   const options = (rows: { value: string; count: number }[] | undefined) => (rows ?? []).map(row => ({ ...row, label: row.value }))
@@ -96,7 +106,7 @@ const choices = computed<Record<PickerKey, FilterChoice[]>>(() => {
     company: options(facets.value?.companies),
     category: options(facets.value?.categories),
     sourceId: (overview.value?.sources ?? []).map(source => ({ value: source.id, label: sourceName(source.name), count: source.total })),
-    availability: Object.entries(availabilityNames).map(([value, label]) => ({ value, label })),
+    availability: [...Object.entries(availabilityNames).map(([value, label]) => ({ value, label })), { value: 'all', label: '全部状态（含已关闭）' }],
   }
 })
 const featuredCities = computed(() => choices.value.location.slice(0, 6))
@@ -121,17 +131,34 @@ function updateQuery(patch: Record<string, string | number | boolean | undefined
   delete next.country
   if (resetPage) delete next.page
   for (const [key, value] of Object.entries(patch)) {
-    if (value === undefined || value === '' || value === false || key === 'page' && value === 1 || key === 'availability' && value === 'all') delete next[key]
+    if (value === undefined || value === '' || value === false || key === 'page' && value === 1 || key === 'availability' && value === 'open') delete next[key]
     else next[key] = String(value)
   }
   return router.push({ path: '/opportunities', query: next })
 }
-function filter(key: string, value: string | boolean) { void updateQuery({ [key]: value, q: searchText.value.trim() || undefined }) }
+function applyFilters(patch: Record<string, string | boolean> = {}) {
+  void updateQuery({ ...patch, q: searchText.value.trim(), salary: salary.value.trim(), education: education.value.trim(), experience: experience.value.trim(), changedSince: undefined })
+}
+function filter(key: string, value: string | boolean) { applyFilters({ [key]: value }) }
+async function favorite(job: Opportunity, read = false) {
+  if (favoriteBusy.value.has(job.id)) return
+  const save = read || !job.favorite
+  favoriteBusy.value.add(job.id); favoriteError.value = ''
+  try {
+    await api(`/api/opportunities/${encodeURIComponent(job.id)}/favorite`, { method: save ? 'PUT' : 'DELETE', body: save ? JSON.stringify({ revision: job.revision }) : undefined })
+    if (!alive) return
+    job.favorite = save; job.favoriteUpdated = false
+    if (query.value.favoriteOnly && !props.id && !save && result.value?.items.length === 1 && query.value.page > 1) void updateQuery({ page: query.value.page - 1 }, false)
+    else if (!props.id && (query.value.favoriteOnly && !save || !result.value?.items.includes(job))) void loadList()
+    watchVersion.value++
+  } catch (cause) { favoriteError.value = errorMessage(cause) }
+  finally { favoriteBusy.value.delete(job.id) }
+}
 function clearFilters() { void router.push({ path: '/opportunities', query: companyView.value ? { view: 'companies' } : {} }) }
 function chooseCompany(company: string) { void updateQuery({ company, view: undefined, q: undefined }) }
 async function loadMetadata() {
   const epoch = ++metadataEpoch, controller = new AbortController(); metadataController?.abort(); metadataController = controller
-  metadataLoading.value = true; metadataError.value = ''
+  clearTimeout(syncTimer); metadataLoading.value = true; metadataError.value = ''
   const current = () => alive && epoch === metadataEpoch && !controller.signal.aborted
   const summary = api<OpportunityOverview>('/api/opportunities/overview', { signal: controller.signal })
     .then(value => { if (current()) overview.value = value })
@@ -141,6 +168,12 @@ async function loadMetadata() {
   if (!current()) return
   const errors = responses.flatMap(response => response.status === 'rejected' ? [errorMessage(response.reason)] : []).filter(Boolean)
   metadataError.value = [...new Set(errors)].join(' '); metadataLoading.value = false
+  if (!props.id && overview.value?.sources.some(source => source.status === 'syncing')) {
+    syncTimer = setTimeout(async () => {
+      await loadMetadata()
+      if (alive && !props.id && !overview.value?.sources.some(source => source.status === 'syncing')) { watchVersion.value++; void loadList() }
+    }, 8000)
+  }
 }
 async function loadList() {
   const epoch = ++listEpoch, controller = new AbortController(); listController?.abort(); listController = controller
@@ -176,7 +209,7 @@ async function loadDetail() {
   finally { if (alive && epoch === detailEpoch) detailReading.value = false }
 }
 function refreshDetail() { pollAttempts = 0; void loadDetail() }
-function refresh() { void loadMetadata(); if (props.id) refreshDetail(); else void loadList() }
+function refresh() { watchVersion.value++; void loadMetadata(); if (props.id) refreshDetail(); else void loadList() }
 async function joinOpportunity(action: 'join' | 'application' = 'join') {
   const job = detail.value
   if (!job || joining.value || detailReading.value || joinNeedsRead.value || (action === 'join' ? !canJoin.value : !ready.value || !!bookmark.value?.applicationId || !bookmark.value?.documentId)) return
@@ -198,7 +231,7 @@ async function joinOpportunity(action: 'join' | 'application' = 'join') {
   } finally { if (alive && context === contextEpoch) joining.value = false }
 }
 onMounted(() => { void loadMetadata() })
-onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++; detailEpoch++; stopPoll(); metadataController?.abort(); listController?.abort(); detailController?.abort(); joinController?.abort() })
+onUnmounted(() => { clearTimeout(syncTimer); alive = false; contextEpoch++; metadataEpoch++; listEpoch++; detailEpoch++; stopPoll(); metadataController?.abort(); listController?.abort(); detailController?.abort(); joinController?.abort() })
 </script>
 
 
@@ -208,7 +241,7 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
       <header class="catalog-header">
         <div>
           <h1>岗位大全</h1>
-          <p class="catalog-totals" aria-label="中国岗位统计">国内收录 <strong>{{ count(overview?.total) }}</strong> 个岗位，来自 <strong>{{ count(overview?.companies) }}</strong> 家企业。</p>
+          <p class="catalog-totals" aria-label="中国岗位统计">国内收录 <strong>{{ count(overview?.total) }}</strong> 条岗位记录，来自 <strong>{{ count(overview?.companies) }}</strong> 家企业。</p>
         </div>
         <div class="header-actions">
           <button type="button" class="button secondary" aria-controls="catalog-sources" :aria-expanded="showSources" @click="showSources = !showSources">
@@ -217,6 +250,7 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
           <button type="button" class="icon-button refresh-catalog" aria-label="刷新岗位目录" title="刷新岗位目录" :disabled="metadataLoading || listLoading" @click="refresh"><RefreshCw :size="18"/></button>
         </div>
       </header>
+      <CatalogSync v-if="overview" :overview="overview" :loading="metadataLoading || listLoading" @refresh="refresh" @sources="showSources = true"/>
       <section v-if="showSources" id="catalog-sources" class="sources-panel" aria-label="招聘来源详情">
         <p v-if="!overview" class="fine-print">正在读取来源信息…</p>
         <template v-else>
@@ -225,7 +259,7 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
             <article v-for="source in overview.sources" :key="source.id">
               <div class="source-heading"><a :href="source.homepage" target="_blank" rel="noopener noreferrer">{{ sourceName(source.name) }} <ExternalLink :size="14"/></a><span>{{ count(source.total) }} 个</span></div>
               <p>{{ count(source.companies) }} 家企业 · {{ source.kind === 'official' ? '企业官网' : '开放快照' }} · {{ sourceStatusNames[source.status] }}</p>
-              <p>{{ source.kind === 'official' ? '采集' : '快照' }} {{ date(source.snapshotAt) }}{{ stale(source.snapshotAt) ? '（超过七天）' : '' }} · 同步 {{ date(source.lastSuccessAt) }}</p>
+              <p>{{ source.kind === 'official' ? '采集' : '快照' }} {{ date(source.snapshotAt) }}{{ stale(source.snapshotAt) ? '（超过七天）' : '' }} · 最近成功 {{ date(source.lastSuccessAt) }}</p>
               <p v-if="source.error" class="source-warning">{{ source.error }}</p>
             </article>
           </div>
@@ -233,6 +267,7 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
       </section>
       <p v-if="metadataError" class="error" role="alert">{{ metadataError }} <button class="text-button" @click="loadMetadata">重新读取来源和筛选项</button></p>
 
+      <template v-if="overview?.total !== 0">
       <section class="discovery-tools" aria-label="岗位筛选">
         <div class="browse-modes">
           <div class="view-tabs" role="group" aria-label="浏览方式">
@@ -241,10 +276,10 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
           </div>
           <label v-if="!companyView" class="saved-filter"><input type="checkbox" :checked="query.savedOnly" @change="filter('savedOnly', ($event.target as HTMLInputElement).checked)"/><Bookmark :size="15"/> 只看我加入的</label>
         </div>
-        <form class="opportunity-search" @submit.prevent="updateQuery({ q: searchText.trim() || undefined })">
+        <form class="opportunity-search" @submit.prevent="applyFilters()">
           <label>
             <Search :size="21" aria-hidden="true"/>
-            <input v-model="searchText" type="search" :aria-label="companyView ? '搜索公司名称' : '搜索岗位、公司或职责'" :placeholder="companyView ? '输入公司名称' : '搜索岗位、公司或职责'" maxlength="300"/>
+            <input v-model="searchText" type="search" :aria-label="companyView ? '搜索公司名称' : '搜索岗位、公司、职责或任职要求'" :placeholder="companyView ? '输入公司名称' : '搜索岗位、公司、职责或任职要求'" maxlength="300"/>
           </label>
           <button class="button">搜索</button>
         </form>
@@ -270,13 +305,22 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
             <button v-if="hasFilters" type="button" class="reset-filter" @click="clearFilters">清除筛选</button>
           </div>
           <div v-if="moreFilters" id="catalog-more" class="advanced-options">
-            <button v-for="key in advancedKeys" :key="key" type="button" aria-haspopup="dialog" :disabled="key === 'sourceId' ? !overview : !facets" :class="{ chosen: query[key] && query[key] !== 'all' }" @click="picker = key">
+            <button v-for="key in advancedKeys" :key="key" type="button" aria-haspopup="dialog" :disabled="key === 'sourceId' ? !overview : !facets" :class="{ chosen: query[key] && query[key] !== 'open' }" @click="picker = key">
               {{ choiceLabel(key) || pickerLabels[key] }} <ChevronDown :size="14"/>
             </button>
+            <form class="fact-filters" @submit.prevent="applyFilters()">
+              <label>薪资<input v-model="salary" maxlength="100" placeholder="如 20K"/></label>
+              <label>经验<input v-model="experience" maxlength="100" placeholder="如 3年"/></label>
+              <label>学历<input v-model="education" maxlength="100" placeholder="如 本科"/></label>
+              <button type="submit">应用筛选</button>
+              <small>按来源填写的原文包含匹配，薪资不做区间换算。</small>
+            </form>
           </div>
+          <CatalogWatchlist :query="query" :version="watchVersion" :pending-filters="pendingFilters" @filter="filter"/>
         </div>
       </section>
-
+      <p v-if="query.changedSince" class="notice">仅显示本次订阅更新。<button class="text-button" @click="updateQuery({ changedSince: undefined })">查看所有匹配岗位</button></p>
+      <p v-if="favoriteError" class="error" role="alert">{{ favoriteError }}</p>
       <header class="results-header">
         <h2>{{ companyView ? '公司目录' : '岗位列表' }} <span v-if="!listLoading && !listError && (companyView ? facets : result)">（{{ count(total) }}）</span></h2>
         <label>每页 <select :value="query.pageSize" aria-label="每页显示数量" @change="updateQuery({ pageSize: Number(($event.target as HTMLSelectElement).value) })">
@@ -284,6 +328,7 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
           <option v-for="size in [20, 50, 100]" :key="size" :value="size">{{ size }}</option>
         </select> 条</label>
       </header>
+      <p v-if="!companyView && query.availability === 'open' && !query.savedOnly && !query.favoriteOnly" class="catalog-help">来源仍列出的岗位优先，待核实岗位排在后面。<button class="text-button" @click="filter('availability', 'all')">含已关闭岗位</button></p>
       <p v-if="listError" class="error" role="alert">{{ listError }} <button class="text-button" @click="loadList">重新读取岗位</button></p>
       <div v-if="listLoading || companyView && metadataLoading && !facets" class="loading-state"><LoaderCircle class="spin" :size="18"/>读取中…</div>
       <section v-else-if="companyView && facets" class="opportunity-companies">
@@ -300,6 +345,7 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
             <span v-if="job.salary" class="job-salary">{{ job.salary }}</span>
           </div>
           <p class="job-byline"><strong>{{ job.company }}</strong><span v-if="job.locations.length"><MapPin :size="15"/>{{ job.locations.join('、') }}</span></p>
+          <p v-if="job.matches?.length" class="matched">简历和岗位都提到 {{ job.matches.join('、') }}</p>
           <p v-if="job.summary" class="job-summary">{{ job.summary }}</p>
           <div class="job-tags">
             <span v-if="job.recruitmentType !== 'unknown'">{{ recruitmentNames[job.recruitmentType] }}</span>
@@ -307,15 +353,25 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
             <span :class="['state-tag', job.availability]">{{ availabilityNames[job.availability] }}</span>
             <span v-if="job.bookmark" class="bookmark-tag"><Bookmark :size="13"/>{{ job.bookmark.state === 'ready' ? '已加入' : job.bookmark.importedRevision === 0 ? '个人副本已删除' : '加入待完成' }}</span>
           </div>
+          <details v-if="job.alternatives?.length" class="alternatives">
+            <summary>另有 {{ job.alternatives.length }} 条相似来源</summary>
+            <div v-for="other in job.alternatives" :key="other.id">
+              <RouterLink :to="{ path: '/opportunities/' + other.id, query: route.query }">{{ sourceName(other.sourceName) }} · {{ availabilityNames[other.availability] }}</RouterLink>
+              <a v-if="sourceUrl(other)" :href="sourceUrl(other)" target="_blank" rel="noopener noreferrer">{{ sourceLabel(other) }} ↗</a>
+            </div>
+          </details>
           <footer class="job-footer">
             <span>{{ sourceName(job.sourceName) }}<template v-if="job.postedAt || job.sourceUpdatedAt"> · {{ listingDate(job) }}</template></span>
-            <div><a v-if="sourceUrl(job)" :href="sourceUrl(job)" target="_blank" rel="noopener noreferrer">{{ sourceLabel(job) }} <ExternalLink :size="14"/></a><RouterLink :to="detailLink(job)">查看岗位 <ArrowRight :size="15"/></RouterLink></div>
+            <div>
+              <button v-if="job.favoriteUpdated" class="text-button" :disabled="favoriteBusy.has(job.id)" @click="favorite(job, true)">有更新 · 标为已读</button>
+              <button class="text-button star" :aria-pressed="!!job.favorite" :disabled="favoriteBusy.has(job.id)" @click="favorite(job)"><Star :size="15" :fill="job.favorite ? 'currentColor' : 'none'"/>{{ job.favorite ? '已收藏' : '收藏' }}</button>
+              <a v-if="sourceUrl(job)" :href="sourceUrl(job)" target="_blank" rel="noopener noreferrer">{{ sourceLabel(job) }} <ExternalLink :size="14"/></a><RouterLink :to="detailLink(job)">查看岗位 <ArrowRight :size="15"/></RouterLink></div>
           </footer>
         </li>
       </ul>
       <section v-else-if="!companyView && result && !listError" class="card empty-state">
-        <FileText :size="32"/><h2>{{ overview?.total === 0 && !hasFilters ? '岗位目录正在准备' : '没有符合条件的岗位' }}</h2>
-        <p>{{ overview?.total === 0 && !hasFilters ? '完成首次来源同步后，国内岗位将显示在这里。' : '试试其他关键词或减少筛选条件。' }}</p>
+        <FileText :size="32"/><h2>没有符合条件的岗位</h2>
+        <p>{{ query.favoriteOnly ? '点击岗位卡片上的「收藏」可以关注来源更新，收藏不会新建投递记录。' : '试试其他关键词或减少筛选条件。' }}</p>
         <button class="button secondary" @click="clearFilters">返回全部岗位</button>
       </section>
       <nav v-if="!listLoading && !listError && total > 0" class="opportunity-pagination" aria-label="岗位分页">
@@ -323,7 +379,8 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
         <span>第 {{ query.page }} / {{ totalPages }} 页</span>
         <button class="button secondary" :disabled="query.page >= totalPages" @click="updateQuery({ page: query.page + 1 }, false)">下一页</button>
       </nav>
-      <CatalogPicker v-if="picker" :title="pickerLabels[picker]" :options="choices[picker]" :selected="picker === 'location' ? selectedCity : query[picker] === 'all' ? '' : query[picker]" @choose="choose" @close="picker = null"/>
+      </template>
+      <CatalogPicker v-if="picker" :title="pickerLabels[picker]" :options="choices[picker]" :selected="picker === 'location' ? selectedCity : query[picker] === 'open' ? '' : query[picker]" :reset-label="picker === 'availability' ? '在招及待核实（默认）' : undefined" @choose="choose" @close="picker = null"/>
     </template>
 
     <template v-else>
@@ -355,11 +412,15 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
         <aside class="detail-aside">
           <section class="preparation-panel">
             <h2>求职准备</h2>
+            <button class="text-button star" :aria-pressed="!!detail.favorite" :disabled="favoriteBusy.has(detail.id)" @click="favorite(detail)"><Star :size="15" :fill="detail.favorite ? 'currentColor' : 'none'"/>{{ detail.favorite ? '取消收藏' : '收藏并关注来源更新' }}</button>
+            <button v-if="detail.favoriteUpdated" class="text-button" :disabled="favoriteBusy.has(detail.id)" @click="favorite(detail, true)">有更新 · 标为已读</button>
+            <p v-if="favoriteError" class="error" role="alert">{{ favoriteError }}</p>
             <template v-if="ready">
               <p class="success joined-success" role="status"><Check :size="16"/> 已加入个人求职流程</p>
               <p v-if="detail.documentStatus && !materialsReady" class="notice">个人岗位仍在你的空间里。打开个人岗位，查看新版本的解析状态或修正原文。</p>
               <div class="ready-links">
                 <RouterLink v-if="bookmark?.documentId" :to="{ path: '/jobs', query: { document: bookmark.documentId } }">查看个人岗位 <ArrowRight :size="16"/></RouterLink>
+                <RouterLink v-if="materialsReady && bookmark?.documentId" :to="{ path: '/materials', query: { job: bookmark.documentId } }">对照经历和岗位要求 <ArrowRight :size="16"/></RouterLink>
                 <RouterLink v-if="materialsReady && bookmark?.documentId" :to="{ path: '/rewrite', query: { job: bookmark.documentId } }">按岗位优化简历 <ArrowRight :size="16"/></RouterLink>
                 <RouterLink v-if="materialsReady && bookmark?.documentId" :to="{ path: '/interview', query: { job: bookmark.documentId } }">按岗位练面试 <ArrowRight :size="16"/></RouterLink>
                 <RouterLink v-if="bookmark?.applicationId" :to="{ path: '/applications', query: { application: bookmark.applicationId } }">在管理表中跟进 <ArrowRight :size="16"/></RouterLink>
@@ -452,6 +513,16 @@ onUnmounted(() => { alive = false; contextEpoch++; metadataEpoch++; listEpoch++;
 .reset-filter { color: var(--primary); }
 .advanced-options { padding-top: .3rem; }
 .advanced-options button { padding: .4rem .7rem; border-color: var(--line); max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.fact-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; width: 100%; margin-top: .35rem; }
+.fact-filters label { display: grid; gap: .3rem; flex: 1 1 7rem; min-width: 0; font-size: var(--text-secondary); color: var(--body); }
+.fact-filters input { min-width: 0; width: 100%; min-height: 40px; padding: .45rem; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--canvas); }
+.fact-filters small, .catalog-help { width: 100%; color: var(--muted); font-size: var(--text-secondary); }
+.catalog-help { margin: .25rem 0 .75rem; line-height: 1.6; }
+.matched, .alternatives { margin: 0 0 .5rem; color: var(--primary); font-size: var(--text-secondary); line-height: 1.65; }
+.alternatives { margin: .6rem 0 0; }
+.alternatives summary { cursor: pointer; }
+.alternatives div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding: .4rem 0; }
+.star { display: inline-flex; align-items: center; gap: .25rem; min-height: 40px; }
 .results-header { align-items: baseline; margin: 1.5rem 0 .8rem; }
 .results-header h2 { margin: 0; color: var(--ink); font: 400 var(--text-title-lg)/1.5 var(--serif); }
 .results-header h2 span { font: 400 var(--text-secondary)/1.5 var(--sans, sans-serif); color: var(--muted); }

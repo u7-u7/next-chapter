@@ -4,7 +4,7 @@ import { applicationProgressLabels, applicationStatusFor, emptyApplicationTracki
 
 export const applicationCsvMaxBytes = 5 * 1024 * 1024
 export const applicationCsvMaxRows = 1000
-export type ApplicationTransferField = 'recordId' | 'company' | 'role' | 'progress' | 'nextAt' | 'notes' | Exclude<keyof ApplicationTracking, 'progress' | 'jdDocumentId'>
+export type ApplicationTransferField = 'recordId' | 'company' | 'role' | 'progress' | 'nextAt' | 'notes' | Exclude<keyof ApplicationTracking, 'progress' | 'jdDocumentId' | 'submission' | 'hasSubmission' | 'hasReview'>
 interface TransferField { key: ApplicationTransferField; label: string; aliases: string[]; kind?: 'date' | 'time' | 'url'; limit?: number }
 export const applicationTransferFields: TransferField[] = [
   { key: 'recordId', label: '记录ID', aliases: ['id', 'clientid', 'recordid', '记录编号', '导入编号'], limit: 2000 },
@@ -31,6 +31,8 @@ export const applicationTransferFields: TransferField[] = [
   { key: 'hrInterviewAt', label: 'HR面时间', aliases: ['hrinterviewat', 'hr面日期', 'hr面试时间', '人事面试时间'], kind: 'time' },
   { key: 'nextAt', label: '下一步时间', aliases: ['nextat', '跟进时间', '跟进日期', '下次跟进'], kind: 'time' },
   { key: 'jdText', label: '岗位正文', aliases: ['jdtext', 'jd', '职位描述', '岗位描述', '岗位要求'], limit: 20000 },
+  { key: 'withdrawalReason', label: '主动放弃原因', aliases: ['放弃原因'], limit: 120 },
+  { key: 'interviewReview', label: '真实面试复盘', aliases: ['面试复盘'], limit: 5000 },
   { key: 'notes', label: '备注', aliases: ['notes', 'note', '备注与下一步', '说明', '跟进备注'], limit: 5000 },
 ]
 export type ApplicationCsvMapping = Partial<Record<ApplicationTransferField, number>>
@@ -166,7 +168,7 @@ export function previewApplicationCsv(table: ApplicationCsvTable, mapping: Appli
     const timeIdentities: Record<string, string | null> = {}
     let nextAt: string | null = null
     for (const field of applicationTransferFields) {
-      const raw = values[field.key], value = ['notes', 'jdText', 'deadlineNote'].includes(field.key) ? raw : raw.trim()
+      const raw = values[field.key], value = ['notes', 'jdText', 'deadlineNote', 'interviewReview'].includes(field.key) ? raw : raw.trim()
       if (field.limit && value.length > field.limit) errors.push(`${field.label}最多 ${field.limit} 个字符。`)
       if (field.kind === 'date') {
         const normalized = blankStructured(raw) ? null : calendarDay(raw)
@@ -183,6 +185,9 @@ export function previewApplicationCsv(table: ApplicationCsvTable, mapping: Appli
         const link = blankStructured(value) ? '' : value
         if (!safeUrl(link)) errors.push(`${field.label}只支持无账号密码的完整 HTTP / HTTPS 地址。`)
         tracking[field.key as 'announcementUrl' | 'applyUrl'] = link
+      } else if (field.key === 'withdrawalReason' || field.key === 'interviewReview') {
+        // Leave absent optional columns absent to preserve legacy import identities.
+        if (value) tracking[field.key] = value
       } else if (!['recordId', 'company', 'role', 'progress', 'examPolicy', 'locations', 'notes'].includes(field.key)) {
         const key = field.key as 'recruitmentType' | 'industry' | 'cohort' | 'education' | 'salary' | 'deadlineNote' | 'jdText'
         tracking[key] = value
@@ -213,8 +218,10 @@ export async function applicationTransferClientId(owner: string, row: Applicatio
 }
 
 export function applicationTransferInput(application: Application): ApplicationTransferInput {
+  const { submission, hasSubmission, hasReview, withdrawalReason, interviewReview, ...tracking } = application.tracking
   return { company: application.company, role: application.role, status: application.status, notes: application.notes, nextAt: application.nextAt,
-    tracking: { ...emptyApplicationTracking(application.status), ...application.tracking, locations: [...application.tracking.locations], jdDocumentId: null } }
+    tracking: { ...emptyApplicationTracking(application.status), ...tracking, locations: [...tracking.locations], jdDocumentId: null,
+      ...(withdrawalReason ? { withdrawalReason } : {}), ...(interviewReview ? { interviewReview } : {}) } }
 }
 const quote = (value: string) => `"${value.replaceAll('"', '""')}"`
 export function exportApplicationsCsv(applications: readonly Application[]): string {

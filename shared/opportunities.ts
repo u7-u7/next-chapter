@@ -16,12 +16,15 @@ export interface Opportunity {
   availability: OpportunityAvailability; revision: number; postedAt: string | null; sourceUpdatedAt: string | null
   fetchedAt: string | null; snapshotAt: string | null; firstSeenAt: string; lastSeenAt: string; updatedAt: string
   bookmark: OpportunityBookmark | null
+  favorite?: boolean; favoriteUpdated?: boolean; matches?: string[]
+  alternatives?: Pick<Opportunity, 'id' | 'sourceName' | 'sourceUrl' | 'sourceLinkKind' | 'availability'>[]
 }
 export interface OpportunityDetail extends Opportunity { description: string; requirements: string; documentStatus?: 'stored' | 'processing' | 'ready' | 'failed' }
 export interface OpportunityQuery {
   // country is legacy input only; the public catalog always applies the China work-location scope.
   q?: string; country?: string; location?: string; company?: string; category?: string; recruitmentType?: RecruitmentType
-  sourceId?: string; availability?: OpportunityAvailability | 'all'; savedOnly?: boolean; page: number; pageSize: number
+  sourceId?: string; availability?: OpportunityAvailability | 'all' | 'open'; savedOnly?: boolean; favoriteOnly?: boolean
+  salary?: string; experience?: string; education?: string; resumeId?: string; changedSince?: string; page: number; pageSize: number
 }
 export interface OpportunityPage { items: Opportunity[]; total: number; page: number; pageSize: number; canonicalLocation?: string }
 export interface OpportunityOverview { total: number; active: number; companies: number; saved: number; sources: OpportunitySource[] }
@@ -29,3 +32,9 @@ export interface OpportunityFacet { value: string; count: number }
 // countries remains empty for older clients. locations are distinct canonical Chinese city names.
 export interface OpportunityFilters { countries: OpportunityFacet[]; companies: OpportunityFacet[]; locations: OpportunityFacet[]; categories: OpportunityFacet[]; recruitmentTypes: OpportunityFacet[] }
 export interface OpportunityJoinResult { bookmark: OpportunityBookmark; created: boolean }
+
+export interface CatalogSearch {
+  id: string; criteria: Omit<OpportunityQuery, 'page' | 'pageSize' | 'resumeId' | 'changedSince'>
+  subscribed: boolean; seenAt: string; updates: number
+}
+export interface CatalogWatchlist { searches: CatalogSearch[]; favoriteUpdates: number; checkedAt: string }

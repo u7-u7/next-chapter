@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Application } from '../../shared/contracts.js'
 import { applicationStatusFor, emptyApplicationTracking, type ApplicationProgress, type ApplicationTracking } from '../../shared/application-tracker.js'
-import { applicationMonthDays, applicationScheduleEvents, isDeadlineSoon, localDayDate, localDayKey, needsFollowUp, nextFollowUp } from '../../web/src/lib/applicationSchedule.js'
+import { calendarFile, waitingDays, applicationMonthDays, applicationScheduleEvents, isDeadlineSoon, localDayDate, localDayKey, needsFollowUp, nextFollowUp } from '../../web/src/lib/applicationSchedule.js'
 
 function application(progress: ApplicationProgress = 'saved', dates: Partial<ApplicationTracking> = {}, extra: Partial<Application> = {}): Application {
   const status = applicationStatusFor(progress)
@@ -103,3 +103,17 @@ test('Monday-first month grids cross years and leap days without duplicated or s
     assert.ok(applicationMonthDays(new Date(2026, 11, 1)).some(day => day.key.startsWith('2027-01')))
   })
 })
+
+test('wait dates cross DST correctly and calendar exports preserve local days while escaping event text', () => inTimezone('America/Los_Angeles', () => {
+  const now = new Date('2026-03-09T07:05:00Z'), at = '2026-03-08T08:05:00Z'
+  const item = application('awaiting_result', { firstInterviewAt: at, secondInterviewAt: '2026-03-12T08:05:00Z', deadlineOn: '2026-03-08' },
+    { role: '研发,测试;\nEND:VEVENT\n' + '岗位'.repeat(50), notes: '私人笔记' })
+  assert.equal(waitingDays(item, now), 1)
+  assert.equal(waitingDays(application('applied'), now), null)
+  assert.equal(waitingDays(application('offer', { appliedAt: at }), now), null)
+  const file = calendarFile(applicationScheduleEvents([item]), now)
+  assert.ok(file.split('\r\n').every(line => Buffer.byteLength(line) <= 75))
+  assert.equal(file.match(/\r\nEND:VEVENT/g)?.length, 3)
+  assert.ok(file.includes('DTSTART;VALUE=DATE:20260308')); assert.ok(file.includes('DTSTART:20260308T080500Z'))
+  assert.ok(file.includes('研发\\,测试\\;\\nEND:VEVENT')); assert.ok(!file.includes('私人笔记'))
+}))

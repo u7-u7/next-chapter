@@ -3,6 +3,8 @@ import { useRoute, useRouter } from 'vue-router'
 import type { Task } from '../../../shared/contracts'
 import { api, errorMessage } from './api'
 
+export interface ConfirmedScope { sourceMode: 'excerpts' | 'full'; maskContacts: boolean; previewDigest: string }
+
 export function useTask(kinds: Task['kind'][]) {
   const route = useRoute(), router = useRouter()
   const task = ref<Task | null>(null), submitting = ref(false), cancelling = ref(false), error = ref(''), reading = ref(false)
@@ -27,7 +29,7 @@ export function useTask(kinds: Task['kind'][]) {
     } catch (cause) { if (alive && current === cycle) error.value = errorMessage(cause) }
     finally { if (alive && current === cycle) reading.value = false }
   }
-  async function start(body: { kind: Task['kind']; message: string; documentIds: string[]; sessionId?: string; expectedPreferencesRevision: number; expectedProviderRevision: number }): Promise<Task | null> {
+  async function start(body: Partial<ConfirmedScope> & { kind: Task['kind']; message: string; documentIds: string[]; sessionId?: string; expectedPreferencesRevision: number; expectedProviderRevision: number }): Promise<Task | null> {
     if (submitting.value || active.value || !alive) return null
     const signature = JSON.stringify(body)
     if (intent.signature !== signature) intent = { signature, key: crypto.randomUUID() }
@@ -38,7 +40,7 @@ export function useTask(kinds: Task['kind'][]) {
       intent = { signature: '', key: '' }
       if (current !== cycle || route.fullPath !== path) { backgroundTask.value = result; return null }
       task.value = result; requestedId.value = result.id
-      await router.replace({ query: { ...route.query, task: result.id } })
+      await router.replace({ query: { ...route.query, message: undefined, intent: undefined, task: result.id } })
       schedule(); return result
     } catch (cause) { if (alive && current === cycle && route.fullPath === path) error.value = errorMessage(cause); return null }
     finally { if (alive) submitting.value = false }

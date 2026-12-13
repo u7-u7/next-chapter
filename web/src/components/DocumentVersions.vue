@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PrepareApplication from './PrepareApplication.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Download, History, LoaderCircle, RefreshCw, Upload, PencilLine, X } from '@lucide/vue'
 import type { RagDocument } from '../../../shared/contracts'
@@ -97,7 +98,7 @@ onUnmounted(() => { alive = false; historyController?.abort(); textController?.a
     </form>
     <p v-if="loading && !versions.length" class="fine-print">正在读取版本记录…</p>
     <label v-if="versions.length" class="field">查看版本<select v-model="versionId" :disabled="busy" @change="emit('versionViewed', versionId)"><option v-if="versionId && !selected" :value="versionId">指定历史版本（暂不可核对）</option><option v-for="version in versions" :key="version.id" :value="version.id">第 {{ version.number }} 版{{ version.isCurrent ? ' · 当前' : ' · 历史' }} · {{ formatDate(version.createdAt) }}</option></select></label>
-    <template v-if="selected"><strong>{{ selected.title }} · 第 {{ selected.number }} 版{{ selected.isCurrent ? '（当前）' : '（历史，只读核对）' }}</strong><div class="version-summary"><span>{{ selected.sourceKind === 'manual' ? '人工文字' : selected.fileName || '文件原件' }}</span><button class="text-button" :disabled="!!downloading" @click="download(selected)"><Download :size="14"/>{{ downloading === selected.id ? '核验与下载中…' : '下载这一版原件' }}</button></div><p v-if="selected.extraction?.error" class="notice">{{ selected.extraction.error }}{{ selected.extraction.retryable ? ' 可以明确重试。' : ' 可上传新原件或人工校正为新版本。' }}</p></template><p v-if="textLoading" class="fine-print">正在核对这一版文字…</p><p v-else-if="textError" class="notice">{{ textError }}</p><pre v-else-if="selected" class="version-text">{{ historyText }}</pre>
+    <template v-if="selected"><strong>{{ selected.title }} · 第 {{ selected.number }} 版{{ selected.isCurrent ? '（当前）' : '（历史，只读核对）' }}</strong><div class="version-summary"><span>{{ selected.sourceKind === 'manual' ? '人工文字' : selected.fileName || '文件原件' }}</span><button class="text-button" :disabled="!!downloading" @click="download(selected)"><Download :size="14"/>{{ downloading === selected.id ? '核验与下载中…' : '下载这一版原件' }}</button></div><p v-if="selected.extraction?.error" class="notice">{{ selected.extraction.error }}{{ selected.extraction.retryable ? ' 可以明确重试。' : ' 可上传新原件或人工校正为新版本。' }}</p></template><p v-if="textLoading" class="fine-print">正在核对这一版文字…</p><p v-else-if="textError" class="notice">{{ textError }}</p><template v-else-if="selected"><PrepareApplication v-if="kind==='resume' && !selected.isCurrent" :text="historyText"/><pre class="version-text">{{ historyText }}</pre></template>
   </section>
 </template>
 

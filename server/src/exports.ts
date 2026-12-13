@@ -31,7 +31,8 @@ function exportFilename(title: string, version: number, format: ExportFormat) {
   return `${stem}-v${version}.${format}`
 }
 
-function validateLayoutText(version: ApprovedVersion) {
+type ResumeText = Pick<ApprovedVersion, 'title' | 'content'>
+function validateLayoutText(version: ResumeText) {
   // OOXML cannot represent these control characters; reject instead of silently losing approved content.
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(version.title + version.content)) {
     throw new AppError(422, 'unsupported_export_text', '批准稿包含文档格式不支持的控制字符，请编辑后重试，或选择 Markdown 导出。')
@@ -54,7 +55,7 @@ function pdfBlock(document: PDFKit.PDFDocument, block: ResumeBlock, selected: Re
   if (document.y > document.page.margins.top) document.y += style.before
   // addPage resets the PDF graphics state; reapply text paint after choosing the page.
   document.font(fontName(selected)).fontSize(style.size).fillColor(color).strokeColor(color).lineWidth(0.16)
-  const x = margin + (block.kind === 'list' ? 13 : 0), y = document.y
+  const x = margin + (block.kind === 'list' ? 13 : 0), y = document.y, firstPage = document.page
   if ((banner || band) && height < usableHeight - 22) document.save().rect(margin - 6, y - 4, width + 12, height + 8).fill(banner ? selected.accent : selected.softColor).restore()
   if (section && selected.sectionStyle === 'left-bar') document.save().rect(margin - 8, y, 3, Math.min(height, usableHeight)).fill(selected.accent).restore()
   if (block.kind === 'list') document.text('•', margin + 2, y, { lineBreak: false })
@@ -65,7 +66,10 @@ function pdfBlock(document: PDFKit.PDFDocument, block: ResumeBlock, selected: Re
     else document.text(run.text, options)
   }
   if (section && selected.sectionStyle === 'rule') document.save().strokeColor(selected.accent).lineWidth(0.7).moveTo(margin, document.y + 1).lineTo(margin + width, document.y + 1).stroke().restore()
+  const used = document.y - document.page.margins.top
+  const singleLine = used <= (document.currentLineHeight(true) + style.lineGap) * 1.25
   document.x = margin; document.y += style.after
+  return { firstPage, fill: used / usableHeight, widow: firstPage !== document.page && singleLine }
 }
 
 function pdfPageNumbers(document: PDFKit.PDFDocument, selected: ResumeLayout) {
@@ -79,21 +83,44 @@ function pdfPageNumbers(document: PDFKit.PDFDocument, selected: ResumeLayout) {
   }
 }
 
-async function exportPdf(version: ApprovedVersion, selected: ResumeLayout): Promise<Buffer> {
+interface RenderedPdf {
+  buffer: Buffer; pageCount: number; shortLastPage: boolean; widowPages: number[]; orphanHeadings: number[]
+}
+
+// Observe PDFKit's actual page breaks before numbering. Ignore trailing blank
+// lines and footer positions when measuring the final page.
+async function exportPdf(version: ResumeText, selected: ResumeLayout): Promise<RenderedPdf> {
   const font = await chineseFont(selected)
   return new Promise((resolve, reject) => {
     const document = new PDFDocument({ size: 'A4', margins: selected.pageMargins, bufferPages: true, info: { Title: version.title, Creator: '下一程', Producer: 'Next Chapter approved-content export' } })
     const chunks: Buffer[] = []
     document.on('data', (chunk: Buffer) => chunks.push(chunk))
-    document.on('end', () => resolve(Buffer.concat(chunks)))
+    const widowPages: number[] = [], orphanHeadings: number[] = []
+    let pageCount = 1, fill = 0, previousHeading = false
+    document.on('end', () => resolve({ buffer: Buffer.concat(chunks), pageCount, shortLastPage: pageCount > 1 && fill < 0.2, widowPages, orphanHeadings }))
     document.on('error', reject)
     try {
       document.registerFont(fontName(selected), font).font(fontName(selected))
-      for (const block of parseResumeMarkdown(version.content, version.title)) pdfBlock(document, block, selected)
+      for (const block of parseResumeMarkdown(version.content, version.title)) {
+        const previousPage = document.page, metrics = pdfBlock(document, block, selected)
+        if (!metrics) continue
+        if (previousHeading && metrics.firstPage !== previousPage) orphanHeadings.push(pageCount)
+        previousHeading = block.kind === 'heading'
+        pageCount = document.bufferedPageRange().count; fill = metrics.fill
+        if (metrics.widow) widowPages.push(pageCount)
+      }
+      if (previousHeading) orphanHeadings.push(pageCount)
       pdfPageNumbers(document, selected)
       document.end()
     } catch (error) { document.destroy(); reject(error) }
   })
+}
+
+export async function previewResumePdf(version: ResumeText, templateId: string) {
+  const template = getResumeTemplate(templateId)
+  if (!template) throw new AppError(422, 'invalid_resume_template', '所选简历模板不存在，请重新选择。')
+  validateLayoutText(version)
+  return exportPdf(version, template.layout)
 }
 
 const wordColor = (color: string) => color.replace(/^#/, '')
@@ -148,7 +175,7 @@ export async function exportApproved(version: ApprovedVersion, format: ExportFor
   const template = getResumeTemplate(templateId ?? defaultResumeTemplateId)
   if (!template) throw new AppError(422, 'invalid_resume_template', '所选简历模板不存在，请重新选择。')
   validateLayoutText(version)
-  if (format === 'pdf') return { buffer: await exportPdf(version, template.layout), contentType: 'application/pdf', filename }
+  if (format === 'pdf') return { buffer: (await exportPdf(version, template.layout)).buffer, contentType: 'application/pdf', filename }
   if (format === 'docx') return { buffer: await exportDocx(version, template.layout), contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filename }
   throw new AppError(422, 'unsupported_export_format', '请选择 PDF、DOCX 或 Markdown 格式。')
 }

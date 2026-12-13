@@ -1,0 +1,60 @@
+name: Publish local stack images
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ghcr-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [web, rag, reader]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the native image and push its commit tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVICE: ${{ matrix.service }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          case "$SERVICE" in
+            web)    file=Dockerfile; context=. ;;
+            rag)    file=deploy/career.Dockerfile; context=vendor/weknora-career ;;
+            reader) file=deploy/reader.Dockerfile; context=vendor/weknora-career ;;
+          esac
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-$SERVICE:$GITHUB_SHA-$ARCH"
+          docker build --platform "linux/$ARCH" --file "$file" --tag "$image" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" "$context"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assemble the three multi-platform manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for service in web rag reader; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}-$service:$GITHUB_SHA"
+            docker buildx imagetools create --tag "$image" "$image-amd64" "$image-arm64"
+            docker buildx imagetools inspect "$image"
+          done
+          echo "python3 scripts/local.py up --images ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

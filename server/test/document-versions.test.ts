@@ -64,7 +64,7 @@ async function fixture(t: TestContext, options: { requestedVersion?: string; his
   const file = 'web/src/components/DocumentVersions.vue', { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
   const code = compileScript(descriptor, { id: 'document-version-regression' }).content.replace('__expose();', '').replace('return __returned__', '__expose(__returned__); return __returned__')
   const exported: { default?: vue.Component & { render?: () => null } } = {}
-  const dependencies: Record<string, unknown> = { vue, '@lucide/vue': icons, '../lib/api': { api, downloadFile: async () => {}, errorMessage: (error: unknown) => error instanceof Error ? error.message : 'controlled error' }, '../lib/format': { formatDate: (value: string) => value } }
+  const dependencies: Record<string, unknown> = { vue, './PrepareApplication.vue': { default: {} }, '@lucide/vue': icons, '../lib/api': { api, downloadFile: async () => {}, errorMessage: (error: unknown) => error instanceof Error ? error.message : 'controlled error' }, '../lib/format': { formatDate: (value: string) => value } }
   runInNewContext(ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText, { exports: exported, console, AbortController, crypto: { randomUUID }, FormData, window: { confirm: () => true }, require(name: string) { if (name in dependencies) return dependencies[name]; throw new Error(name) } })
   const component = exported.default; assert.ok(component); component.render = () => null
   let vm: (vue.ComponentPublicInstance & Controls) | undefined

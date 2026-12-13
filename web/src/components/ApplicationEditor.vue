@@ -1,21 +1,30 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { LoaderCircle, X } from '@lucide/vue'
 import type { Application, RagDocument } from '../../../shared/contracts'
 import { applicationProgressLabels, applicationProgressOrder, examPolicyLabels, milestoneLabels } from '../../../shared/application-tracker'
 import { applicationDraft, applicationPayload, milestoneKeys } from '../lib/applicationDraft'
 import { api, ApiError, errorMessage } from '../lib/api'
+import { nextFollowUp } from '../lib/applicationSchedule'
+import { localDateTime } from '../lib/format'
+import ApplicationSubmission from './ApplicationSubmission.vue'
 import ApplicationJobField from './ApplicationJobField.vue'
 
-const props = defineProps<{ application: Application | null; initialSection?: 'collection' | 'progress' }>()
+const props = defineProps<{ application: Application | null; initialSection?: 'collection' | 'progress'; quickApply?: boolean; reschedule?: boolean }>()
 const emit = defineEmits<{ saved: [record: Application, note?: string]; cancel: []; navigate: []; refresh: [] }>()
 const current = ref(props.application), draft = ref(applicationDraft(props.application))
 const originalForm = ref(JSON.stringify(draft.value))
 const section = ref(props.initialSection ?? 'collection'), dialog = ref<HTMLDialogElement>()
 const file = ref<File | null>(null), added = ref<RagDocument | null>(null)
 const busy = ref(false), uploading = ref(false), issue = ref(''), conflict = ref(false)
-const dirty = computed(() => !!file.value || JSON.stringify(draft.value) !== originalForm.value)
+const submission = ref<InstanceType<typeof ApplicationSubmission>>()
+const needsVersion = computed(() => !current.value?.tracking.submission && draft.value.tracking.progress === 'applied' && current.value?.tracking.progress !== 'applied')
+const dirty = computed(() => !!submission.value?.changed || !!file.value || JSON.stringify(draft.value) !== originalForm.value)
+const preparation = computed(() => ({
+  job: current.value?.tracking.jdDocumentId || undefined,
+  resume: current.value?.tracking.submission?.resumeId || undefined,
+}))
 const clientId = crypto.randomUUID()
 let fileKey = crypto.randomUUID(), fileMetadata: { title: string; company: string } | undefined
 let alive = true, controller: AbortController | undefined
@@ -46,7 +55,27 @@ onBeforeRouteUpdate((to, from) => {
   if (!canLeave()) return false
   emit('navigate')
 })
-onMounted(() => dialog.value?.showModal())
+let suggestedTime = ''
+watch(needsVersion, required => {
+  if (required && !draft.value.times.appliedAt) {
+    suggestedTime = localDateTime(new Date().toISOString())
+    draft.value.times.appliedAt = suggestedTime
+  } else if (draft.value.tracking.progress === 'saved' && draft.value.times.appliedAt === suggestedTime) draft.value.times.appliedAt = ''
+})
+watch(issue, async value => {
+  if (!value) return
+  await nextTick()
+  dialog.value?.querySelector<HTMLElement>('.editor-footer [role="alert"]')?.focus()
+})
+onMounted(() => {
+  if (props.quickApply) draft.value.tracking.progress = 'applied'
+  dialog.value?.showModal()
+  if (props.reschedule && current.value) {
+    const item = current.value, next = nextFollowUp(item)
+    const step = milestoneKeys.find(key => key !== 'appliedAt' && Date.parse(item.tracking[key] ?? '') === next)
+    dialog.value?.querySelector<HTMLInputElement>(step ? '#tracker-' + step : '#application-date')?.focus()
+  } else if (props.initialSection === 'progress') dialog.value?.querySelector<HTMLElement>('#application-stage')?.focus()
+})
 onBeforeUnmount(() => { alive = false; controller?.abort(); dialog.value?.close() })
 
 async function reloadRecord() {
@@ -61,15 +90,36 @@ async function reloadRecord() {
   } catch (cause) { if (alive) issue.value = errorMessage(cause) }
   finally { if (alive) busy.value = false }
 }
-async function save() {
+async function save(copyJob = false) {
   if (busy.value) return
   issue.value = ''; conflict.value = false
   let body: ReturnType<typeof applicationPayload>
   try { body = applicationPayload(draft.value, current.value) }
   catch (cause) { issue.value = cause instanceof Error ? cause.message : '请核对表单。'; return }
+  let selection
   busy.value = true
+  try {
+    selection = await submission.value?.choice()
+    if (selection) {
+      if (!draft.value.times.appliedAt || draft.value.tracking.progress === 'saved') throw new Error('请填写实际投递时间并更新进度。')
+    }
+    if (selection === null && !window.confirm('彻底删除投递快照及其中的附件？此操作无法撤销。')) { busy.value = false; return }
+  } catch (cause) {
+    busy.value = false; section.value = 'progress'
+    issue.value = cause instanceof Error ? cause.message : '请重新核对投出版本。'
+    return
+  }
+  if (!alive) return
   controller = new AbortController()
   try {
+    if (copyJob && current.value && !dirty.value && !current.value.tracking.jdDocumentId && current.value.tracking.jdText.trim()) {
+      const doc = await api<RagDocument>('/api/jobs', {
+        method: 'POST', signal: controller.signal,
+        body: JSON.stringify({ title: body.role, company: body.company, text: current.value.tracking.jdText }),
+      })
+      if (!alive) return
+      added.value = doc; draft.value.tracking.jdDocumentId = doc.id; body.tracking.jdDocumentId = doc.id
+    }
     if (file.value) {
       uploading.value = true
       // A retry reuses the original upload even if the application title was subsequently edited.
@@ -80,15 +130,20 @@ async function save() {
       if (!alive) return
       added.value = doc; draft.value.tracking.jdDocumentId = doc.id
       body.tracking.jdDocumentId = doc.id; file.value = null; uploading.value = false
+      if (selection) {
+        section.value = 'progress'
+        issue.value = '岗位原件已保存。请核对新上传的岗位正文后再保存投递记录。'
+        return
+      }
     }
     const existing = current.value
     const saved = await api<Application>(existing ? '/api/applications/' + existing.id : '/api/applications', {
       method: existing ? 'PUT' : 'POST', signal: controller.signal,
-      body: JSON.stringify({ ...body, ...(existing ? { expectedRevision: existing.revision } : { clientId }) }),
+      body: JSON.stringify({ ...body, submission: selection, ...(existing ? { expectedRevision: existing.revision } : { clientId }) }),
     })
     if (!alive) return
     if (!existing && (saved.company !== body.company || saved.role !== body.role || saved.status !== body.status ||
-      saved.notes !== body.notes || saved.nextAt !== body.nextAt ||
+      !!saved.tracking.submission !== !!selection || saved.notes !== body.notes || saved.nextAt !== body.nextAt ||
       Object.entries(body.tracking).some(([key, value]) => JSON.stringify(saved.tracking[key as keyof typeof saved.tracking]) !== JSON.stringify(value)))) {
       // A response can be lost after creation. Keep subsequent edits instead of claiming they were applied.
       current.value = saved; originalForm.value = JSON.stringify(applicationDraft(saved))
@@ -96,13 +151,18 @@ async function save() {
       emit('refresh')
       return
     }
+    if (copyJob) {
+      current.value = saved; draft.value = applicationDraft(saved); originalForm.value = JSON.stringify(draft.value)
+      added.value = null; emit('refresh')
+      return
+    }
     emit('saved', saved, added.value && added.value.status !== 'ready' ? '求职记录和 JD 原件已保存。文字检索尚未就绪，仍可下载原件。' : undefined)
   } catch (cause) {
     if (!alive) return
-    conflict.value = !!current.value && cause instanceof ApiError && cause.code !== 'scope_changed' && cause.status === 409
+    conflict.value = !!current.value && cause instanceof ApiError && cause.code === 'revision_conflict' && cause.status === 409
     if (conflict.value) emit('refresh')
     issue.value = conflict.value ? '记录已在其他页面更新。你的表单仍保留，可以先核对再载入最新记录。' : errorMessage(cause)
-    if (added.value && !file.value) issue.value += ' 本次上传的 JD 已存入个人目标岗位，可继续关联。'
+    if (added.value && !file.value) issue.value += ' 本次岗位说明已存入个人目标岗位，可继续关联。'
   } finally {
     if (alive) { busy.value = false; uploading.value = false }
   }
@@ -111,7 +171,7 @@ async function save() {
 
 <template>
   <dialog ref="dialog" class="application-editor" aria-labelledby="application-editor-title" @cancel.prevent="close" @click.self="close">
-    <form class="tracker-form" novalidate @submit.prevent="save">
+    <form class="tracker-form" novalidate @submit.prevent="save()">
       <header class="editor-heading">
         <h2 id="application-editor-title">{{ current ? '编辑求职记录' : '收集一个机会' }}</h2>
         <button type="button" class="icon-button" aria-label="关闭求职记录" :disabled="busy" @click="close"><X :size="20"/></button>
@@ -122,6 +182,16 @@ async function save() {
             <div class="field"><label for="application-company">公司 <span>必填</span></label><input id="application-company" v-model="draft.company" required maxlength="120" autofocus placeholder="公司名称"/></div>
             <div class="field"><label for="application-role">岗位 <span>必填</span></label><input id="application-role" v-model="draft.role" required maxlength="120" placeholder="职位名称"/></div>
           </div>
+          <nav v-if="current" aria-label="准备求职" class="prepare">
+            <template v-if="preparation.job">
+              <RouterLink :to="{ path: '/materials', query: preparation }">匹配经历</RouterLink>
+              <RouterLink :to="{ path: '/rewrite', query: preparation }">优化简历</RouterLink>
+            </template>
+            <button v-else-if="current.tracking.jdText.trim() && !dirty" type="button" class="text-button" @click="save(true)">另存到目标岗位并关联</button>
+            <span v-else class="time-hint">保存关联的目标岗位后，可匹配经历和优化简历。</span>
+            <button v-if="current.tracking.submission" type="button" class="text-button" @click="section = 'progress'">查看投出稿与练习</button>
+            <RouterLink v-else :to="{ path: '/interview', query: { job: current.tracking.jdDocumentId || undefined } }">模拟面试</RouterLink>
+          </nav>
           <div class="form-tabs" role="group" aria-label="编辑内容">
             <button type="button" :aria-pressed="section === 'collection'" @click="section = 'collection'">招聘信息</button>
             <button type="button" :aria-pressed="section === 'progress'" @click="section = 'progress'">投递与面试</button>
@@ -146,21 +216,33 @@ async function save() {
             <div class="field"><label for="tracker-jd">岗位说明（JD）</label><textarea id="tracker-jd" v-model="draft.tracking.jdText" rows="3" maxlength="20000" placeholder="可以粘贴职责、任职要求或招聘亮点。"/></div>
             <ApplicationJobField :document-id="draft.tracking.jdDocumentId" :origin="current?.origin ?? null" :file="file" :added="added" :disabled="busy" @update:document-id="selectDocument" @file="selectFile"/>
           </section>
-          <section v-else aria-label="投递与面试">
+          <section v-show="section === 'progress'" aria-label="投递与面试">
             <div class="form-grid">
               <div class="field"><label for="application-stage">最新进度</label><select id="application-stage" v-model="draft.tracking.progress"><option v-for="stage in applicationProgressOrder" :key="stage" :value="stage">{{ applicationProgressLabels[stage] }}</option></select></div>
               <div class="field"><label for="application-date">下次跟进时间</label><input id="application-date" v-model="draft.nextAt" type="datetime-local"/></div>
             </div>
+            <div v-if="draft.tracking.progress === 'withdrawn'" class="field">
+              <label for="withdrawal">主动放弃原因</label>
+              <input id="withdrawal" v-model="draft.tracking.withdrawalReason" list="withdrawal-reasons" placeholder="选择或填写原因" maxlength="120"/>
+              <datalist id="withdrawal-reasons"><option v-for="reason in ['方向不符', '薪资不符', '工作地点', '工作节奏', '已接受其他机会']" :key="reason" :value="reason"/></datalist>
+            </div>
+            <ApplicationSubmission v-if="draft.tracking.progress !== 'saved' || current?.tracking.submission"
+              :key="current?.revision" ref="submission" :recorded="current?.tracking.submission" :required="needsVersion"
+              :jd-text="draft.tracking.jdText" :job-id="file ? null : draft.tracking.jdDocumentId"/>
             <p class="time-hint">按当前时区填写已知安排。每次笔试和面试的时间都会保留在日历里。</p>
             <div class="form-grid">
-              <div v-for="key in milestoneKeys" :key="key" class="field"><label :for="'tracker-'+key">{{ milestoneLabels[key] }}时间</label><input :id="'tracker-'+key" v-model="draft.times[key]" type="datetime-local"/></div>
+              <div v-for="key in milestoneKeys" :key="key" class="field"><label :for="'tracker-'+key">{{ milestoneLabels[key] }}时间</label><input :id="'tracker-'+key" v-model="draft.times[key]" type="datetime-local" :readonly="key === 'appliedAt' && !!current?.tracking.submission"/></div>
+            </div>
+            <div class="field">
+              <label for="real-interview">真实面试复盘</label>
+              <textarea id="real-interview" v-model="draft.tracking.interviewReview" rows="3" maxlength="5000" placeholder="按轮次记录面试官的问题、我的回答、下次要补充的证据。这里不计入模拟练习。"/>
             </div>
           </section>
           <div class="field notes"><label for="application-notes">备注与下一步</label><textarea id="application-notes" v-model="draft.notes" rows="2" maxlength="5000" placeholder="如准备一份项目介绍，周三再跟进。"/></div>
         </fieldset>
       </div>
       <footer class="editor-footer">
-        <p v-if="issue" class="error" role="alert">{{ issue }} <button v-if="conflict" type="button" class="text-button" :disabled="busy" @click="reloadRecord">载入最新记录</button></p>
+        <p v-if="issue" class="error" role="alert" tabindex="-1">{{ issue }} <button v-if="conflict" type="button" class="text-button" :disabled="busy" @click="reloadRecord">载入最新记录</button></p>
         <div class="editor-actions">
           <button type="button" class="button secondary" :disabled="busy" @click="close">取消</button>
           <button type="submit" class="button" :disabled="busy || !draft.company.trim() || !draft.role.trim() || (!!current && !dirty)"><LoaderCircle v-if="busy" :size="16" class="spin"/>{{ busy ? (uploading ? '正在保存 JD…' : '正在保存…') : '保存记录' }}</button>
@@ -183,6 +265,8 @@ async function save() {
 .field { min-width: 0; margin-bottom: .85rem; }
 .field>label span { color: var(--muted); font-size: var(--text-caption); font-weight: 400; }
 .field textarea { min-height: auto; }
+.prepare { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem 1rem; font-size: var(--text-control); margin-bottom: .5rem; }
+.prepare a { color: var(--primary); padding: .5rem 0; }
 .form-tabs { display: flex; gap: 1.3rem; border-bottom: 1px solid var(--line); margin: .1rem 0 1rem; }
 .form-tabs button { min-height: 44px; padding: .55rem .15rem; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: var(--text-control); border-bottom: 2px solid transparent; }
 .form-tabs button[aria-pressed="true"] { color: var(--primary); border-color: var(--primary); font-weight: 600; }

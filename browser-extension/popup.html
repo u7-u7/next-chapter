@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>下一程 · 网申填写助手</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header><h1>核对网申字段</h1><button id="clear" type="button">清除资料</button></header>
+  <div class="site">当前网站 <bdi id="site">核对中…</bdi></div>
+  <main>
+    <section id="source">
+      <label for="data">粘贴自己的简历字段，每行一项</label>
+      <textarea id="data" rows="5" maxlength="12000" spellcheck="false" autocomplete="off" disabled placeholder="姓名：林晓&#10;邮箱：lin@example.test&#10;学校：示例大学&#10;专业：计算机科学"></textarea>
+      <p>只粘贴准备填写的资料。请先把要填的字段滚动到可见位置。</p>
+      <label class="check"><input id="trust" type="checkbox" disabled>我核对过招聘网站，以上内容来自我的资料。</label>
+      <button type="button" class="primary" id="preview" disabled>预览可填写字段</button>
+    </section>
+    <section id="review" hidden>
+      <h2>逐项选择要填写的内容</h2>
+      <div id="rows"></div>
+      <div class="actions">
+        <button type="button" id="back">修改资料</button>
+        <button type="button" class="primary" id="fill" disabled>确认填写</button>
+      </div>
+    </section>
+    <p role="status" id="status" tabindex="-1"></p>
+  </main>
+  <footer>网站可以读取或自动保存填入的值。助手不会点击提交。关闭弹窗或闲置两分钟会清除助手中的资料，网页已填内容会保留。</footer>
+</body>
+</html>

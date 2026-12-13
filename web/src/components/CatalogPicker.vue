@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, Search, X } from '@lucide/vue'
 
 interface Choice { value: string; label: string; count?: number }
-const props = defineProps<{ title: string; options: Choice[]; selected?: string }>()
+const props = defineProps<{ title: string; options: Choice[]; selected?: string; resetLabel?: string }>()
 const emit = defineEmits<{ choose: [value: string]; close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const term = ref(''), limit = ref(60)
@@ -23,7 +23,7 @@ onBeforeUnmount(() => dialog.value?.close())
         <input v-model="term" type="search" :aria-label="`搜索${title}`" :placeholder="`搜索${title}…`" autofocus @input="limit = 60"/>
       </label>
       <div class="picker-options" :aria-label="title">
-        <button type="button" :aria-pressed="!selected" @click="emit('choose', '')">全部{{ title }}<Check v-if="!selected" :size="16"/></button>
+        <button type="button" :aria-pressed="!selected" @click="emit('choose', '')">{{ resetLabel || '全部' + title }}<Check v-if="!selected" :size="16"/></button>
         <button v-for="item in visible" :key="item.value" type="button" :aria-pressed="selected === item.value" @click="emit('choose', item.value)">
           <span>{{ item.label }}</span><Check v-if="selected === item.value" :size="16"/><small v-else-if="item.count !== undefined">{{ item.count.toLocaleString('zh-CN') }}</small>
         </button>

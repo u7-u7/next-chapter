@@ -4,7 +4,7 @@ import { localDateTime } from './format'
 
 export const milestoneKeys = Object.keys(milestoneLabels) as MilestoneKey[]
 export function applicationDraft(item: Application | null) {
-  const tracking = item?.tracking ?? emptyApplicationTracking(item?.status)
+  const { submission, hasReview, hasSubmission, ...tracking } = item?.tracking ?? emptyApplicationTracking(item?.status)
   const times = Object.fromEntries(milestoneKeys.map(key => [key, localDateTime(tracking[key])])) as Record<MilestoneKey, string>
   return {
     company: item?.company ?? '', role: item?.role ?? '', notes: item?.notes ?? '',

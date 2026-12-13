@@ -4,14 +4,16 @@ import type { RagClient } from '../rag/client.js'
 import type { RagDocument, RagHit } from '../rag/types.js'
 import type { PreparedSource, SourcePin } from './types.js'
 
-export async function documentCatalog(rag: RagClient): Promise<RagDocument[]> {
+async function selectedDocuments(rag: RagClient, ids: string[]): Promise<RagDocument[]> {
+  if (rag.selectedDocuments) return rag.selectedDocuments(ids)
+  // Compatibility with older implementations of the RAG adapter.
   const [resumes, jobs] = await Promise.all([rag.listDocuments('resume'), rag.listDocuments('job')])
-  return [...resumes, ...jobs]
+  return [...resumes, ...jobs].filter(document => ids.includes(document.id))
 }
 
 export async function prepareSources(rag: RagClient, ids: string[]): Promise<PreparedSource[]> {
   if (!ids.length) return []
-  const catalog = await documentCatalog(rag)
+  const catalog = await selectedDocuments(rag, ids)
   const sources: PreparedSource[] = []
   let length = 0
   for (const id of [...ids].sort()) {
@@ -21,7 +23,11 @@ export async function prepareSources(rag: RagClient, ids: string[]): Promise<Pre
       throw new AppError(409, 'source_not_ready', '选中的资料尚未完成解析和个人索引，请先刷新资料。')
     }
     const extracted = await rag.readText(id, document.kind)
-    if (extracted.versionId !== document.versionId) throw sourceChanged()
+    if (extracted.versionId !== document.versionId || extracted.document && (
+      extracted.document.id !== id || extracted.document.kind !== document.kind ||
+      extracted.document.versionId !== document.versionId || extracted.document.status !== 'ready' ||
+      extracted.document.policyId !== document.policyId || extracted.document.generation !== document.generation
+    )) throw sourceChanged()
     length += Array.from(extracted.text).length
     if (length > 80_000) throw new AppError(422, 'source_too_large', '本次资料较多，请减少选择后分次处理。')
     sources.push({ text: extracted.text, pin: {
@@ -35,7 +41,7 @@ export async function prepareSources(rag: RagClient, ids: string[]): Promise<Pre
 
 export async function guardSources(rag: RagClient, pins: SourcePin[]): Promise<void> {
   if (!pins.length) return
-  const documents = await documentCatalog(rag)
+  const documents = await selectedDocuments(rag, pins.map(pin => pin.id))
   for (const pin of pins) {
     const current = documents.find(document => document.id === pin.id && document.kind === pin.kind)
     if (!current || current.status !== 'ready' || current.versionId !== pin.versionId || current.policyId !== pin.policyId || current.generation !== pin.generation) throw sourceChanged()
@@ -43,6 +49,7 @@ export async function guardSources(rag: RagClient, pins: SourcePin[]): Promise<v
 }
 
 export async function searchSources(rag: RagClient, pins: SourcePin[], query: string): Promise<RagHit[]> {
+  if (!pins.length) return []
   await guardSources(rag, pins)
   const result = await rag.search(query, pins.map(pin => ({ policyId: pin.policyId, generation: pin.generation })))
   const allowed = new Map(pins.map(pin => [pin.policyId, pin]))
