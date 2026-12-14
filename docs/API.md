@@ -2,9 +2,18 @@
 
 独立 Web 与 Node.js BFF；WeKnora 仅通过服务端适配器提供认证、私有资料存储和 RAG，Pi SDK 是唯一 AI 调用层。浏览器不接触底层服务凭据或模型 Key 的旧值。
 
-所有响应直接返回 JSON 数据（不包 success/data）；错误为 `{error:{code,message}}`。除 `/api/auth/*` 外，接口均需有效的同源 HttpOnly `chapter_session` Cookie 和当前账号的 `X-User-Scope: <tenantId>:<userId>`，标记只绑定请求意图，不能替代登录。客户端 fetch 使用 `credentials: include`；未登录返回 401，空间不匹配返回 409，写请求还校验 Origin。运行端口：Web 16200，BFF 18100。
+除文件下载、日历订阅和无正文响应外，接口直接返回 JSON 数据（不包 success/data）；错误为 `{error:{code,message}}`。除 `/api/auth/*` 和下方只读订阅源外，业务接口均需有效的同源 HttpOnly `chapter_session` Cookie 和当前账号的 `X-User-Scope: <tenantId>:<userId>`，标记只绑定请求意图，不能替代登录。客户端 fetch 使用 `credentials: include`；未登录返回 401，空间不匹配返回 409，写请求还校验 Origin。运行端口：Web 16200，BFF 18100。
 
 `GET /health` 检查应用进程，`GET /ready` 额外检查 PostgreSQL 和资料服务，失败返回 503。这两个健康端点不需要登录。
+
+## 私人日历
+
+管理订阅需要正常登录和账号校验。每个账号最多保留一个有效链接。
+
+- `GET /api/calendar/subscription` 返回 `{active}`，不返回原链接。
+- `POST /api/calendar/subscription` 生成或轮换链接，返回一次 `{path}`。客户端使用本站来源拼接完整地址。
+- `DELETE /api/calendar/subscription` 撤销链接，返回 204。
+- `GET /api/calendar/feed/:token` 使用含 `.ics` 后缀的订阅地址，无需 Cookie。有效链接返回 `text/calendar`，无效或已撤销返回 404。请勿将完整地址写入日志。
 
 ## 认证
 

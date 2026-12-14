@@ -23,7 +23,8 @@ export function startCatalogSync(app: FastifyInstance) {
       const db = await opportunityDatabase()
       const recent = await db.query<{ id: string }>("SELECT id FROM job_assistant.opportunity_sources WHERE last_attempt_at > now() - $1 * interval '1 hour'", [hours])
       const due = sources.filter(id => !recent.rows.some(row => row.id === id))
-      if (due.length) await syncOpportunitySources(due, controller.signal, result => console.log('岗位自动同步', result.sourceId, result.status))
+      // Another instance may finish a source while this batch runs. Recheck when claiming each lease.
+      if (due.length) await syncOpportunitySources(due, controller.signal, result => console.log('岗位自动同步', result.sourceId, result.status), hours)
     } catch {
       if (!controller.signal.aborted) console.warn('岗位自动同步失败，请核对来源配置或稍后查看同步状态。')
     }

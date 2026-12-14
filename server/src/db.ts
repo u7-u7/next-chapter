@@ -1,9 +1,20 @@
 import pg from 'pg'
+import { liveLease } from './ai/lease.js'
 import { readFile } from 'node:fs/promises'
 import { config } from './config.js'
 import { applyOpportunityMigration } from './opportunities/migration.js'
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 8, connectionTimeoutMillis: 5000 })
 export async function initializeDatabase() {
+  // Migrations use separate transactions. Hold the startup lock on a
+  // dedicated connection, so it can never leak back into the shared pool.
+  const lock = new pg.Client({ connectionString: config.DATABASE_URL, connectionTimeoutMillis: 5000 })
+  await lock.connect()
+  try {
+    await lock.query("SELECT pg_advisory_lock(hashtextextended('job_assistant:startup',0))")
+    await migrate()
+  } finally { await lock.end() }
+}
+async function migrate() {
   // The app owns this schema only. RAG tables and migrations remain service-owned.
   await pool.query(`CREATE SCHEMA IF NOT EXISTS job_assistant;
     CREATE TABLE IF NOT EXISTS job_assistant.credentials (
@@ -55,11 +66,13 @@ export async function initializeDatabase() {
     CREATE UNIQUE INDEX IF NOT EXISTS app_approved_request ON job_assistant.approved(owner,request_key) WHERE request_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS app_sessions_owner ON job_assistant.sessions(owner,updated_at DESC);
     CREATE INDEX IF NOT EXISTS app_tasks_session ON job_assistant.tasks(owner,session_id,kind,status) WHERE session_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS app_tasks_active ON job_assistant.tasks(updated_at) WHERE status IN ('queued','running');
     CREATE INDEX IF NOT EXISTS app_tasks_owner ON job_assistant.tasks(owner,created_at DESC);
     CREATE INDEX IF NOT EXISTS app_applications_owner ON job_assistant.applications(owner,updated_at DESC);`)
   await applyOpportunityMigration(pool)
   await applyApplicationTrackingMigration()
   await pool.query(await readFile(new URL('../migrations/004_workspace.sql', import.meta.url), 'utf8'))
+  await pool.query(await readFile(new URL('../migrations/006_calendar.sql', import.meta.url), 'utf8'))
 }
 export async function applyApplicationTrackingMigration() {
   const sql = await readFile(new URL('../migrations/003_application_tracking.sql', import.meta.url), 'utf8')
@@ -69,7 +82,11 @@ export async function applyApplicationTrackingMigration() {
   })
 }
 export async function recoverInterruptedTasks() {
-  await pool.query("UPDATE job_assistant.tasks SET status='interrupted',error='服务重启中断了本次任务，请核对已有输出后重新发起。',updated_at=now() WHERE status IN ('queued','running')")
+  // Source access depends on the initiating RAG session. Never replay a
+  // model request when its submission or billing state is unknown.
+  await pool.query(`UPDATE job_assistant.tasks SET status='interrupted',
+    error='任务连接已中断，已有输出已保留。请核对后重新发起，不会自动重发。',updated_at=clock_timestamp()
+    WHERE status IN ('queued','running') AND NOT (${liveLease})`)
 }
 export function ownerId(user: { id: string; tenantId: number }) { return `${user.tenantId}:${user.id}` }
 export async function transaction<T>(work: (db: pg.PoolClient) => Promise<T>): Promise<T> {

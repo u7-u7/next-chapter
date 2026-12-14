@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CalendarSubscription from './CalendarSubscription.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from '@lucide/vue'
 import type { Application } from '../../../shared/contracts'
@@ -58,6 +59,7 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
   <section class="application-calendar" aria-label="个人求职日历">
     <header class="calendar-header"><div><h2>{{ monthTitle }}</h2><p>本月 {{ monthEvents.length }} 项安排 · 本地时间</p></div><div class="calendar-navigation"><button type="button" class="icon-button" aria-label="上一月" @click="moveMonth(-1)"><ChevronLeft :size="19"/></button><button type="button" class="button secondary small" aria-label="回到今天" @click="today">今天</button><button type="button" class="icon-button" aria-label="下一月" @click="moveMonth(1)"><ChevronRight :size="19"/></button></div></header>
     <button v-if="monthEvents.length" type="button" class="text-button" @click="exportMonth">导出本月 {{ monthEvents.length }} 项日程（.ics）</button>
+    <CalendarSubscription/>
     <p v-if="!events.length" class="notice calendar-no-dates">{{ applications.length ? '当前记录还没有填写日期。在记录里补上投递、面试或下一步时间，就会出现在这里。' : '还没有求职记录。添加一条公司和岗位，再填写想跟进的日期。' }}</p>
     <div class="calendar-desktop" data-calendar-desktop>
       <table class="calendar-month" aria-label="求职月历"><thead><tr><th v-for="day in weekdayNames" :key="day" scope="col">{{ day }}</th></tr></thead><tbody><tr v-for="(week, weekIndex) in weeks" :key="weekIndex"><td v-for="day in week" :key="day.key" :class="{ outside: !day.inMonth, selected: selectedDay === day.key, today: todayKey === day.key }"><button type="button" class="calendar-date" :data-calendar-day="day.key" :aria-label="`${dayTitle(day.key)}，${byDay.get(day.key)?.length || 0} 项安排`" :aria-pressed="selectedDay === day.key" @click="selectDay(day.key)">{{ day.date.getDate() }}<span v-if="day.key === todayKey">今天</span></button><div class="calendar-cell-events"><button v-for="event in (byDay.get(day.key) || []).slice(0, 3)" :key="event.id" type="button" class="calendar-event" :class="event.kind" :data-calendar-event="event.id" :aria-label="eventLabel(event)" :title="eventLabel(event)" @click="emit('open', event.application)"><span class="calendar-event-kind">{{ event.label }} · {{ eventTime(event) }}</span><span class="calendar-event-title">{{ event.application.company }} · {{ event.application.role }}</span></button><button v-if="(byDay.get(day.key)?.length || 0) > 3" type="button" class="calendar-more" :aria-label="`查看${dayTitle(day.key)}全部${byDay.get(day.key)?.length}项安排`" @click="selectDay(day.key)">还有 {{ (byDay.get(day.key)?.length || 0) - 3 }} 项 · 查看全部</button></div></td></tr></tbody></table>

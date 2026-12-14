@@ -296,9 +296,12 @@ export class OpportunityStore {
     invalidatePublicMetadata(this.database)
   }
 
-  async claimSource(id: string): Promise<string | false> {
+  async claimSource(id: string, minimumHours = 0): Promise<string | false> {
     const token = randomUUID()
-    const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET sync_token=$2,lease_until=now()+interval '10 minutes',status='syncing',last_attempt_at=now(),last_error=NULL,updated_at=now() WHERE id=$1 AND (lease_until IS NULL OR lease_until<=now()) RETURNING id`, [id, token])
+    const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET sync_token=$2,lease_until=now()+interval '10 minutes',status='syncing',last_attempt_at=now(),last_error=NULL,updated_at=now()
+      WHERE id=$1 AND (lease_until IS NULL OR lease_until<=now())
+        AND ($3::integer=0 OR last_attempt_at IS NULL OR last_attempt_at<=now()-$3::integer * interval '1 hour')
+      RETURNING id`, [id, token, minimumHours])
     if (result.rowCount) invalidatePublicMetadata(this.database)
     return result.rowCount ? token : false
   }

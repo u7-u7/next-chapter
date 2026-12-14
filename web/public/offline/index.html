@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>离线经历 · 下一程</title>
+  <style>
+    *{box-sizing:border-box}body{margin:auto;max-width:46rem;padding:clamp(16px,5vw,48px);font:16px/1.6 system-ui;color:#23382d;background:#faf9f5}
+    section,form{padding:20px;border:1px solid #dadfd9;border-radius:16px;background:white;margin:16px 0}
+    a,small{color:#34694f}h1{margin:12px 0;font-size:28px}p{color:#52635b;overflow-wrap:anywhere}#status{color:#804814}
+    label{display:block;font-weight:500}input,textarea,select,button{border:1px solid #cdd8cf;border-radius:8px;font:inherit;padding:9px 12px}
+    input,textarea,select{width:100%;margin:6px 0 12px;color:inherit;resize:vertical}button{cursor:pointer;color:inherit;background:#fff;margin:4px 0}
+    button.primary{color:white;background:#225b47}button:disabled{opacity:.55}fieldset{border:none;margin:0;padding:0;min-width:0}
+    header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  </style>
+  <script type="module" src="./editor.js"></script>
+</head>
+<body>
+  <header><a href="/materials?tab=library">← 下一程 · 在线素材库</a><button id="lock" hidden>锁定</button></header>
+  <h1>离线经历</h1>
+  <p id="status" role="status">正在检查此浏览器的离线副本…</p>
+  <fieldset id="controls" disabled>
+    <form id="access" autocomplete="off" hidden>
+      <p id="intro"></p>
+      <label>本机口令（至少 12 个字符）<input type="password" id="secret" autocomplete="new-password" minlength="12" required></label>
+      <label id="repeat">再次输入口令<input type="password" id="confirmation" autocomplete="new-password"></label>
+      <button class="primary" id="unlock"></button>
+      <p>仅在私人设备启用。离线口令独立于登录密码，忘记后无法找回。清除站点数据或浏览器回收存储会丢失未同步修改。</p>
+    </form>
+    <div id="workspace" hidden>
+      <small>请收藏本页，断网后用同一浏览器打开。恢复连接后，登录原账号再手动同步。</small>
+      <section>
+        <label>本机经历<select id="records"></select></label>
+        <button id="add">新增经历</button>
+        <button id="refresh">从线上刷新</button>
+        <button id="sync" class="primary">同步修改</button>
+      </section>
+      <form id="editor" autocomplete="off" hidden>
+        <label>项目名称<input name="title" required maxlength="120"></label>
+        <label>背景与目标<textarea name="background" maxlength="2000"></textarea></label>
+        <label>我的职责<textarea name="responsibility" maxlength="2000"></textarea></label>
+        <label>遇到的困难<textarea name="challenge" maxlength="2000"></textarea></label>
+        <label>我采取的行动<textarea name="action" maxlength="2000"></textarea></label>
+        <label>可验证的成果<textarea name="outcome" maxlength="2000"></textarea></label>
+        <label>技术与能力标签<input name="skills" maxlength="300"></label>
+        <button class="primary">加密保存到本机</button>
+        <button id="copy" type="button">将本机修改另存为新经历</button>
+      </form>
+    </div>
+    <button id="clear" hidden>清除此浏览器的离线副本</button>
+  </fieldset>
+</body>
+</html>

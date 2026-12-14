@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ChatMessage, Preferences, Task, RagHit as PublicHit } from '../../../shared/contracts.js'
 import type { RagHit } from '../rag/types.js'
+import { liveLease } from './lease.js'
 import { pool, transaction } from '../db.js'
 import { canReviewInterview } from '../workspace-history.js'
 import { AppError, notFound } from '../errors.js'
@@ -80,8 +81,8 @@ export async function createTask(owner: string, input: TaskInput, preferences: P
       const message: ChatMessage = { role: 'user', content: input.message, createdAt: new Date().toISOString() }
       await db.query('UPDATE job_assistant.sessions SET messages=$3,updated_at=now() WHERE owner=$1 AND id=$2', [owner, sessionId, JSON.stringify([...session.messages, message])])
     }
-    const task = (await db.query<TaskRow>(`INSERT INTO job_assistant.tasks(id,owner,request_key,kind,session_id,provider_id,credential_revision,status,input)
-      VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8) RETURNING *`, [randomUUID(), owner, input.idempotencyKey, input.kind, sessionId, preferences.providerId, credentialRevision, JSON.stringify(input)])).rows[0]!
+    const task = (await db.query<TaskRow>(`INSERT INTO job_assistant.tasks(id,owner,request_key,kind,session_id,provider_id,credential_revision,status,input,updated_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,clock_timestamp()) RETURNING *`, [randomUUID(), owner, input.idempotencyKey, input.kind, sessionId, preferences.providerId, credentialRevision, JSON.stringify(input)])).rows[0]!
     return { task, history, inserted: true }
   })
 }
@@ -124,8 +125,15 @@ async function guardCredential(db: PoolClient, owner: string, provider: string, 
 }
 
 export async function claimTask(task: TaskRow): Promise<boolean> {
-  const result = await pool.query("UPDATE job_assistant.tasks SET status='running',updated_at=now() WHERE owner=$1 AND id=$2 AND status='queued'", [task.owner, task.id])
+  const result = await pool.query(`UPDATE job_assistant.tasks SET status='running',updated_at=clock_timestamp()
+    WHERE owner=$1 AND id=$2 AND status='queued' AND ${liveLease}`, [task.owner, task.id])
   return result.rowCount === 1
+}
+
+export async function renewTask(task: TaskRow): Promise<void> {
+  const result = await pool.query(`UPDATE job_assistant.tasks SET updated_at=clock_timestamp()
+    WHERE owner=$1 AND id=$2 AND status='running' AND ${liveLease}`, [task.owner, task.id])
+  if (!result.rowCount) throw new AppError(409, 'task_cancelled', '本次任务已停止。')
 }
 
 export async function saveProgress(task: TaskRow, progress: AgentProgress): Promise<void> {
@@ -133,8 +141,8 @@ export async function saveProgress(task: TaskRow, progress: AgentProgress): Prom
     const preference = (await db.query<{ allow_ai: boolean }>('SELECT allow_ai FROM job_assistant.preferences WHERE owner=$1 FOR UPDATE', [task.owner])).rows[0]
     if (!preference?.allow_ai) throw new AppError(409, 'permission_changed', 'AI 资料发送许可已关闭，本次任务已停止。')
     await guardCredential(db, task.owner, task.provider_id, task.credential_revision)
-    const result = await db.query(`UPDATE job_assistant.tasks SET output=$3,citations=$4,usage=$5,updated_at=now()
-      WHERE owner=$1 AND id=$2 AND status='running'`, [task.owner, task.id, progress.output, JSON.stringify(progress.citations), progress.usage ? JSON.stringify(progress.usage) : null])
+    const result = await db.query(`UPDATE job_assistant.tasks SET output=$3,citations=$4,usage=$5,updated_at=clock_timestamp()
+      WHERE owner=$1 AND id=$2 AND status='running' AND ${liveLease}`, [task.owner, task.id, progress.output, JSON.stringify(progress.citations), progress.usage ? JSON.stringify(progress.usage) : null])
     if (!result.rowCount) throw new AppError(409, 'task_cancelled', '本次任务已停止。')
   })
 }
@@ -142,8 +150,9 @@ export async function saveProgress(task: TaskRow, progress: AgentProgress): Prom
 export async function finishTask(task: TaskRow, outcome: AgentOutcome): Promise<void> {
   await transaction(async db => {
     const preference = (await db.query<{ allow_ai: boolean }>('SELECT allow_ai FROM job_assistant.preferences WHERE owner=$1 FOR UPDATE', [task.owner])).rows[0]
-    const current = (await db.query<TaskRow>('SELECT * FROM job_assistant.tasks WHERE owner=$1 AND id=$2 FOR UPDATE', [task.owner, task.id])).rows[0]
+    const current = (await db.query<TaskRow>(`SELECT * FROM job_assistant.tasks WHERE owner=$1 AND id=$2 AND ${liveLease} FOR UPDATE`, [task.owner, task.id])).rows[0]
     if (!current || !['queued', 'running'].includes(current.status)) return
+    if (current.status !== 'running' && outcome.status === 'succeeded') return
     if (outcome.status !== 'succeeded') {
       await db.query("UPDATE job_assistant.tasks SET status=$3,error=$4,usage=$5,updated_at=now() WHERE owner=$1 AND id=$2 AND status IN ('queued','running')", [task.owner, task.id, outcome.status, outcome.error, JSON.stringify(outcome.usage)])
       return

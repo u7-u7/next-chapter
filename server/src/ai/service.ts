@@ -1,6 +1,7 @@
 import { AppError } from '../errors.js'
 import { randomUUID } from 'node:crypto'
-import { pool } from '../db.js'
+import { heartbeatMs, recoveryMs, repeat } from './lease.js'
+import { pool, recoverInterruptedTasks } from '../db.js'
 import { describeProvider, getPreferences, reserveRequest, resolveCredential, resolveProviderModel } from '../settings.js'
 import type { Task } from '../../../shared/contracts.js'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
@@ -8,13 +9,16 @@ import type { AiActor, AiInput, PreviewInput, AgentOutcome, TaskRow } from './ty
 import { guardSources, prepareSources, searchSources } from './sources.js'
 import { previewInput } from './model-input.js'
 import { runAgent } from './runtime.js'
-import { assertReplay, cancelTask, claimTask, createTask, findRequest, finishTask, loadTask, previewHistory, saveProgress, taskView } from './repository.js'
+import { assertReplay, cancelTask, claimTask, createTask, findRequest, finishTask, loadTask, previewHistory, renewTask, saveProgress, taskView } from './repository.js'
 
 interface ActiveRun { owner: string; provider: string; controller: AbortController }
 export class AiService {
   private readonly active = new Map<string, ActiveRun>()
   private readonly owned = new Set<Promise<unknown>>()
   private closing = false
+  private readonly stopRecovery = repeat(recoveryMs, recoverInterruptedTasks, () => {
+    console.error('AI task recovery failed', { code: 'ai_recovery_failed' })
+  })
 
   async preview(actor: AiActor, input: PreviewInput) {
     this.assertOpen()
@@ -90,7 +94,7 @@ export class AiService {
   async close(): Promise<void> {
     this.closing = true
     for (const run of this.active.values()) run.controller.abort(new AppError(503, 'service_shutdown', '服务正在重启，本次任务已中断。请核对已有输出后重新发起。'))
-    await Promise.allSettled([...this.owned])
+    await Promise.allSettled([...this.owned, this.stopRecovery()])
   }
 
   private assertOpen(): void {
@@ -107,9 +111,13 @@ export class AiService {
   }
 
   private async execute(actor: AiActor, task: TaskRow, history: AgentMessage[], sources: Awaited<ReturnType<typeof prepareSources>>, controller: AbortController): Promise<void> {
+    let stopHeartbeat: ReturnType<typeof repeat> | undefined
     try {
       controller.signal.throwIfAborted()
       if (!await claimTask(task)) return
+      stopHeartbeat = repeat(heartbeatMs, () => renewTask(task), () => {
+        controller.abort(new AppError(503, 'service_shutdown', '任务已停止或无法确认连接，请核对已有输出。'))
+      })
       controller.signal.throwIfAborted()
       const selected = await resolveProviderModel(actor.owner, task.provider_id, task.input.modelId, task.credential_revision)
       selected.apiKey = ''
@@ -120,7 +128,11 @@ export class AiService {
         history, sources, controller, initialCitations: citations,
         maskContacts: task.input.maskContacts, sourceMode: task.input.sourceMode,
         credential: () => resolveCredential(actor.owner, task.provider_id, task.credential_revision),
-        reserve: () => reserveRequest(actor.owner),
+        reserve: async () => {
+          // A different replica may have cancelled this task since the last heartbeat.
+          await renewTask(task)
+          await reserveRequest(actor.owner)
+        },
         guard: async () => {
           await guardSources(actor.rag, pins)
           if (!(await getPreferences(actor.owner)).allowAi) throw new AppError(409, 'permission_changed', 'AI 资料发送许可已关闭，本次任务已停止。')
@@ -133,6 +145,7 @@ export class AiService {
     } catch (error) {
       await finishTask(task, failedOutcome(error))
     } finally {
+      await stopHeartbeat?.()
       this.active.delete(task.id)
     }
   }

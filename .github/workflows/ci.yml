@@ -25,6 +25,10 @@ jobs:
       - run: npm test
         env:
           PDF_VALIDATION_PYTHON: python
+      - name: Verify concurrent startup and task recovery on isolated PostgreSQL
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          node --import tsx --test server/test/multi-instance.integration.ts
       - run: python scripts/start-rag.py --help
       - name: Validate the single-clone local stack
         run: |

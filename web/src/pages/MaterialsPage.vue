@@ -105,6 +105,7 @@ function prepare(path:string) {
     <p v-if="error" role="alert" class="error">{{ error }}</p><p v-if="feedback" role="status" class="success">{{ feedback }}</p>
     <section v-show="tab==='library'" class="library">
       <div class="card"><div class="card-heading"><h2>我的经历</h2><button class="button small" :disabled="saving" @click="edit()"><Plus :size="16"/>添加经历</button></div>
+        <a class="text-button" href="/offline/index.html" target="_blank" rel="noopener">离线查看与编辑 ↗</a>
         <p v-if="!items.length">把一次遇到的困难、采取的行动和可核实的成果写下来。以后可以反复用在简历和面试中。</p>
         <button v-for="item in items" :key="item.id" class="item" :disabled="saving" @click="edit(item)"><strong>{{ item.title }}</strong><small>{{ item.skills || item.responsibility || '继续补充' }}</small></button>
       </div>

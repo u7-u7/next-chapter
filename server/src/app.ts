@@ -10,6 +10,7 @@ import type { User } from '../../shared/contracts.js'
 import { createCustomProvider, updateCustomProvider, deleteCustomProvider, discoverProviderModels, getSettings, putCredential, putPreferences } from './settings.js'
 import { providerDefinitionSchema } from './provider-config.js'
 import { activityCounts, approve, deleteApplication, getApplication, getApproved, getSession, listApplications, listApproved, listSessions, saveApplication, applicationInputSchema } from './store.js'
+import { calendarFeedRoute, registerCalendarRoutes } from './calendar.js'
 import { registerTemplateDraftRoutes } from './template-drafts.js'
 import { registerDocumentVersionRoutes } from './document-version-routes.js'
 import { listTaskHistory, listSessionHistory, deleteSession } from './workspace-history.js'
@@ -70,7 +71,7 @@ export async function createApp() {
   app.addHook('preHandler', async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff')
     const route = request.routeOptions.url ?? ''
-    if (!route.startsWith('/api/') || route.startsWith('/api/auth/')) return
+    if (!route.startsWith('/api/') || route.startsWith('/api/auth/') || route === calendarFeedRoute) return
     const token = request.cookies.chapter_session
     if (!token) throw new AppError(401, 'login_required', '请先登录。')
     request.actor = await currentActor(token)
@@ -165,6 +166,7 @@ export async function createApp() {
     const { expectedRevision, ...body } = preferenceSchema.parse(request.body)
     return putPreferences(actor(request).owner, expectedRevision, body)
   })
+  registerCalendarRoutes(app, actor)
   registerPdfPreview(app, actor)
   registerCatalogRoutes(app, actor)
   registerWorkspaceRoutes(app, actor)
