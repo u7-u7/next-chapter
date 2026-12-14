@@ -1,4 +1,5 @@
 import { fields, parseProfile } from './profile.js'
+import { siteFor } from './sites.js'
 import { currentForm } from './form.js'
 
 const element = id => document.getElementById(id)
@@ -22,6 +23,7 @@ function reset(message = '', keep = false) {
   pending = undefined
   if (!keep) data.value = ''
   trust.checked = false
+  element('notify').checked = false
   rows.replaceChildren()
   element('review').hidden = true
   element('source').hidden = false
@@ -37,8 +39,8 @@ async function start() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     const url = new URL(tab.url)
     if (url.protocol !== 'https:' || url.username || url.password || !tab.id) throw new Error()
-    page = { tabId: tab.id, url: tab.url, origin: url.origin }
-    element('site').textContent = page.origin
+    page = { tabId: tab.id, url: tab.url, origin: url.origin, site: siteFor(tab.url) }
+    element('site').textContent = page.origin + (page.site ? ' · ' + page.site.name : '')
     data.disabled = false
     trust.disabled = false
     data.focus()
@@ -53,7 +55,7 @@ async function run(request, args, documentId) {
   if (generation !== request || !tab.active || tab.url !== url || tab.pendingUrl) throw new Error()
   const target = documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [0] }
   const [frame] = await chrome.scripting.executeScript({
-    target, world: 'ISOLATED', func: currentForm, args: [{ ...args, fields, origin }],
+    target, world: 'ISOLATED', func: currentForm, args: [{ ...args, fields, origin, site: page.site?.id || '' }],
   })
   if (frame?.frameId !== 0 || !frame.documentId || !frame.result) throw new Error()
   return frame
@@ -87,6 +89,7 @@ preview.addEventListener('click', async () => {
       show('没有匹配到可见且为空的普通字段。请检查字段标签、表单类型或页面位置。')
       return
     }
+    element('reactive').hidden = !page.site
     pending = { token, documentId, choices }
     element('source').hidden = true
     element('review').hidden = false
@@ -102,12 +105,13 @@ fill.addEventListener('click', async () => {
   const { token, documentId, choices } = pending
   const selected = choices.filter(row => row.input.checked).map(({ id, value }) => ({ id, value }))
   if (!selected.length) return
+  const notify = !!page.site && element('notify').checked
   reset()
   const request = generation
   data.disabled = true; trust.disabled = true
   show('正在核对已选字段…')
   try {
-    const { result } = await run(request, { token, selected }, documentId)
+    const { result } = await run(request, { token, selected, notify }, documentId)
     if (request === generation) show(`已填写 ${result.count} 项，跳过 ${selected.length - result.count} 项。请回到网页检查，助手未提交。`)
   } catch {
     if (request === generation) show('页面已变化或预览已过期。请检查网页后重新预览。')

@@ -92,13 +92,16 @@ def run():
     assert anon.request("/api/auth/register", {**credentials, "email": secrets.token_hex(8) + "@example.test", "name": user["name"]}, expected=409)["error"]["code"] == "username_taken"
     assert anon.request("/api/auth/register", {**credentials, "name": "昵称" + secrets.token_hex(5)}, expected=409)["error"]["code"] == "email_registered"
     original = sample_docx("合成简历。负责 quickstart 数据检索与质量评估。原始版本标记 oldversion。")
-    job = session.request("/api/jobs", {"title": "验收岗位", "company": "示例企业", "text": "负责 quickstart 关键词检索、数据质量分析以及交付验证。原始岗位 oldversion。"})
+    job = session.request("/api/jobs", {"title": "验收岗位", "company": "示例企业", "text": "负责 Kubernetes 和 quickstart 关键词检索、数据质量分析以及交付验证。原始岗位 oldversion。"})
+    for mode in ("vector", "hybrid"):
+        result = session.request("/api/rag/search", {"query": "K8s", "mode": mode, "documentIds": [job["id"]]})
+        assert result["mode"] == mode and any("Kubernetes" in hit["text"] for hit in result["hits"]), mode
     resume = upload(session, original)
     frozen = []
     for doc in [job, resume]:
         path, kind = document_path(doc), doc["kind"]
         assert doc["status"] == "ready", (kind, doc["status"])
-        assert session.request("/api/rag/search", {"query": "quickstart", "documentIds": [doc["id"]]})["hits"], kind
+        assert session.request("/api/rag/search", {"query": "quickstart", "mode": "keyword", "documentIds": [doc["id"]]})["hits"], kind
         versions = session.request(path + "/versions?kind=" + kind)["versions"]
         assert len(versions) == 1 and versions[0]["isCurrent"], kind
         first = versions[0]

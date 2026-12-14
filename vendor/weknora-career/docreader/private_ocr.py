@@ -8,6 +8,7 @@ from pathlib import Path
 from unicodedata import category
 
 from pypdfium2 import PdfDocument, PdfPage
+from pypdfium2.raw import FPDFText_HasUnicodeMapError
 
 MAX_SCANNED_PAGES = 8
 MAX_PAGE_EDGE = 1800
@@ -28,6 +29,29 @@ class UnreadableScan(Exception):
 
 class TooManyScans(Exception):
     """The document needs more raster pages than one worker can process."""
+
+
+def needs_font_ocr(page: PdfPage, text: str) -> bool:
+    """Detect systematic mapping failures, without guessing the source language.
+
+    A few icon-font bullets or logos do not warrant replacing a native page.
+    Count each signal separately: a broken mapping may also produce U+FFFD.
+    """
+    visible = sum(not ch.isspace() for ch in text)
+    threshold = max(4, math.ceil(visible * 0.02))
+    damaged = sum(ch == "\ufffd" or (ch not in "\t\n\r" and category(ch) in ("Cc", "Co", "Cs"))
+                  for ch in text)
+    if damaged >= threshold:
+        return True
+    # PDFium may return ordinary-looking code points for unmapped glyphs.
+    with closing(page.get_textpage()) as layer:
+        errors = 0
+        for index in range(layer.count_chars()):
+            if FPDFText_HasUnicodeMapError(layer, index) == 1:
+                errors += 1
+                if errors >= threshold:
+                    return True
+    return False
 
 
 def model_params() -> dict:

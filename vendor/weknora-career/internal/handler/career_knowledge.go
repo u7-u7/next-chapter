@@ -98,7 +98,20 @@ func (h *CareerKnowledgeHandler) Search(c *gin.Context) {
 			return
 		}
 	}
+	// Older servers ignore this header and return keyword hits without an echo.
+	const modeHeader = "X-Career-Search-Mode"
+	in.Mode = c.GetHeader(modeHeader)
+	if in.Mode == "" {
+		in.Mode = "keyword"
+	}
+	if in.Mode != "keyword" && in.Mode != "vector" && in.Mode != "hybrid" {
+		knowledgeReply(c, 0, nil, types.ErrCareerNativeInvalid)
+		return
+	}
 	v, e := h.service.Search(c.Request.Context(), in)
+	if e == nil {
+		c.Header(modeHeader, in.Mode)
+	}
 	knowledgeReply(c, 200, v, e)
 }
 func knowledgeReply(c *gin.Context, status int, v any, e error) {

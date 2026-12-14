@@ -29,6 +29,7 @@ type CareerNativeIndexPublication struct {
 }
 
 type CareerNativeIndexSearch struct {
+	Mode       string
 	Selections []CareerNativeSourceSelection
 	Query      string
 	TopK       int

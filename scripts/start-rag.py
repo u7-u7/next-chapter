@@ -36,6 +36,7 @@ VOLUME = "career-assistant-rag-postgres-data"
 IMAGE = "paradedb/paradedb:v0.25.11-pg17"
 READER_PORT = 15060
 COMPATIBLE_READER_SHA256 = {
+    "c0ca39d5886eaf13899ca8e799da28b056819faec5d6829783177e6e2b403532",  # Bundled reader with per-page font recovery.
     "cbefcd1f404f5ed3236cdcee43b3407d7a14b223a23ee94d4a7d3cd5dd479698",  # Earlier explicit developer source.
     "b4d436751b516e2fe86d6c4e76786f0242f5e51edca554c6a1af5a6018b465de",  # Bundled main snapshot + recorded macOS compatibility fix.
 }
@@ -116,14 +117,19 @@ def listening(port):
 
 def prepare_environment(config):
     path = config.state / "runtime.env"
+    default_ocr = "true" if config.source == BUNDLED_SOURCE.resolve() else "false"
     result = values(path)
     if result:
         required = ("DB_USER", "DB_NAME", "DB_PASSWORD", "DB_HOST", "DB_PORT", "REDIS_ADDR", "REDIS_PASSWORD",
                     "SERVER_HOST", "SERVER_PORT", "CAREER_PRIVATE_DOCREADER_ADDR", "CAREER_PRIVATE_DOCREADER_TOKEN")
         if any(not result.get(key) for key in required):
             raise RuntimeError("Existing runtime.env is incomplete; it was not overwritten")
+        # Older native installations may already point to an external reader.
+        if result["CAREER_PRIVATE_DOCREADER_ADDR"] == f"http://127.0.0.1:{READER_PORT}":
+            result.setdefault("CAREER_PRIVATE_DOCREADER_OCR", default_ocr)
         return result
     result = {
+        "CAREER_PRIVATE_DOCREADER_OCR": default_ocr,
         "DB_DRIVER": "postgres", "DB_HOST": "127.0.0.1", "DB_PORT": "65442",
         "DB_USER": "career_rag", "DB_NAME": "career_rag", "DB_PASSWORD": secrets.token_hex(24),
         "RETRIEVE_DRIVER": "postgres", "REDIS_ADDR": "127.0.0.1:6402",
@@ -387,7 +393,8 @@ def reader_ready(runtime):
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()).open(request, timeout=2) as response:
             result = json.load(response)
-            return response.status == 200 and result == {"service": "career-private-docreader/v2", "ready": True}
+            version = "v3" if runtime.get("CAREER_PRIVATE_DOCREADER_OCR") == "true" else "v2"
+            return response.status == 200 and result == {"service": f"career-private-docreader/{version}", "ready": True}
     except (OSError, ValueError):
         return False
 
@@ -407,7 +414,8 @@ def start_reader(config, runtime):
     if not python.is_file():
         raise RuntimeError("Prepare the backend docreader virtual environment first, or set RAG_READER_PYTHON; see docs/RAG_SETUP.md")
     environment = {key: value for key, value in os.environ.items() if key in ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ", "SYSTEMROOT")}
-    environment.update(CAREER_PRIVATE_DOCREADER_TOKEN=runtime["CAREER_PRIVATE_DOCREADER_TOKEN"], PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1")
+    environment.update(CAREER_PRIVATE_DOCREADER_OCR=runtime.get("CAREER_PRIVATE_DOCREADER_OCR", "false"),
+                       CAREER_PRIVATE_DOCREADER_TOKEN=runtime["CAREER_PRIVATE_DOCREADER_TOKEN"], PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1")
     log = os.open(config.state / "reader.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(log, "ab") as output:
         process = subprocess.Popen([str(python), str(config.source / "docreader/private_service.py"), "--host", "127.0.0.1", "--port", str(READER_PORT)], cwd=config.source, env=environment, stdout=output, stderr=output, start_new_session=True)

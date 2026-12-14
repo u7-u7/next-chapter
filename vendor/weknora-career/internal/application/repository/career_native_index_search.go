@@ -2,10 +2,12 @@ package repository
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
+	"github.com/Tencent/WeKnora/internal/infrastructure/careersparse"
 	"github.com/Tencent/WeKnora/internal/infrastructure/careerstructure"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
@@ -14,6 +16,9 @@ import (
 
 func (r *careerNativeIndexRepository) Search(ctx context.Context, in types.CareerNativeIndexSearch) ([]types.CareerNativeIndexHit, error) {
 	if len(in.Selections) == 0 || len(in.Selections) > types.CareerNativePrivateMaxSelection || strings.TrimSpace(in.Query) == "" || len(in.Query) > 4096 || !utf8.ValidString(in.Query) || strings.ContainsRune(in.Query, 0) || in.TopK < 1 || in.TopK > 20 {
+		return nil, types.ErrCareerNativeInvalid
+	}
+	if in.Mode != "" && in.Mode != "keyword" && in.Mode != "vector" && in.Mode != "hybrid" {
 		return nil, types.ErrCareerNativeInvalid
 	}
 	scope, e := types.CareerScopeFromContext(ctx)
@@ -25,13 +30,27 @@ func (r *careerNativeIndexRepository) Search(ctx context.Context, in types.Caree
 		if e := tx.Exec("SET LOCAL statement_timeout='4s'; SET LOCAL lock_timeout='1s'").Error; e != nil {
 			return e
 		}
-		c, e := nativeIndexSearchCorpus(tx, scope, views)
+		var ranker *sparseRanker
+		if in.Mode == "vector" || in.Mode == "hybrid" {
+			ranker = &sparseRanker{query: careersparse.Encode(in.Query)}
+		}
+		c, e := verifiedSearchCorpus(tx, scope, views, ranker)
 		if e != nil {
 			return e
 		}
-		matches, e := postgres.SearchCareerOwnerKeywords(tx, scope, views, c.ID, in.Query, in.TopK)
-		if e != nil {
-			return e
+		var matches []postgres.PrivateKeywordMatch
+		if in.Mode != "vector" {
+			limit := in.TopK
+			if in.Mode == "hybrid" {
+				limit = 20
+			}
+			matches, e = postgres.SearchCareerOwnerKeywords(tx, scope, views, c.ID, in.Query, limit)
+			if e != nil {
+				return e
+			}
+		}
+		if ranker != nil {
+			matches = ranker.results(matches, in.Mode == "hybrid", in.TopK)
 		}
 		hits, e = nativeIndexCitations(views, matches)
 		return e
@@ -43,6 +62,10 @@ func (r *careerNativeIndexRepository) Search(ctx context.Context, in types.Caree
 }
 
 func nativeIndexSearchCorpus(tx *gorm.DB, s types.CareerScope, views []types.CareerNativeAuthorizedSource) (*nativeIndexCorpus, error) {
+	return verifiedSearchCorpus(tx, s, views, nil)
+}
+
+func verifiedSearchCorpus(tx *gorm.DB, s types.CareerScope, views []types.CareerNativeAuthorizedSource, ranker *sparseRanker) (*nativeIndexCorpus, error) {
 	var c nativeIndexCorpus
 	if e := documentScope(tx, s).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&c).Error; e != nil {
 		return nil, structureNotFound(e)
@@ -81,6 +104,14 @@ func nativeIndexSearchCorpus(tx *gorm.DB, s types.CareerScope, views []types.Car
 		if _, e = nativeIndexReplay(tx, s, v, p, chunks); e != nil {
 			return nil, e
 		}
+		if ranker != nil {
+			for _, chunk := range chunks {
+				if err := tx.Statement.Context.Err(); err != nil {
+					return nil, err
+				}
+				ranker.add(chunk)
+			}
+		}
 	}
 	return &c, nil
 }
@@ -112,4 +143,46 @@ func nativeIndexCitations(views []types.CareerNativeAuthorizedSource, matches []
 		}
 	}
 	return result, nil
+}
+
+// Only score chunks that have passed nativeIndexReplay under the source lock.
+// Keep at most 20 candidates in memory, even for a large authorized selection.
+type sparseRanker struct {
+	query      careersparse.Vector
+	candidates []postgres.PrivateKeywordMatch
+}
+
+func (r *sparseRanker) add(c nativeIndexChunk) {
+	score := r.query.Cosine(careersparse.Encode(c.Content))
+	if score <= 0 {
+		return
+	}
+	candidate := postgres.PrivateKeywordMatch{PolicyID: c.PolicyID, Generation: c.PolicyGeneration, Start: int64(c.SpanStart), End: int64(c.SpanEnd), Quote: c.Content, Score: score}
+	pos := sort.Search(len(r.candidates), func(i int) bool {
+		other := r.candidates[i]
+		if score != other.Score {
+			return score > other.Score
+		}
+		if c.PolicyID != other.PolicyID {
+			return c.PolicyID < other.PolicyID
+		}
+		return candidate.Start < other.Start
+	})
+	if pos >= 20 {
+		return
+	}
+	if len(r.candidates) < 20 {
+		r.candidates = append(r.candidates, postgres.PrivateKeywordMatch{})
+	}
+	copy(r.candidates[pos+1:], r.candidates[pos:])
+	r.candidates[pos] = candidate
+}
+
+func (r *sparseRanker) results(keywords []postgres.PrivateKeywordMatch, hybrid bool, k int) []postgres.PrivateKeywordMatch {
+	ranked := vectorFuse(r.candidates, keywords, hybrid, k)
+	out := make([]postgres.PrivateKeywordMatch, len(ranked))
+	for i := range ranked {
+		out[i] = ranked[i].match
+	}
+	return out
 }

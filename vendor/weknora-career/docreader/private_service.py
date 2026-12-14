@@ -176,9 +176,11 @@ def worker(kind, local_pdf_ocr=False):
         validate(content, kind)
         if local_pdf_ocr and kind == "pdf":
             from docreader.parser import PDFParser
-            from docreader.private_ocr import TooManyScans, UnreadableScan, transcribe_pages
+            from docreader.private_ocr import TooManyScans, UnreadableScan, needs_font_ocr, transcribe_pages
             try:
-                result = PDFParser(file_name="source.pdf").parse_with_scanned_text(content, transcribe_pages)
+                result = PDFParser(file_name="source.pdf").parse_with_scanned_text(
+                    content, transcribe_pages, needs_font_ocr=needs_font_ocr
+                )
             except TooManyScans:
                 raise Rejected("resource_limit") from None
             except UnreadableScan:

@@ -238,10 +238,10 @@ export async function createApp() {
     return reply.status(204).send()
   })
   app.post('/api/rag/search', async request => {
-    const body = z.object({ query: z.string().trim().min(1).max(1000), documentIds: z.array(z.uuid()).max(10000).optional() }).strict().parse(request.body)
+    const body = z.object({ query: z.string().trim().min(1).max(1000), mode: z.enum(['keyword', 'vector', 'hybrid']).optional(), documentIds: z.array(z.uuid()).max(10000).optional() }).strict().parse(request.body)
     const { owner, rag } = actor(request)
     const excluded = body.documentIds ? undefined : await archiveIds(owner)
-    return rag.searchDocuments(body.query, body.documentIds, excluded)
+    return rag.searchDocuments(body.query, body.documentIds, excluded, body.mode ?? 'hybrid')
   })
   app.get('/api/sessions', async request => ({ sessions: await listSessions(actor(request).owner, z.enum(['chat', 'interview']).optional().parse(query(request).kind)) }))
   app.get('/api/sessions/history', request => {

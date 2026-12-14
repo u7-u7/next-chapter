@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type {
   RagDocument, RagDocumentKind, RagDocumentText, RagHit, RagJobInput,
-  RagSearchResult, RagSelection, RagSession, RagUser, RagVersionWrite,
+  RagSearchMode, RagSearchResult, RagSelection, RagSession, RagUser, RagVersionWrite,
 } from './types.js'
 import type { DocumentVersion, DocumentExtraction } from '../../../shared/document-versions.js'
 import { correctedTextDocx } from './manual-docx.js'
@@ -12,6 +12,7 @@ type RequestOptions = {
   json?: unknown
   form?: FormData
   anonymous?: boolean
+  searchMode?: RagSearchMode
 }
 interface DocumentState { document: RagDocument; text?: string; extractionRunId?: string; failure?: RagError }
 const activeExtractions = new Set(['queued', 'running'])
@@ -90,7 +91,8 @@ function normalizeDocument(record: NativeObject, sources: NativeObject[]): RagDo
 function extractionFailure(run: NativeObject): RagError {
   const code = run.error ? text(object(run.error).code) : ''
   const messages: Record<string, string> = {
-    needs_ocr: '文件包含需要识别的图片文字，当前尚未启用 OCR。请上传文字版 PDF 或 DOCX。',
+    needs_ocr: '当前解析器无法完成 OCR，请上传清晰的扫描件或文字版 PDF 或 DOCX。',
+    ocr_unreadable: '本机 OCR 未识别出可靠文字，请上传更清晰的扫描件或文字版 PDF 或 DOCX。',
     invalid_file: '文件无法解析，请重新导出 PDF 或 DOCX 后上传。',
     empty_document: '文件中没有可提取的文字，请上传文字版 PDF 或 DOCX。',
     resource_limit: '文件超过了解析处理限制，请减少页数或重新导出后上传。',
@@ -130,6 +132,7 @@ export class RagClient {
     if (!options.anonymous && !this.token) throw new RagError('请先登录。', 401, 'login_required')
     const headers: Record<string, string> = {}
     if (!options.anonymous) headers.Authorization = `Bearer ${this.token}`
+    if (options.searchMode) headers['X-Career-Search-Mode'] = options.searchMode
     if (options.json !== undefined) headers['Content-Type'] = 'application/json'
     try {
       return await fetch(`${this.baseUrl}/api/v1${path}`, {
@@ -144,7 +147,10 @@ export class RagClient {
   }
 
   private async request(path: string, options: RequestOptions = {}): Promise<NativeObject> {
-    const response = await this.send(path, options)
+    return this.parseResponse(path, await this.send(path, options))
+  }
+
+  private async parseResponse(path: string, response: Response): Promise<NativeObject> {
     let payload: NativeObject
     try { payload = object(await response.json()) }
     catch (cause) {
@@ -235,20 +241,24 @@ export class RagClient {
     return (await this.selection(ids)).documents
   }
 
-  async searchDocuments(query: string, ids?: string[], excluded?: Set<string>): Promise<RagSearchResult> {
+  async searchDocuments(query: string, ids?: string[], excluded?: Set<string>, mode: RagSearchMode = 'hybrid'): Promise<RagSearchResult> {
     const { documents, sources } = await this.selection(ids, excluded)
     const selected = documents.filter(d => d.status === 'ready' && d.policyId && d.generation)
     if (ids && selected.length !== documents.length) throw new RagError('选中资料未就绪，请刷新。', 409, 'source_not_ready')
     const selections = selected.map(d => ({ policyId: d.policyId!, generation: d.generation! }))
     const unique = new Map<string,RagHit>()
+    let actual: RagSearchMode | undefined
     for (let i = 0; i < selections.length; i += 20) {
-      const result = await this.search(query, selections.slice(i,i+20), sources, 20)
+      const result = await this.search(query, selections.slice(i,i+20), sources, 20, mode)
+      // A rolling upgrade could route batches to different scoring engines.
+      if (actual && result.mode !== actual) throw new RagError('检索服务正在更新，请稍后重新检索。', 503, 'search_mode_changed')
+      actual = result.mode
       for (const hit of result.hits) {
         const previous = unique.get(hit.id)
         if (!previous || previous.score < hit.score) unique.set(hit.id,hit)
       }
     }
-    return { query, selections, hits: [...unique.values()].sort((a,b) => b.score-a.score || a.id.localeCompare(b.id)).slice(0,20) }
+    return { mode: actual ?? mode, query, selections, hits: [...unique.values()].sort((a,b) => b.score-a.score || a.id.localeCompare(b.id)).slice(0,20) }
   }
 
   async listDocuments(kind: RagDocumentKind): Promise<RagDocument[]> {
@@ -628,8 +638,8 @@ export class RagClient {
     await this.request(`${collection(kind)}/${encodeURIComponent(id)}?expected_revision=${number(record.revision)}`, { method: 'DELETE' })
   }
 
-  async search(query: string, selections: RagSelection[] = [], snapshot?: NativeObject[], topK = 8): Promise<RagSearchResult> {
-    if (!selections.length) return { query, selections: [], hits: [] }
+  async search(query: string, selections: RagSelection[] = [], snapshot?: NativeObject[], topK = 8, mode: RagSearchMode = 'hybrid'): Promise<RagSearchResult> {
+    if (!selections.length) return { mode, query, selections: [], hits: [] }
     if (selections.length > 20 || !query.trim()) throw new RagError('请选择至多 20 份资料并填写检索内容。', 422, 'invalid_search')
     const sources = snapshot ?? await this.sources()
     const byPolicy = new Map(sources.map(source => [text(source.policy_id), source]))
@@ -642,10 +652,15 @@ export class RagClient {
       const runId = basis ? text(basis.extraction_run_id) : ''
       if (runId) await this.outputText(runId)
     }
-    const response = await this.request('/career/knowledge/search', { json: {
+    const path = '/career/knowledge/search'
+    const response = await this.send(path, { searchMode: mode, json: {
       query, top_k: topK, selections: selections.map(s => ({ policy_id: s.policyId, generation: s.generation })),
     } })
-    const hits = rows(response.data).map(hit => normalizeHit(hit, byPolicy))
+    const payload = await this.parseResponse(path, response)
+    // Older Career servers ignore the mode header and always perform keyword search.
+    const actual = response.headers.get('X-Career-Search-Mode') ?? 'keyword'
+    if (actual !== mode && actual !== 'keyword') throw new RagError('检索模式与请求不一致，请稍后重试。', 502, 'invalid_search_mode')
+    const hits = rows(payload.data).map(hit => normalizeHit(hit, byPolicy))
     for (const hit of hits) {
       const basis = object(byPolicy.get(hit.source.policyId)?.source)
       if (!selections.some(s => s.policyId === hit.source.policyId && s.generation === hit.source.generation) ||
@@ -653,7 +668,7 @@ export class RagClient {
         throw new RagError('引用与所选资料版本不一致，请刷新。',409,'stale_search_selection')
       }
     }
-    return { query, selections, hits }
+    return { mode: actual, query, selections, hits }
   }
 }
 

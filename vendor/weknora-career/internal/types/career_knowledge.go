@@ -39,6 +39,7 @@ type CareerKnowledgeSearchSelection struct {
 	Generation int64  `json:"generation"`
 }
 type CareerKnowledgeSearch struct {
+	Mode       string                           `json:"-"`
 	Selections []CareerKnowledgeSearchSelection `json:"selections"`
 	Query      string                           `json:"query"`
 	TopK       int                              `json:"top_k"`

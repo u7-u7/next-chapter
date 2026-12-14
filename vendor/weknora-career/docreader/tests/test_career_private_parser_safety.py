@@ -1,4 +1,5 @@
 """Focused privacy regressions; no real user data or network/model service."""
+import io
 import logging
 import os
 import tempfile
@@ -6,6 +7,52 @@ import unittest
 from unittest.mock import patch
 
 from docreader.parser.docx_parser import Docx, DocxParser, LineData
+
+
+class PrivateOCRTest(unittest.TestCase):
+    def test_mixed_native_bad_font_and_scan(self):
+        """Keep page 1, OCR a broken ToUnicode on page 2 and an image-only page 3."""
+        import pypdfium2 as pdfium
+        from pypdf import PdfReader, PdfWriter
+        from docreader.private_service import State
+        from docreader.tests.test_pdf_embedded_images import _pdf_from_objects
+        from docreader.tests.test_source_locator_pdf import pdf_fixture
+
+        def stream(data):
+            return b"<< /Length %d >>\nstream\n" % len(data) + data + b"\nendstream"
+
+        damaged = _pdf_from_objects([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 380 140] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+            stream(b"BT /F1 28 Tf 60 70 Td (Career Data Analyst) Tj ET"),
+            stream(b"begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+                   b"1 beginbfrange\n<21> <7E> <E001>\nendbfrange\nendcmap"),
+        ])
+        with pdfium.PdfDocument(damaged) as pdf:
+            page = pdf[0]
+            self.assertNotIn("Career", page.get_textpage().get_text_range())
+            image = page.render(scale=2).to_pil().convert("RGB")
+            scan = io.BytesIO()
+            image.save(scan, format="PDF", resolution=144)
+        writer = PdfWriter()
+        native = pdf_fixture([{"lines": [("SYNTHETIC native 12345", 60, 700)]}])
+        for source in (native, damaged, scan.getvalue()):
+            writer.append_pages_from_reader(PdfReader(io.BytesIO(source)))
+        output = io.BytesIO()
+        writer.write(output)
+        with tempfile.TemporaryDirectory() as directory:
+            state = State("synthetic", directory, local_pdf_ocr=True)
+            result = state.run("mixed", "pdf", output.getvalue())
+        self.assertNotIn("code", result)
+        self.assertEqual(result["Metadata"]["ocr_page_count"], "2")
+        self.assertTrue(result["MarkdownContent"].startswith("SYNTHETIC native 12345"))
+        self.assertEqual(result["MarkdownContent"].count("Career Data Analyst"), 2)
+        partial = [block["Locator"]["page"] for block in result["SourceBlocks"]
+                   if block["Locator"].get("partial")]
+        self.assertEqual(partial, [2, 3])
 
 
 class CareerPrivateParserSafetyTest(unittest.TestCase):

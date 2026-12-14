@@ -34,7 +34,7 @@ from docreader.parser.source_locator import PageGeometry, page_blocks
 from docreader.parser.stream import ParsedDocumentStream, StreamedImage
 
 if TYPE_CHECKING:
-    from pypdfium2 import PdfDocument
+    from pypdfium2 import PdfDocument, PdfPage
 
 logger = logging.getLogger(__name__)
 
@@ -2301,18 +2301,20 @@ class PDFParser(BaseParser):
         return document
 
     def parse_with_scanned_text(
-        self, content: bytes, transcribe: Callable[["PdfDocument", list[int]], dict[int, str]]
+        self, content: bytes, transcribe: Callable[["PdfDocument", list[int]], dict[int, str]],
+        *, needs_font_ocr: Callable[["PdfPage", str], bool] | None = None,
     ) -> Document:
         """Keep native pages and replace scanned placeholders with page-local text."""
         with _PDFIUM_LOCK:
             document, _ = self._route_locked(
-                content, include_scanned_images=False, transcribe=transcribe
+                content, include_scanned_images=False, transcribe=transcribe, needs_font_ocr=needs_font_ocr
             )
         return document
 
     def _route_locked(
         self, content: bytes, *, include_scanned_images: bool = True,
         transcribe: Callable[["PdfDocument", list[int]], dict[int, str]] | None = None,
+        needs_font_ocr: Callable[["PdfPage", str], bool] | None = None,
     ) -> tuple[Document, list[int]]:
         import pypdfium2 as pdfium
         import pypdfium2.raw as pdfium_r
@@ -2339,6 +2341,8 @@ class PDFParser(BaseParser):
                     plain = _extract_page_text(page)
                     ratio = _page_image_area_ratio(page, pdfium_r)
                     cls = _classify_page(ratio, len(plain.strip()))
+                    if cls == "text" and needs_font_ocr is not None and needs_font_ocr(page, plain):
+                        cls = "scanned"
                     # Layout reconstruction only pays off (and is only spent) on
                     # native text pages; scanned pages are rendered, not read.
                     if cls == "text" and LAYOUT_ORDERING:

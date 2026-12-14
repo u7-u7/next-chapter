@@ -7,14 +7,76 @@
   "license": "Retained LICENSE, THIRD_PARTY_NOTICES.md and licenses/ govern their corresponding source and assets. No relicensing.",
   "modifications": [
     {
+      "path": "docreader/parser/pdf_parser.py",
+      "originalSha256": "6835c04a8eed43a013552f84cdf30ab3f46abe67a89d8c5f9c019d7a73ebc2b6",
+      "sha256": "a90dc206d662ca89bb454bda028abe204d14ac8986145b67d02c85e91ffed074",
+      "reason": "Local OCR fallback for damaged PDF text and scans."
+    },
+    {
+      "path": "docreader/private_ocr.py",
+      "originalSha256": "7e1f27fea5143c32d83a1a3cea9dd5f10dfefa9f14aeeff854b558ef69ca8cfa",
+      "sha256": "09f3820b5b78c5cf6c1a6d3ce25d943b4ad744e1fd2e17c5bcb4baebab683de6",
+      "reason": "Local OCR fallback for damaged PDF text and scans."
+    },
+    {
       "path": "docreader/private_service.py",
       "originalSha256": "d186c0a50a58f19269cf1e24717881444b4afbcc1bcc1a856f075484a8c62cd3",
-      "sha256": "b4d436751b516e2fe86d6c4e76786f0242f5e51edca554c6a1af5a6018b465de",
-      "patch": "NEXT_CHAPTER_PATCHES/reader-macos.patch",
-      "reason": "Retain all committed main behavior and parser limits; apply Linux-only RLIMIT_AS for macOS compatibility."
+      "sha256": "c0ca39d5886eaf13899ca8e799da28b056819faec5d6829783177e6e2b403532",
+      "macOSPatch": "NEXT_CHAPTER_PATCHES/reader-macos.patch",
+      "beforeOCR": "b4d436751b516e2fe86d6c4e76786f0242f5e51edca554c6a1af5a6018b465de",
+      "reason": "Local OCR fallback for damaged PDF text and scans."
+    },
+    {
+      "path": "docreader/tests/test_career_private_parser_safety.py",
+      "originalSha256": "b932270d9343e07f9055b1f8730c3926cd58e0046fdce9e9c13193af2bb83f8b",
+      "sha256": "d64b4c23e7cb8018d4d35d2f6728dea95052918ee55007ca0269dbc957284463",
+      "reason": "Local OCR fallback for damaged PDF text and scans."
+    },
+    {
+      "path": "internal/application/repository/career_native_index_search.go",
+      "originalSha256": "adbc911dd64f4b1e570203620ebe1e721db154268ce5bb0431a279ddbdb86147",
+      "sha256": "82f7a1c55f6605e5a0d22f75d0ac97bb8b14b4d75326f195ba3f92b89919ae21",
+      "reason": "Authorized sparse vector search and hybrid rank fusion."
+    },
+    {
+      "path": "internal/application/service/career_knowledge.go",
+      "originalSha256": "8ce8bf7d199f6d2c6cf2017d6367bd9aa1b92e5777306c4a91e94f6f98ebdf3c",
+      "sha256": "8dd75a9c54f774c1eef5744019cd4514bf7113c9b23def70f07854c6fcfddd0c",
+      "reason": "Authorized sparse vector search and hybrid rank fusion."
+    },
+    {
+      "path": "internal/handler/career_knowledge.go",
+      "originalSha256": "1aa3d417be9217216a0348e0b11e4f18c8aac6a6fd23c1caca80b95547c12b47",
+      "sha256": "26bcacef75acfcc38e675249c0d1318720aaf261dfe577d61fe3e8f2a00d9d06",
+      "reason": "Authorized sparse vector search and hybrid rank fusion."
+    },
+    {
+      "path": "internal/infrastructure/careersparse/vector.go",
+      "originalSha256": null,
+      "sha256": "5d6481ffe2da8002380a449d2827012dfe232b8072e331dcd586933883a17ba5",
+      "reason": "Authorized sparse vector search and hybrid rank fusion."
+    },
+    {
+      "path": "internal/infrastructure/careersparse/vector_test.go",
+      "originalSha256": null,
+      "sha256": "154a495121077348b464ecb04d36b8f9d482fcde8dc86282089b6de0cc33af2b",
+      "reason": "Authorized sparse vector search and hybrid rank fusion."
+    },
+    {
+      "path": "internal/types/career_knowledge.go",
+      "originalSha256": "ff12c74e837d0704e5afc2fa552950d9f0bc40132b9883e4cbd9ce0a8ee386f6",
+      "sha256": "be1b9e3a5ee489242aa55df2e437a8237c229e49d8b259ef3c10a7c24028d474",
+      "reason": "Authorized sparse vector search and hybrid rank fusion."
+    },
+    {
+      "path": "internal/types/career_native_index.go",
+      "originalSha256": "26266f23873f0f8f58e21538f5405bae6bfec0994a6b800f7e63c2e79c871efa",
+      "sha256": "fc93b5e193d584e642bbd03c4257e3d42dbc1a8c05e291ed3df83a68cc142fff",
+      "reason": "Authorized sparse vector search and hybrid rank fusion."
     }
   ],
   "omissions": [],
   "sourceTree": "285eda468a7bacfdebbc9c96b79868333000174f",
-  "trackedFileCount": 7371
+  "trackedFileCount": 7371,
+  "localPatchBase": "9e74b6bcef3a8b2a84cd643700cfadf3758a77ba"
 }

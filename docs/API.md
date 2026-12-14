@@ -50,7 +50,7 @@
 - GET /api/documents/:id?kind=resume|job → `RagDocument`。
 - GET /api/documents/:id/text?kind=resume|job → `{document,text,versionId}`。
 - DELETE /api/documents/:id?kind=resume|job 提交最新 `{digest}`，资料或关联变化时返回 409，重新读取影响后再确认。成功返回 204。
-- POST /api/rag/search `{query,documentIds?:string[]}` → `{query,selections,hits:RagHit[]}`。最多 10,000 个编号，服务端每 20 份一组，合并保留前 20 条。省略编号时搜索未归档的就绪资料。
+- POST /api/rag/search `{query,documentIds?:string[],mode?}` → `{query,selections,hits:RagHit[],mode}`。支持 `keyword`、`vector` 和默认的 `hybrid`，返回实际模式。旧版后端回退到关键词，详见[检索说明](SEARCH.md)。最多 10,000 个编号，服务端每 20 份一组，合并保留前 20 条。省略编号时搜索未归档的就绪资料。
 
 以下接口都带 `?kind=resume` 或 `?kind=job`。
 

@@ -175,5 +175,5 @@ func (s *careerKnowledgeService) Search(ctx context.Context, in types.CareerKnow
 	if e := s.ready(ctx); e != nil {
 		return nil, e
 	}
-	return s.index.Search(ctx, types.CareerNativeIndexSearch{Selections: selections, Query: in.Query, TopK: in.TopK})
+	return s.index.Search(ctx, types.CareerNativeIndexSearch{Mode: in.Mode, Selections: selections, Query: in.Query, TopK: in.TopK})
 }

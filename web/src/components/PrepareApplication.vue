@@ -29,7 +29,7 @@ async function copy() {
   <div class="prepare">
     <button type="button" class="text-button" :aria-expanded="expanded" @click="toggle"><ClipboardCopy :size="15"/>{{expanded?'收起并清空':'准备网申字段'}}</button>
     <section v-if="expanded">
-      <p>仅识别带标签的字段，如「姓名：林晓」。只复制你勾选的内容。请先核实候选值，缺失项可以手填。本页不会联系招聘方，剪贴板内容可能同步到其他设备。</p>
+      <p>仅识别带标签的字段，如「姓名：林晓」。只复制你勾选的内容。请先核实候选值，缺失项可以手填。若网站分开询问姓和名，请分别填写「姓氏」和「名字」（不含姓）。本页不会联系招聘方，剪贴板内容可能同步到其他设备。</p>
       <div class="fields">
         <label v-for="field in fields" :key="field.label">
           <span><input type="checkbox" v-model="field.selected" :disabled="copying" :aria-label="'复制'+field.label"/>{{field.label}}</span>
@@ -40,7 +40,7 @@ async function copy() {
         <button type="button" class="button small" :disabled="!preview || copying || !!invalid.length" @click="copy">复制已选字段</button>
         <button type="button" class="text-button" :disabled="copying" @click="toggle">取消</button>
       </div>
-      <p v-if="invalid.length" class="error" role="alert">{{invalid.join('、')}}格式不正确或为空，请修改或取消勾选。毕业时间请填写年-月，工作年限填写数字。</p>
+      <p v-if="invalid.length" class="error" role="alert">{{invalid.join('、')}}格式不正确或为空，请修改或取消勾选。毕业时间请填写年-月，工作年限填写数字。主页请使用不带查询参数的 HTTPS 个人链接。</p>
       <p role="status">{{ result }}</p>
       <pre v-if="preview">{{ preview }}</pre>
       <small>在 Chrome 或 Edge 中使用「下一程」网申扩展可填入空白字段。核对无误后再自行提交。收起只清空本页选项，不会清除系统剪贴板。</small>

@@ -101,7 +101,7 @@ UV_PYTHON_DOWNLOADS=never uv sync \
   --python /absolute/path/to/python3.12
 ```
 
-macOS 的 vendor reader 已包含具名兼容修改：只有 Linux 设置 `RLIMIT_AS`，CORE、CPU、文件大小、wall-clock 和输入/输出限制保留。main 新增的 OCR 形参与逻辑保留，默认 v2 路径不自动启用 OCR。精确原/后 SHA 与补丁位于 vendor 的 snapshot 记录及 `NEXT_CHAPTER_PATCHES/reader-macos.patch`。
+macOS 的 vendor reader 已包含具名兼容修改：只有 Linux 设置 `RLIMIT_AS`，CORE、CPU、文件大小、wall-clock 和输入/输出限制保留。内置 reader 与 RAG 默认一起启用 [v3 本地 OCR](OCR.md)。已有配置显式选用 false 时继续使用 v2。外接源码或外部服务请确认两侧 CAREER_PRIVATE_DOCREADER_OCR 一致。升级时先排空解析请求，再停旧版 reader 和 RAG 并一同重启。启动器会保留正在运行的旧进程。来源与修改摘要见 vendor 的快照清单。
 
 启动器只识别已验证的本地 macOS reader 修订，不再修改 vendor 或用户指定的外部工作树。外部 reader 未兼容时明确停止，要求人工核对修复或接入兼容的 Linux RAG/reader；健康的外部 reader 不会被本地版本检查替换。
 

@@ -45,11 +45,13 @@ WORKDIR /app
 COPY --from=build /app/docreader/ /app/docreader/
 COPY LICENSE THIRD_PARTY_NOTICES.md /app/
 COPY licenses/ /app/licenses/
-ENV HOME=/home/reader PATH=/app/docreader/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 CAREER_PRIVATE_DOCREADER_OCR=false \
+ENV HOME=/home/reader PATH=/app/docreader/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 CAREER_PRIVATE_DOCREADER_OCR=true \
     OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
-RUN python -m docreader.private_service --worker health
 USER reader
+# Prove that the bundled weights can run without a download, under the worker's
+# normal restrictions. The test builds a synthetic PDF in memory.
+RUN --network=none python -m unittest docreader.tests.test_career_private_parser_safety.PrivateOCRTest
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
-    CMD python -c "import json,os,urllib.request; q=urllib.request.Request('http://127.0.0.1:15060/health',headers={'Authorization':'Bearer '+os.environ['CAREER_PRIVATE_DOCREADER_TOKEN']}); r=json.load(urllib.request.urlopen(q,timeout=3)); assert r=={'service':'career-private-docreader/v2','ready':True}"
+    CMD python -c "import json,os,urllib.request; q=urllib.request.Request('http://127.0.0.1:15060/health',headers={'Authorization':'Bearer '+os.environ['CAREER_PRIVATE_DOCREADER_TOKEN']}); r=json.load(urllib.request.urlopen(q,timeout=3)); assert r=={'service':'career-private-docreader/v3' if os.environ['CAREER_PRIVATE_DOCREADER_OCR']=='true' else 'career-private-docreader/v2','ready':True}"
 ENTRYPOINT ["python", "-m", "docreader.private_service"]
 CMD ["--host", "127.0.0.1", "--port", "15060"]

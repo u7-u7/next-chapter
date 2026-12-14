@@ -50,7 +50,9 @@ export interface RagHit {
   }
 }
 
+export type RagSearchMode = 'keyword' | 'vector' | 'hybrid'
 export interface RagSearchResult {
+  mode: RagSearchMode
   query: string
   selections: RagSelection[]
   hits: RagHit[]

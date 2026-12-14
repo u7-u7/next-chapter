@@ -60,6 +60,7 @@ services:
       CAREER_NATIVE_INDEX_ENABLED: "true"
       CAREER_PRIVATE_DOCREADER_ADDR: http://127.0.0.1:15060
       CAREER_PRIVATE_DOCREADER_TRANSPORT: httpv1
+      CAREER_PRIVATE_DOCREADER_OCR: "true"
       CAREER_PRIVATE_DOCREADER_TOKEN: ${NC_LOCAL_READER_TOKEN:?Use scripts/local.py up}
       WEKNORA_SANDBOX_MODE: disabled
       WEKNORA_SANDBOX_DOCKER_ENABLED: "false"
@@ -99,6 +100,7 @@ services:
     depends_on:
       rag: {condition: service_started, restart: true}
     environment:
+      CAREER_PRIVATE_DOCREADER_OCR: "true"
       CAREER_PRIVATE_DOCREADER_TOKEN: ${NC_LOCAL_READER_TOKEN:?Use scripts/local.py up}
     read_only: true
     tmpfs:
@@ -114,7 +116,7 @@ services:
           import http.client,json,os;
           c=http.client.HTTPConnection('127.0.0.1',15060,timeout=3);
           c.request('GET','/health',headers={'Authorization':'Bearer '+os.environ['CAREER_PRIVATE_DOCREADER_TOKEN']});
-          r=c.getresponse(); assert r.status==200 and json.load(r)=={'service':'career-private-docreader/v2','ready':True}
+          r=c.getresponse(); assert r.status==200 and json.load(r)=={'service':'career-private-docreader/v3','ready':True}
       interval: 5s
       timeout: 4s
       start_period: 30s

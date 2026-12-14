@@ -26,7 +26,16 @@ flowchart LR
 | AI | [任务调度](../server/src/ai/service.ts)、[持久化](../server/src/ai/repository.ts)、[租约](../server/src/ai/lease.ts) | 任务状态、进度与会话，模型请求沿用授权和额度检查 |
 | 岗位同步 | [调度](../server/src/opportunities/schedule.ts)、[来源领取](../server/src/opportunities/store.ts) | 公共岗位快照，私人投递记录独立保存 |
 
-## 三条数据路径
+## 解析、检索和面试
+
+| 模块 | 入口 | 数据流 |
+| --- | --- | --- |
+| [解析](OCR.md) | reader 的 PDF 分页器、离线 OCR 工作进程 | 逐页保留可读原文，识别扫描和损坏字体，返回带页码的文字 |
+| [检索](SEARCH.md) | Career 私有索引仓储、Node 适配器 | 授权和版本校验后才计算向量，融合结果继续核验引用 |
+| 模拟面试 | [录制与识别](../web/src/lib/interviewMedia.ts)、[语音视频面板](../web/src/components/VoicePractice.vue)、[会话](../web/src/pages/ConversationPage.vue) | 设备访问限定在浏览器，只有定稿文字进入回答框，沿用逐轮预览和确认 |
+| [网申](FORMS.md) | 扩展的站点规则、字段预览和填写器 | 只向确认的页面传输勾选字段，提交由用户完成 |
+
+## 日历、离线经历与任务恢复
 
 ### 日历改期
 

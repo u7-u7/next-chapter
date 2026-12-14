@@ -29,7 +29,13 @@ const hasMessages = computed(() => !!session.value?.messages.length)
 const taskAlreadyInMessages = computed(() => !!task.value?.output && session.value?.messages.some(item => item.role === 'assistant' && item.content === task.value?.output))
 const selectedNames = computed(() => selectedIds.value.map(id => documents.value.find(item => item.id === id)?.title || '已关联的资料'))
 const reviewMode = ref(false), stage = ref('项目深挖'), difficulty = ref('循序渐进')
-const latestQuestion = computed(()=>session.value?.messages.slice().reverse().find(item=>item.role==='assistant')?.content ?? '')
+const interviewTurns = computed(() => session.value?.messages.filter(item => item.role === 'assistant') ?? [])
+const latestQuestion = computed(() => interviewTurns.value.at(-1)?.content ?? '')
+const mediaSession = ref(0)
+watch(sessionId, (id, previous) => {
+  // Keep the user's settings when the first question creates a session.
+  if (previous || (id && !task.value)) mediaSession.value++
+})
 function dictate(text:string) {
   if(message.value.length+text.length<=12000) message.value+=text
   else error.value='回答已达到字数上限，请精简后继续听写。'
@@ -197,7 +203,7 @@ onMounted(load); onUnmounted(() => { alive = false; controller?.abort(); session
             </div>
             <p v-if="reviewMode" class="notice">{{ reviewRequest }} 未发送的草稿会保留。</p>
             <template v-else>
-              <VoicePractice v-if="isInterview" :key="sessionId" :disabled="unavailable" :question="latestQuestion" @transcript="dictate"/>
+              <VoicePractice v-if="isInterview" :key="mediaSession" :disabled="unavailable" :question="latestQuestion" :turn="interviewTurns.length" @transcript="dictate"/>
               <label class="sr-only" for="conversation-message">{{ isInterview ? '你的回答或练习要求' : '你想聊的问题' }}</label>
               <textarea id="conversation-message" ref="textarea" v-model="message" rows="4" :disabled="unavailable" maxlength="12000"
                 :placeholder="isInterview ? hasMessages ? '慢慢来，把你的回答写在这里…' : '选填：你想练习的方向、岗位，或特别想被追问的项目…' : '把你想准备的问题写在这里…'"
@@ -216,7 +222,7 @@ onMounted(load); onUnmounted(() => { alive = false; controller?.abort(); session
               <span class="fine-print">AI 也会出错，经历与建议请自己确认。</span>
               <button class="button" :disabled="unavailable || !connected || !consent || !requestText">
                 <LoaderCircle v-if="locked" class="spin" :size="15"/><Send v-else :size="15"/>
-                {{ locked ? '正在生成' : reviewMode ? '发送复盘要求' : isInterview && !hasMessages ? '开始文字面试' : '发送' }}
+                {{ locked ? '正在生成' : reviewMode ? '发送复盘要求' : isInterview && !hasMessages ? '开始模拟面试' : '发送' }}
               </button>
             </div>
           </form></section>
