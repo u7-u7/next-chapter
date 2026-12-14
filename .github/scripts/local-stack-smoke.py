@@ -161,12 +161,22 @@ def run():
         assert bool(session.request("/api/documents?kind=job&archived=1")["documents"]) is archived
     job_preview = session.request(job_path + "/impact?kind=job")
     record = session.request("/api/applications", {
-        "company": "示例企业", "role": "验收岗位", "status": "applied",
+        "company": "示例企业", "role": "验收岗位", "status": "applied", "nextAt": "2020-12-02T00:00:00Z",
         "tracking": {"jdDocumentId": current_job["id"], "progress": "applied", "appliedAt": "2026-12-01T06:00:00Z"},
         "submission": {"jobVersionId": current_job["versionId"], "source": {"kind": "draft", "id": draft_id, "revision": 1}},
     })
     application_path = "/api/applications/" + record["id"]
     stranger.request(application_path, expected=404)
+    inbox = session.request("/api/notifications")
+    notice = inbox["items"][0]
+    assert notice["kind"] == "followup" and not notice["read"] and record["id"] in notice["href"]
+    assert not stranger.request("/api/notifications")["items"]
+    for _ in range(2):
+        session.request("/api/notifications/read", {"ids": [notice["id"]]}, expected=204)
+    assert session.request("/api/notifications")["items"][0]["read"]
+    session.request("/api/notifications/settings", {**inbox["settings"], "followup": False}, method="PUT", expected=204)
+    assert not session.request("/api/notifications")["items"]
+    print("PASS: scoped reminders, read receipts and opt-out", flush=True)
     session.request(job_path + "?kind=job", {"digest": job_preview["digest"]}, method="DELETE", expected=409)
     session.request(application_path, {"expectedRevision": 2}, method="DELETE", expected=409)
     assert session.request("/ready")["ready"]

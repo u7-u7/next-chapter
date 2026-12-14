@@ -46,9 +46,9 @@ test('streamed CSV handles quoted multiline Chinese, validates bytes/hash/rows a
 test('new large channels have explicit source budgets without increasing the existing source limit', () => {
   assert.equal(sourceMaxBytes, 80 * 1024 * 1024)
   assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/jd/jobs.csv')), sourceMaxBytes)
-  assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/moka/jobs.csv')), 128 * 1024 * 1024)
+  assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/moka/jobs.csv')), 144 * 1024 * 1024)
   assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/beisen/jobs.csv')), 384 * 1024 * 1024)
-  assert.equal(stapplyPolicies.beisen.maxRows, 220_000)
+  assert.equal(stapplyPolicies.beisen.maxRows, 240_000)
   assert.throws(() => validateSourceUrl('https://storage.stapply.ai/jobs/v1/all.csv'))
   assert.throws(() => validateSourceUrl('https://storage.stapply.ai/jobs/v1/not-registered/jobs.csv'))
 })

@@ -26,6 +26,13 @@ flowchart LR
 | AI | [任务调度](../server/src/ai/service.ts)、[持久化](../server/src/ai/repository.ts)、[租约](../server/src/ai/lease.ts) | 任务状态、进度与会话，模型请求沿用授权和额度检查 |
 | 岗位同步 | [调度](../server/src/opportunities/schedule.ts)、[来源领取](../server/src/opportunities/store.ts) | 公共岗位快照，私人投递记录独立保存 |
 
+## 从岗位发现到主动提醒
+
+- **来源**由[注册表](../server/src/opportunities/sources.ts)统一管理。[来源策略](../server/src/opportunities/source-policy.ts)限定网络目标和下载预算。适配器只生成标准快照，原有同步器负责租约、原子写入和缺失状态。新增渠道无需改动推荐或提醒。
+- **推荐**通过[目录查询](../server/src/opportunities/store.ts)按公开筛选条件取候选，由[本地排序](../server/src/opportunities/recommendations.ts)解释匹配并合并跨来源重复项。简历和岗位段落仅在用户主动进入助手并确认后才会发给模型。[推荐说明](RECOMMEND.md)
+- **提醒**读取本人订阅、收藏和管理表，共用日历的阶段规则。提醒在读取时重新计算，改期和关闭无需同步另一张日程表。[迁移 007](../server/migrations/007_notifications.sql) 在原业务库保存偏好与已读标识、加密的设备订阅。无新的数据库或常驻进程。
+- **推送**由 API 实例分批领取到期设备，使用 PostgreSQL 行锁和领取编号协调并发。每台设备合并发送新提醒，记住最近发送的标识，失败退避，404 或 410 时移除订阅。若服务在推送成功后、记录结果前退出，重试可能重复送达。浏览器按固定标签合并通知。[设备边界](NOTICES.md)
+
 ## 解析、检索和面试
 
 | 模块 | 入口 | 数据流 |

@@ -4,6 +4,7 @@ import { createApp } from './app.js'
 import staticFiles from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { startNotifications } from './notifications/push.js'
 import { startCatalogSync } from './opportunities/schedule.js'
 await initializeDatabase()
 const app = await createApp()
@@ -16,6 +17,7 @@ if (existsSync(webRoot)) {
 }
 await recoverInterruptedTasks()
 startCatalogSync(app)
+startNotifications(app)
 await app.listen({ host: config.HOST, port: config.PORT })
 console.log(`Next Chapter API ready at http://127.0.0.1:${config.PORT}`)
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { void app.close() })

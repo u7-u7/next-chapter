@@ -49,14 +49,15 @@ export class CatalogWatchStore {
     if (!result.rowCount) throw notFound()
   }
 
-  async read(owner: string): Promise<CatalogWatchlist> {
+  async read(owner: string, changes?: Map<string, string>): Promise<CatalogWatchlist> {
     const { rows } = await this.db.query<{ id: string; criteria: unknown; subscribed: boolean; seen_at: string }>(
       `SELECT id,criteria,subscribed,to_char(seen_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS seen_at
        FROM job_assistant.opportunity_searches WHERE owner=$1 ORDER BY created_at DESC LIMIT 10`, [owner])
-    const summary = await this.db.query<{ checked_at: string; updates: string }>(`SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS checked_at,count(*) AS updates
+    const summary = await this.db.query<{ checked_at: string; updates: string; latest: string }>(`SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS checked_at,count(*) AS updates,max(o.updated_at)::text AS latest
       FROM job_assistant.opportunity_favorites f JOIN job_assistant.opportunities o ON o.id=f.opportunity_id
       WHERE f.owner=$1 AND ${chinaScopeSql()} AND f.seen_revision<o.revision`, [owner])
     const checkedAt = summary.rows[0]!.checked_at
+    if (summary.rows[0]?.latest) changes?.set('favorites', summary.rows[0].latest)
     const searches: CatalogSearch[] = []
     for (const row of rows) {
       const criteria = searchCriteria.parse(row.criteria), seenAt = row.seen_at
@@ -64,8 +65,9 @@ export class CatalogWatchStore {
       if (row.subscribed) {
         // Restrict to the delta first. No joins with private bookmarks, documents or other owners.
         const where = catalogWhere({ ...criteria, changedSince: seenAt, page: 1, pageSize: 1 })
-        const count = await this.db.query<{ total: string }>(`SELECT count(*) AS total FROM job_assistant.opportunities o ${where.sql} AND o.updated_at<=$1`, [checkedAt, ...where.values])
+        const count = await this.db.query<{ total: string; latest: string }>(`SELECT count(*) AS total,max(o.updated_at)::text AS latest FROM job_assistant.opportunities o ${where.sql} AND o.updated_at<=$1`, [checkedAt, ...where.values])
         updates = Number(count.rows[0]?.total ?? 0)
+        if (count.rows[0]?.latest) changes?.set(row.id, count.rows[0].latest)
       }
       searches.push({ id: row.id, criteria, subscribed: row.subscribed, seenAt, updates })
     }

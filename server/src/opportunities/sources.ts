@@ -9,6 +9,7 @@ import { sourceHttp, sourceJson, validateSourceUrl, type SourceHttp } from './so
 import type { NormalizedOpportunity, OpportunitySnapshot, OpportunitySourceDefinition } from './types.js'
 import { verifiedSourceFile } from './source-cache.js'
 import { stapplyPolicies, type StapplySlice } from './source-policy.js'
+import { employerSources } from './source-employers.js'
 import { mokaCompanyNames } from './moka-companies.js'
 
 export const stapplyManifestUrl = 'https://storage.stapply.ai/jobs/v1/manifest.json'
@@ -131,5 +132,8 @@ export const opportunitySources: OpportunitySourceDefinition[] = [
   { id: 'stapply-moka', name: '开放快照 · Moka 招聘', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('moka', signal) },
   { id: 'stapply-beisen', name: '开放快照 · 北森招聘', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('beisen', signal) },
   { id: 'stapply-wintalent', name: '开放快照 · 用友大易（Hotjob）', homepage: 'https://data.stapply.ai', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('wintalent', signal) },
+  { id: 'stapply-apple', name: '开放快照 · Apple', homepage: 'https://jobs.apple.com', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('apple', signal) },
+  { id: 'stapply-google', name: '开放快照 · Google', homepage: 'https://www.google.com/about/careers/applications/jobs/results/', kind: 'open-data', license: openDataLicense, fetch: signal => fetchStapplySlice('google', signal) },
+  ...employerSources,
   { id: 'tencent', name: '腾讯官方招聘', homepage: 'https://careers.tencent.com', kind: 'official', license: '腾讯官方公开招聘接口；岗位说明与投递以原站为准，未声明开放数据许可。', fetch: signal => fetchTencent(signal) },
 ]

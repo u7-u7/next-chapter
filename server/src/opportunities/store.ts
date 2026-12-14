@@ -4,7 +4,8 @@ import { z } from 'zod'
 import type { Opportunity, OpportunityAvailability, OpportunityBookmark, OpportunityDetail, OpportunityFilters, OpportunityOverview, OpportunityPage, OpportunityQuery, OpportunitySource } from '../../../shared/opportunities.js'
 import { AppError, notFound } from '../errors.js'
 import type { OpportunitySnapshot, OpportunitySourceDefinition } from './types.js'
-import { skillPattern } from './matches.js'
+import { recallPatterns, type RecommendationProfile } from './matches.js'
+import { laneSize, recommendationPage } from './recommendations.js'
 import { chinaLocation, chinaScopeSql } from './china.js'
 
 export interface Queryable {
@@ -232,28 +233,44 @@ async function publicMetadata(database: OpportunityDatabase): Promise<PublicMeta
 export class OpportunityStore {
   constructor(private readonly database: OpportunityDatabase) {}
 
-  async list(owner: string, query: OpportunityQuery, skills: string[] = []): Promise<OpportunityPage> {
+  async list(owner: string, query: OpportunityQuery, profile?: RecommendationProfile): Promise<OpportunityPage> {
     // Links saved before the city picker can contain the original spelling (for example Shanghai).
     const cities = query.location ? chinaLocation('', [query.location]).cities : []
     const location = cities.length === 1 ? cities[0] : query.location
     const where = catalogWhere({ ...query, location }); const values = [owner, ...where.values]
     const page = Math.max(1, query.page); const pageSize = Math.min(100, Math.max(1, query.pageSize))
-    // Keep the rows used for grouping and pagination narrow. Only read the full
-    // descriptions, bookmarks and related links for the current page.
-    const terms = skills.length ? `ARRAY(SELECT term FROM unnest($${values.length + 1}::text[], $${values.length + 2}::text[]) AS t(term,pattern)
-      WHERE concat_ws(' ',o.title,o.requirements,o.description) ~* pattern)` : 'NULL::text[]'
-    if (skills.length) values.push(skills, skills.map(skillPattern))
+    const canonical = location && location !== query.location ? { canonicalLocation: location } : {}
+    if (profile) {
+      // Three lanes preserve exact interests, adjacent roles and recent long-tail
+      // openings. Rank only IDs before reading the bounded JD excerpts.
+      const direct = '$' + (values.length + 1), related = '$' + (values.length + 2)
+      const rows = await this.database.query<OpportunityRow>(`WITH pool AS (
+        SELECT o.id, CASE WHEN o.title ~* ${direct} THEN 0
+          WHEN concat_ws(' ',o.title,o.category) ~* ${related} THEN 1 ELSE 2 END AS lane,
+          CASE ${effectiveAvailabilitySql()} WHEN 'active' THEN 0 WHEN 'unknown' THEN 1 WHEN 'missing' THEN 2 ELSE 3 END AS priority,
+          greatest(o.posted_at,o.source_updated_at,o.first_seen_at) AS recent
+        ${catalogFrom} ${where.sql}
+      ), shortlist AS (
+        SELECT id,row_number() OVER (PARTITION BY lane ORDER BY priority,recent DESC NULLS LAST,id) AS position FROM pool
+      )
+      SELECT o.id,o.source_id,o.company,o.title,o.china_locations,o.country,o.category,o.recruitment_type,o.employment_type,
+        o.salary,o.experience,o.education,left(o.description,1200) AS description,left(o.requirements,1200) AS requirements,
+        o.source_url,o.source_link_kind,o.revision,o.posted_at,o.source_updated_at,o.fetched_at,o.snapshot_at,o.first_seen_at,
+        o.last_seen_at,o.updated_at,s.name AS source_name,f.seen_revision,${effectiveAvailabilitySql()} AS effective_availability,
+        CASE WHEN b.owner IS NULL THEN NULL ELSE to_jsonb(b)-'imported_snapshot' END AS bookmark,p.position
+      ${catalogFrom} JOIN shortlist p ON p.id=o.id WHERE p.position<=${laneSize + 1}`, [...values,...recallPatterns(profile)])
+      const pool = rows.rows.filter(row => Number(row.position) <= laneSize)
+      return { ...recommendationPage(pool.map(opportunityView), profile, { ...query, page, pageSize }, pool.length !== rows.rows.length), ...canonical }
+    }
     // In private collections, keep separate links to each saved receipt.
     const collapse = !query.favoriteOnly && !query.savedOnly && !query.sourceId
-    const rank = 'priority,score DESC,week DESC NULLS LAST,id'
-    const rows = await this.database.query<OpportunityRow>(`WITH candidates AS MATERIALIZED (
+    const rank = 'priority,week DESC NULLS LAST,id'
+    const rows = await this.database.query<OpportunityRow>(`WITH ranked AS MATERIALIZED (
       SELECT o.id,o.source_id,
         CASE WHEN ${collapse} AND cardinality(o.china_locations)>0 THEN md5(ROW(lower(trim(o.company)),lower(trim(o.title)),o.china_locations,o.recruitment_type)::text)::uuid END AS identity_key,
         CASE ${effectiveAvailabilitySql()} WHEN 'active' THEN 0 WHEN 'unknown' THEN 1 WHEN 'missing' THEN 2 ELSE 3 END AS priority,
-        date_trunc('week', greatest(o.posted_at,o.source_updated_at) AT TIME ZONE 'Asia/Shanghai') AS week,
-        ${terms} AS matches ${catalogFrom} ${where.sql}
-    ), ranked AS (
-      SELECT *,cardinality(matches) AS score FROM candidates ${skills.length ? 'WHERE cardinality(matches)>0' : ''}
+        date_trunc('week', greatest(o.posted_at,o.source_updated_at) AT TIME ZONE 'Asia/Shanghai') AS week
+      ${catalogFrom} ${where.sql}
     ), duplicates AS (
       SELECT identity_key,array_agg(id ORDER BY ${rank}) AS ids FROM ranked
       WHERE identity_key IS NOT NULL GROUP BY identity_key HAVING min(source_id)<>max(source_id)
@@ -262,7 +279,7 @@ export class OpportunityStore {
     ), page AS (
       SELECT *, row_number() OVER (ORDER BY ${rank}) AS ordinal FROM visible ORDER BY ${rank} LIMIT $${values.length + 1} OFFSET $${values.length + 2}
     )
-    SELECT ${catalogFields},p.matches,counts.total,
+    SELECT ${catalogFields},counts.total,
       (SELECT jsonb_agg(jsonb_build_object('id',a.id,'sourceName',src.name,'sourceUrl',a.source_url,
         'sourceLinkKind',a.source_link_kind,'availability',${effectiveAvailabilitySql('a')}) ORDER BY src.name,a.id)
         FROM job_assistant.opportunities a JOIN job_assistant.opportunity_sources src ON src.id=a.source_id
@@ -270,7 +287,7 @@ export class OpportunityStore {
     ${catalogFrom} JOIN page p ON p.id=o.id
     RIGHT JOIN (SELECT count(*) AS total FROM visible) counts ON TRUE ORDER BY p.ordinal`, [...values, pageSize, (page - 1) * pageSize])
     const items = rows.rows.filter(row => row.id).map(row => { const { description: _description, requirements: _requirements, ...item } = opportunityView(row); return item })
-    return { items, total: Number(rows.rows[0]?.total ?? 0), page, pageSize, ...(location && location !== query.location ? { canonicalLocation: location } : {}) }
+    return { items, total: Number(rows.rows[0]?.total ?? 0), page, pageSize, ...canonical }
   }
 
   async detail(owner: string, id: string): Promise<OpportunityDetail> {

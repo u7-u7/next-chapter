@@ -1,15 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { AppError } from '../errors.js'
+import { recommendationFocuses } from '../../../shared/opportunities.js'
 import type { RagClient } from '../rag/client.js'
-import { resumeSkills } from './matches.js'
+import { recommendationProfile } from './matches.js'
 import { OpportunityStore, opportunityDatabase } from './store.js'
 import { CatalogWatchStore, searchCriteria } from './watchlist.js'
 
 const flag = z.enum(['true', 'false', '1', '0']).optional().transform(value => value === 'true' || value === '1')
 export const opportunityQuerySchema = searchCriteria.extend({
   // Legacy country query is accepted but cannot widen the fixed China work-location scope.
-  country: z.string().max(300).optional(), savedOnly: flag, favoriteOnly: flag, resumeId: z.uuid().optional(), changedSince: z.iso.datetime().optional(),
+  country: z.string().max(300).optional(), savedOnly: flag, favoriteOnly: flag, resumeId: z.uuid().optional(), focus: z.enum(recommendationFocuses).optional(), changedSince: z.iso.datetime().optional(),
   page: z.coerce.number().int().min(1).max(100000).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20),
 })
 const params = z.object({ id: z.uuid() })
@@ -18,9 +18,8 @@ const watch = async () => new CatalogWatchStore(await opportunityDatabase())
 export function registerCatalogRoutes(app: FastifyInstance, actor: (request: FastifyRequest) => { owner: string; rag: Pick<RagClient, 'readText'> }) {
   app.get('/api/opportunities', async request => {
     const { owner, rag } = actor(request), query = opportunityQuerySchema.parse(request.query)
-    const skills = query.resumeId ? resumeSkills((await rag.readText(query.resumeId, 'resume')).text) : []
-    if (query.resumeId && !skills.length) throw new AppError(422, 'no_catalog_skills', '这份简历中没有识别到可用于推荐的关键词。可以换一份简历或直接搜索岗位。')
-    return new OpportunityStore(await opportunityDatabase()).list(owner, query, skills)
+    const profile = query.resumeId ? recommendationProfile((await rag.readText(query.resumeId, 'resume')).text, query.focus) : undefined
+    return new OpportunityStore(await opportunityDatabase()).list(owner, query, profile)
   })
   app.put('/api/opportunities/:id/favorite', async (request, reply) => {
     const { owner } = actor(request), { id } = params.parse(request.params)

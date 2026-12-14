@@ -9,11 +9,15 @@ export interface ApplicationCalendarEvent {
 export interface ApplicationCalendarDay { key: string; date: Date; inMonth: boolean }
 
 const milestones = Object.keys(milestoneLabels) as MilestoneKey[]
-const processSteps: MilestoneKey[] = ['assessmentAt', 'writtenAt', 'firstInterviewAt', 'secondInterviewAt', 'hrInterviewAt']
+const processSteps = ['assessmentAt', 'writtenAt', 'firstInterviewAt', 'secondInterviewAt', 'hrInterviewAt'] as const
 const progressStep: Record<ApplicationProgress, number> = {
   saved: 0, applied: 0, assessment: 0, written: 1, interview: 2,
   first_interview: 2, second_interview: 3, hr_interview: 4, awaiting_result: 5,
   verbal_offer: 5, offer: 5, rejected: 5, withdrawn: 5, closed: 5,
+}
+
+export function pendingMilestones(progress: ApplicationProgress) {
+  return processSteps.slice(progressStep[progress])
 }
 
 export function localDayKey(value: Date): string {
@@ -75,7 +79,7 @@ export function nextFollowUp(application: Application, now = new Date()): number
     const updated = instant(application.updatedAt), created = instant(application.createdAt)
     return updated !== null && updated <= now.getTime() ? updated : created !== null && created <= now.getTime() ? created : localDayDate(localDayKey(now))?.getTime() ?? null
   }
-  const pending = processSteps.slice(progressStep[current.progress]).map(key => instant(current[key])).filter((at): at is number => at !== null)
+  const pending = pendingMilestones(current.progress).map(key => instant(current[key])).filter((at): at is number => at !== null)
   if (manual !== null) pending.push(manual)
   if (unsubmitted(application)) {
     const end = deadlineEnd(current.deadlineOn)

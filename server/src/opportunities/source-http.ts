@@ -3,7 +3,7 @@ import https from 'node:https'
 import { Readable, Transform } from 'node:stream'
 import { AppError } from '../errors.js'
 import { providerAddressAllowed } from '../provider-transport.js'
-import { sourceResponseLimit, stapplyPolicies } from './source-policy.js'
+import { employerEndpointAllowed, sourceResponseLimit, stapplyPolicies } from './source-policy.js'
 
 const slices = new Set(Object.keys(stapplyPolicies))
 export interface SourceHttpOptions { signal: AbortSignal; maxBytes: number; timeoutMs?: number }
@@ -18,7 +18,7 @@ export function validateSourceUrl(raw: string): URL {
   const csv = /^\/jobs\/v1\/([^/]+)\/jobs\.csv$/.exec(url.pathname)
   const storage = url.hostname === 'storage.stapply.ai' && !url.search && (url.pathname === '/jobs/v1/manifest.json' || url.pathname === '/jobs/v1/moka/companies.csv' || !!csv && slices.has(csv[1] ?? ''))
   const tencent = url.hostname === 'careers.tencent.com' && url.pathname === '/tencentcareer/api/post/Query' && raw.length <= 3000
-  if (!storage && !tencent) throw new AppError(502, 'job_source_url', '岗位来源地址不在已注册的公开接口中。')
+  if (!storage && !tencent && !employerEndpointAllowed(raw)) throw new AppError(502, 'job_source_url', '岗位来源地址不在已注册的公开接口中。')
   return url
 }
 

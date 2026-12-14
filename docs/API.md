@@ -79,7 +79,7 @@
 
 列表可用参数：`q`（最多 300 字符，搜索岗位名/公司/正文/任职要求）、`location`、`company`、`category`、`recruitmentType=social|campus|internship|unknown`、`sourceId`、`availability=open|active|unknown|missing|closed|all`、`savedOnly=true|false|1|0`、`page`、`pageSize`。默认 open / 第 1 页 / 每页 20 条，优先展示 active，含 unknown，收藏和已加入保留全部状态；page 为 1–100000，pageSize 为 1–100。除关键词、薪资、经验和学历外，分类、公司和地点等按返回字段精确筛选；非法或额外参数返回 422。所有 :id 均为 UUID。旧参数 `country` 不再切换目录范围。能唯一识别的旧城市拼写仍可筛选，如 `location=Shanghai`，此时列表另返回 `canonicalLocation: "上海"`。同等条件下按来源发布或更新的周倒序和稳定的岗位 ID 分页。
 
-还支持 salary、experience、education 原文包含筛选，resumeId 按个人简历中的技能词推荐，changedSince 时间过滤及 favoriteOnly 收藏过滤。推荐只使用本地技能词表，不调用模型。
+还支持 salary、experience、education 原文包含筛选，resumeId 按个人简历推荐，可选 focus 调整侧重方向，changedSince 时间过滤及 favoriteOnly 收藏过滤。推荐在本地计算，不调用模型。响应含 recommendation 候选统计，条目含分数、依据和待核实项。推荐模式总数按选取的候选计算，详见[推荐规则](RECOMMEND.md)。
 
 - PUT /api/opportunities/:id/favorite 提交 `{revision}` 以收藏或确认新版本，DELETE 取消收藏。收藏不创建私人岗位或投递记录。
 - GET /api/opportunities/searches 读取已保存条件和更新数。POST 提交筛选条件，每个账号最多 10 组。PATCH /api/opportunities/searches/:id 接收 `{subscribed}` 或 `{checkedAt}`，DELETE 移除。
@@ -139,3 +139,13 @@ submission 省略时保持原快照，传 null 显式清除。首次记录时传
 tracking 可保存城市、招聘类型、行业、届次、学历、薪资、笔试要求、公告和投递网址、开放和截止日期、滚动截止说明、JD 文本及个人目标岗位编号。开放和截止日期使用 `YYYY-MM-DD`，六个投递与面试节点及 nextAt 接受带时区的 ISO 时间。origin 是本人从岗位大全加入时的只读来源关联。完整字段见[管理表数据结构](../shared/application-tracker.ts)。修改记录和查看日历均在个人工作区完成。
 
 管理表的 CSV 在浏览器中解析。确认导入后沿用 POST /api/applications，先按本人记录核对编号，再逐行新增。已有记录保留其人工进度。CSV 导出含表内文字、日期与链接，文件附件须从对应资料版本下载。
+
+## 求职提醒
+
+均要求当前账号登录和空间标记。[共享契约](../shared/notifications.ts) 定义消息、设备和设置。
+
+- `GET /api/notifications` 返回当前有效的提醒、偏好、设备摘要和订阅公钥。最多 500 条，未读优先。
+- `POST /api/notifications/read` 接收 `{ids: string[]}`，标记 1 至 500 条提醒，返回 204。不会推进岗位订阅的阅读时间。
+- `PUT /api/notifications/settings` 接收完整的 NoticeSettings。提前量支持 15、30、60、120、1440 分钟，返回 204。
+- `POST /api/notifications/devices` 接收浏览器 PushSubscription JSON，返回设备编号。只支持已登记的浏览器推送服务。每个账号在当前部署最多 5 台。
+- `DELETE /api/notifications/devices/:id` 取消当前账号的设备推送，返回 204。

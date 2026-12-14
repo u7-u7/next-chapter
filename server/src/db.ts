@@ -73,6 +73,7 @@ async function migrate() {
   await applyApplicationTrackingMigration()
   await pool.query(await readFile(new URL('../migrations/004_workspace.sql', import.meta.url), 'utf8'))
   await pool.query(await readFile(new URL('../migrations/006_calendar.sql', import.meta.url), 'utf8'))
+  await pool.query(await readFile(new URL('../migrations/007_notifications.sql', import.meta.url), 'utf8'))
 }
 export async function applyApplicationTrackingMigration() {
   const sql = await readFile(new URL('../migrations/003_application_tracking.sql', import.meta.url), 'utf8')

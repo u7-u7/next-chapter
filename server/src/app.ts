@@ -23,6 +23,7 @@ import * as opportunities from './opportunities/store.js'
 import { readOpportunityDetail } from './opportunities/read.js'
 import { joinOpportunity, recordOpportunityApplication, invalidateSavedDocumentWithClient } from './opportunities/join.js'
 import { registerPdfPreview } from './pdf-preview.js'
+import { registerNotificationRoutes } from './notifications/routes.js'
 import { registerCatalogRoutes } from './opportunities/routes.js'
 import { registerWorkspaceRoutes, archiveIds, confirmRemoval } from './workspace.js'
 import { getResumeTemplate } from '../../shared/resume-templates.js'
@@ -169,6 +170,7 @@ export async function createApp() {
   registerCalendarRoutes(app, actor)
   registerPdfPreview(app, actor)
   registerCatalogRoutes(app, actor)
+  registerNotificationRoutes(app, actor)
   registerWorkspaceRoutes(app, actor)
   app.get('/api/opportunities/overview', request => opportunities.overview(actor(request).owner))
   app.get('/api/opportunities/filters', request => { actor(request); return opportunities.filters() })

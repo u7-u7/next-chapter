@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, Bookmark, Building2, Check, ChevronDown, ExternalLink, FileText, ListFilter, LoaderCircle, MapPin, RefreshCw, Search, Star } from '@lucide/vue'
 import CatalogSync from '../components/CatalogSync.vue'
 import CatalogWatchlist from '../components/CatalogWatchlist.vue'
+import CatalogRecommendations from '../components/CatalogRecommendations.vue'
+import { recommendationFocuses } from '../../../shared/opportunities'
 import CatalogPicker from '../components/CatalogPicker.vue'
 import type { Opportunity, OpportunityAvailability, OpportunityDetail, OpportunityFilters, OpportunityJoinResult, OpportunityOverview, OpportunityPage, OpportunityQuery, OpportunitySource, RecruitmentType } from '../../../shared/opportunities'
 import { api, ApiError, errorMessage } from '../lib/api'
@@ -42,6 +44,7 @@ const query = computed<OpportunityQuery>(() => {
     company: queryText(raw.company) || undefined, category: queryText(raw.category) || undefined, sourceId: queryText(raw.sourceId) || undefined,
     recruitmentType: ['social', 'campus', 'internship', 'unknown'].includes(recruitmentType) ? recruitmentType as RecruitmentType : undefined,
     salary: queryText(raw.salary).trim() || undefined, education: queryText(raw.education).trim() || undefined, experience: queryText(raw.experience).trim() || undefined,
+    focus: raw.resumeId ? recommendationFocuses.find(value => value === raw.focus) : undefined,
     favoriteOnly: raw.favoriteOnly === '1' || raw.favoriteOnly === 'true', resumeId: queryText(raw.resumeId) || undefined, changedSince: queryText(raw.changedSince) || undefined,
     availability: ['active', 'unknown', 'missing', 'closed', 'all'].includes(availability) ? availability as OpportunityQuery['availability'] : 'open',
     savedOnly: raw.savedOnly === '1' || raw.savedOnly === 'true', page: positiveInteger(raw.page, 1, 100000), pageSize: positiveInteger(raw.pageSize, 20, 100),
@@ -134,6 +137,7 @@ function updateQuery(patch: Record<string, string | number | boolean | undefined
     if (value === undefined || value === '' || value === false || key === 'page' && value === 1 || key === 'availability' && value === 'open') delete next[key]
     else next[key] = String(value)
   }
+  if (!next.resumeId || 'resumeId' in patch) delete next.focus
   return router.push({ path: '/opportunities', query: next })
 }
 function applyFilters(patch: Record<string, string | boolean> = {}) {
@@ -329,6 +333,7 @@ onUnmounted(() => { clearTimeout(syncTimer); alive = false; contextEpoch++; meta
         </select> 条</label>
       </header>
       <p v-if="!companyView && query.availability === 'open' && !query.savedOnly && !query.favoriteOnly" class="catalog-help">来源仍列出的岗位优先，待核实岗位排在后面。<button class="text-button" @click="filter('availability', 'all')">含已关闭岗位</button></p>
+      <CatalogRecommendations v-if="!companyView && query.resumeId && result?.recommendation" :key="queryKey" :summary="result.recommendation" :resume-id="query.resumeId" :items="result.items"/>
       <p v-if="listError" class="error" role="alert">{{ listError }} <button class="text-button" @click="loadList">重新读取岗位</button></p>
       <div v-if="listLoading || companyView && metadataLoading && !facets" class="loading-state"><LoaderCircle class="spin" :size="18"/>读取中…</div>
       <section v-else-if="companyView && facets" class="opportunity-companies">
@@ -345,7 +350,10 @@ onUnmounted(() => { clearTimeout(syncTimer); alive = false; contextEpoch++; meta
             <span v-if="job.salary" class="job-salary">{{ job.salary }}</span>
           </div>
           <p class="job-byline"><strong>{{ job.company }}</strong><span v-if="job.locations.length"><MapPin :size="15"/>{{ job.locations.join('、') }}</span></p>
-          <p v-if="job.matches?.length" class="matched">简历和岗位都提到 {{ job.matches.join('、') }}</p>
+          <div v-if="job.recommendation" class="matched">
+            <strong>推荐分 {{ job.recommendation.points }}</strong> · {{ job.recommendation.reasons.join('；') }}
+            <p v-for="check in job.recommendation.checks" :key="check" class="match-check">{{ check }}</p>
+          </div>
           <p v-if="job.summary" class="job-summary">{{ job.summary }}</p>
           <div class="job-tags">
             <span v-if="job.recruitmentType !== 'unknown'">{{ recruitmentNames[job.recruitmentType] }}</span>
@@ -518,6 +526,7 @@ onUnmounted(() => { clearTimeout(syncTimer); alive = false; contextEpoch++; meta
 .fact-filters input { min-width: 0; width: 100%; min-height: 40px; padding: .45rem; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--canvas); }
 .fact-filters small, .catalog-help { width: 100%; color: var(--muted); font-size: var(--text-secondary); }
 .catalog-help { margin: .25rem 0 .75rem; line-height: 1.6; }
+.match-check{margin:.25rem 0;color:var(--muted)}
 .matched, .alternatives { margin: 0 0 .5rem; color: var(--primary); font-size: var(--text-secondary); line-height: 1.65; }
 .alternatives { margin: .6rem 0 0; }
 .alternatives summary { cursor: pointer; }

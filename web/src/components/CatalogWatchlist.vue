@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Bell, Bookmark, FileSearch, Star } from '@lucide/vue'
+import { recommendationFocuses } from '../../../shared/opportunities'
 import type { CatalogSearch, CatalogWatchlist, OpportunityQuery } from '../../../shared/opportunities'
 import type { RagDocument } from '../../../shared/contracts'
 import { api, errorMessage } from '../lib/api'
@@ -73,7 +74,7 @@ onUnmounted(() => controller.abort())
       <button v-if="canSave" type="button" :disabled="busy" @click="save"><Bookmark :size="15"/>保存并订阅当前搜索</button>
     </div>
     <div v-if="choosing" class="resume">
-      <p>本地比对简历与岗位的常见技能词，优先显示来源仍列出、相同词更多的岗位。匹配词仅供参考。</p>
+      <p>按简历中的求职意向、技能和工作年限推荐，优先展示来源仍列出的岗位。选择方向可调整排序，不向外部模型发送简历。</p>
       <p v-if="loading">正在读取简历…</p>
       <p v-else-if="resumeError" role="alert">{{ resumeError }} <button class="text-button" @click="loadResumes">重试</button></p>
       <label v-else-if="resumes?.length">选择简历
@@ -83,9 +84,15 @@ onUnmounted(() => controller.abort())
         </select>
       </label>
       <RouterLink v-else to="/resumes?upload=1">先导入简历 →</RouterLink>
+      <label v-if="query.resumeId">侧重方向
+        <select :value="query.focus || ''" @change="emit('filter', 'focus', ($event.target as HTMLSelectElement).value)">
+          <option value="">从简历自动识别</option>
+          <option v-for="direction in recommendationFocuses" :key="direction" :value="direction">{{ direction }}</option>
+        </select>
+      </label>
     </div>
     <div v-if="expanded" class="searches">
-      <p>保存筛选条件后，每次打开或刷新目录时，这里会提示新增或变更的来源记录。最多保存 10 组。</p>
+      <p>保存筛选条件后，这里和消息中心会提示新增或变更的来源记录。最多保存 10 组。</p>
       <p v-if="pendingFilters">请先提交搜索或应用筛选，再保存条件。</p>
       <p v-else-if="!canSave">退出简历推荐、私人收藏、已加入和更新筛选后，可以保存公开搜索条件。</p>
       <p v-if="data && !data.searches.length">还没有保存的搜索。</p>
@@ -109,6 +116,7 @@ onUnmounted(() => controller.abort())
 .actions span, a { color: var(--primary); }
 p { margin: .5rem 0; line-height: 1.7; }
 .resume, .searches { padding: .5rem .75rem; margin-top: .5rem; background: var(--canvas); border-radius: 8px; color: var(--muted); }
+.resume label{display:inline-flex;align-items:center;gap:.5rem;flex-wrap:wrap;max-width:100%;margin:0 .75rem .5rem 0}
 select { padding: .35rem; max-width: 100%; min-height: 40px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
 .subscription { border-top: 1px solid var(--line); padding: .3rem 0; }
 .subscription button { min-height: 38px; }

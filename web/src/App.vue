@@ -5,6 +5,8 @@ import { ArrowUpRight, ArrowRight, NotebookPen, House, MessagesSquare, FileText,
 import type { User } from '../../shared/contracts'
 import { auth, authChannel, setUser } from './lib/auth'
 import { api, errorMessage } from './lib/api'
+import { clearPushOnLogout } from './lib/notifications'
+import NoticeCenter from './components/NoticeCenter.vue'
 
 const route = useRoute(), router = useRouter()
 const menuOpen = ref(false), logoutBusy = ref(false), logoutError = ref('')
@@ -32,7 +34,11 @@ async function authenticated(user: User) {
 async function logout() {
   if (logoutBusy.value) return
   logoutBusy.value = true; logoutError.value = ''
-  try { await api('/api/auth/logout', { method: 'POST' }); accountEpoch++; setUser(null); await router.replace('/login') }
+  try {
+    await clearPushOnLogout().catch(() => undefined)
+    await api('/api/auth/logout', { method: 'POST' })
+    accountEpoch++; setUser(null); await router.replace('/login')
+  }
   catch (error) { logoutError.value = errorMessage(error) }
   finally { logoutBusy.value = false }
 }
@@ -73,11 +79,15 @@ onUnmounted(() => { window.removeEventListener('session-expired', expired); auth
       <nav class="primary-navigation"><template v-for="item in navigation" :key="item.name"><p v-if="item.group" class="nav-caption">{{ item.group }}</p><RouterLink :to="item.to" class="nav-link" :class="{ active: (route.name === item.name || item.name === 'opportunities' && route.name === 'opportunity-detail') }" :aria-current="route.name === item.name || item.name === 'opportunities' && route.name === 'opportunity-detail' ? 'page' : undefined"><component :is="item.icon" :size="18" :stroke-width="1.5"/><span>{{ item.text }}</span><span v-if="item.name === 'assistant'" class="nav-ai">AI</span></RouterLink></template></nav>
       <div class="sidebar-bottom"><div class="key-mini-card"><KeyRound :size="17" :stroke-width="1.4"/><p>连接模型服务<small>使用自己的 API Key</small></p><RouterLink to="/settings/api-keys" aria-label="设置 API Key"><ArrowRight :size="16"/></RouterLink></div><RouterLink to="/settings/api-keys" class="nav-link" :class="{ active: route.name === 'api-keys' }"><KeyRound :size="18" :stroke-width="1.5"/><span>API Key 设置</span></RouterLink><div class="account-row"><span class="avatar">{{ auth.user.name.slice(0, 1) || '我' }}</span><span class="account-name">{{ auth.user.name || '我的工作区' }}<small>个人工作区</small></span><button class="icon-button" aria-label="退出登录" :disabled="logoutBusy" @click="logout"><LogOut :size="16"/></button></div><p v-if="logoutError" class="error" role="alert">{{ logoutError }}</p></div>
     </aside>
-    <div class="main-shell" :inert="menuOpen"><header class="topbar"><div class="breadcrumbs"><button ref="menuButton" class="icon-button menu-toggle" aria-label="打开导航" :aria-expanded="menuOpen" aria-controls="workspace-navigation" @click="openMenu"><Menu :size="20"/></button><span>{{ route.name === 'opportunities' || route.name === 'opportunity-detail' ? '岗位发现' : '个人空间' }}</span><i>/</i><strong>{{ route.meta.title }}</strong></div><span class="private-label"><Building2 v-if="route.name === 'opportunities' || route.name === 'opportunity-detail'" :size="12"/><LockKeyhole v-else :size="12"/>{{ route.name === 'opportunities' || route.name === 'opportunity-detail' ? '公共岗位 · 个人记录独立' : '仅自己可见' }}</span></header><main id="main-content" class="content" tabindex="-1"><RouterView :key="`${auth.user.tenantId}:${auth.user.id}:${String(route.name)}`" /></main><footer class="footer"><span>下一程</span><span>真实经历，认真准备。每一步，由你确认。</span></footer></div>
+    <div class="main-shell" :inert="menuOpen"><header class="topbar"><div class="breadcrumbs"><button ref="menuButton" class="icon-button menu-toggle" aria-label="打开导航" :aria-expanded="menuOpen" aria-controls="workspace-navigation" @click="openMenu"><Menu :size="20"/></button><span>{{ route.name === 'opportunities' || route.name === 'opportunity-detail' ? '岗位发现' : '个人空间' }}</span><i>/</i><strong>{{ route.meta.title }}</strong></div><div class="top-actions"><span class="private-label"><Building2 v-if="route.name === 'opportunities' || route.name === 'opportunity-detail'" :size="12"/><LockKeyhole v-else :size="12"/>{{ route.name === 'opportunities' || route.name === 'opportunity-detail' ? '公共岗位 · 个人记录独立' : '仅自己可见' }}</span>
+      <NoticeCenter :key="auth.user.tenantId + ':' + auth.user.id" :logging-out="logoutBusy"/>
+    </div></header><main id="main-content" class="content" tabindex="-1"><RouterView :key="`${auth.user.tenantId}:${auth.user.id}:${String(route.name)}`" /></main><footer class="footer"><span>下一程</span><span>真实经历，认真准备。每一步，由你确认。</span></footer></div>
   </div>
 </template>
 
 <style scoped>
+.top-actions{display:flex;align-items:center;gap:12px}
+@media(max-width:550px){.top-actions .private-label{display:none}}
 .primary-navigation .nav-caption{margin:10px 13px 2px}
 .primary-navigation .nav-link{margin:0;min-height:42px;padding:7px 13px}
 @media(max-height:960px){.key-mini-card{display:none}}

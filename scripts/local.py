@@ -86,10 +86,12 @@ def read_state(path=ENV_FILE):
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line]
     env = dict(line.split("=", 1) for line in lines)
     allowed = set(KEY_BYTES) | {"NC_LOCAL_PROJECT", "NC_LOCAL_PORT", "NC_LOCAL_PYTHON_ARTIFACT_BASE",
-                                "NC_LOCAL_IMAGE_PREFIX", "NC_LOCAL_IMAGE_TAG"}
+                                "NC_LOCAL_IMAGE_PREFIX", "NC_LOCAL_IMAGE_TAG", "NC_LOCAL_DAILY_JOBS"}
     if (len(lines) != len(env) or set(env) - allowed or
             env.get("NC_LOCAL_PYTHON_ARTIFACT_BASE", PYTHON_MIRRORS["pypi"]) not in PYTHON_MIRRORS.values()):
         raise ValueError("stack.env 包含重复或无法识别的配置")
+    if env.get("NC_LOCAL_DAILY_JOBS", "0") not in ("0", "1"):
+        raise ValueError("每日岗位同步配置无效")
     if "NC_LOCAL_IMAGE_PREFIX" in env or "NC_LOCAL_IMAGE_TAG" in env:
         image_reference(env.get("NC_LOCAL_IMAGE_PREFIX", "") + ":" + env.get("NC_LOCAL_IMAGE_TAG", ""))
     for name, length in KEY_BYTES.items():
@@ -137,7 +139,7 @@ def check_space(use_images):
         print("空间可能不足，请一并检查 Docker 虚拟磁盘的可用空间。", file=sys.stderr)
 
 
-def initialize(port, python_mirror, images=None, build=False):
+def initialize(port, python_mirror, images=None, build=False, daily_jobs=None):
     if not (SOURCE / "go.mod").is_file():
         raise ValueError("缺少 vendor/weknora-career，请使用包含后端源码的完整检出")
     config = render_config(SOURCE)
@@ -151,6 +153,8 @@ def initialize(port, python_mirror, images=None, build=False):
         write_file(ENV_FILE, encode_state(env), 0o600, first_writer=True)
     env = read_state()
     updates = {}
+    if daily_jobs is not None:
+        updates["NC_LOCAL_DAILY_JOBS"] = "1" if daily_jobs else "0"
     if port:
         updates["NC_LOCAL_PORT"] = str(port)
     if python_mirror:
@@ -178,6 +182,9 @@ def compose(env, *args, capture=False):
     command.extend(args)
     # The application's native .env and exported NC_LOCAL_* from another checkout do not supply this stack's keys.
     process_env = {k: v for k, v in os.environ.items() if not k.startswith("NC_LOCAL_")}
+    if env.get("NC_LOCAL_DAILY_JOBS") == "1":
+        process_env.setdefault("JOB_SYNC_HOURS", "24")
+        process_env.setdefault("JOB_SYNC_SOURCES", "stapply-jd,riotgames,duolingo,hmgroup")
     return subprocess.run(command, cwd=ROOT, env=process_env, check=True, text=True,
                           stdout=subprocess.PIPE if capture else None).stdout
 
@@ -211,6 +218,8 @@ def arguments():
         command = sub.add_parser(action, help=label)
         command.add_argument("--port", type=port_number, help="Web 回环端口，首次默认 16200")
         command.add_argument("--python-mirror", choices=tuple(PYTHON_MIRRORS), help="选择并记住解析器依赖的下载源")
+        command.add_argument("--daily-jobs", action=argparse.BooleanOptionalAction, default=None,
+                             help="记住每日自动同步京东、拳头游戏、多邻国和 H&M 岗位的选择")
         if action == "up":
             source = command.add_mutually_exclusive_group()
             source.add_argument("--images", type=image_reference, metavar="ghcr.io/OWNER/REPO:SHA", help="使用并记住预构建镜像")
@@ -247,6 +256,7 @@ def restore(source, port):
     # Do not trust a backup to choose a remote image for the new installation.
     env.pop("NC_LOCAL_IMAGE_PREFIX", None)
     env.pop("NC_LOCAL_IMAGE_TAG", None)
+    env.pop("NC_LOCAL_DAILY_JOBS", None)
     env["NC_LOCAL_PORT"] = str(port)
     env["NC_LOCAL_PROJECT"] = local_archive.restore_volumes(source)
     STATE.mkdir(mode=0o700, exist_ok=True)
@@ -281,9 +291,9 @@ def execute(args):
         current = read_state() if ENV_FILE.exists() else None
         check_space(args.images or (current and current.get("NC_LOCAL_IMAGE_PREFIX") and not args.build))
         port = available_port(args.port or (int(current["NC_LOCAL_PORT"]) if current else None), current)
-        env = initialize(port, args.python_mirror, args.images, args.build)
+        env = initialize(port, args.python_mirror, args.images, args.build, args.daily_jobs)
     elif args.action == "init":
-        env = initialize(args.port, args.python_mirror)
+        env = initialize(args.port, args.python_mirror, daily_jobs=args.daily_jobs)
     else:
         env = read_state()
     if args.action == "backup":

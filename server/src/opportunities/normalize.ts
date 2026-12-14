@@ -40,8 +40,9 @@ function label(value: unknown): string {
 }
 export function titleRecruitmentType(title: string): RecruitmentType {
   // A role ending in 实习生 is explicit, unlike 实习生招聘负责人/导师/管理岗.
+  if (/\bfresh grad(?:s|uates?)?\b/i.test(title)) return 'campus'
   const managesInterns = /(?:实习生|实习)[\s\-—–·/|（(【\[]*(?:招聘|招募|管理|项目|培养|带教)?(?:负责人|经理|主管|专员|导师|管理岗)/.test(title)
-  if (!managesInterns && /(?:实习生|实习岗位|实习岗|\bintern(?:ship)?\b)(?:\s*$|\s*[-—–·/|（(【\[])/i.test(title)) return 'internship'
+  if (!managesInterns && /(?:实习生|实习岗位|实习岗|\bintern(?:ship)?\b)(?:\s*$|\s*,|\s*[-—–·/|（(【\[])/i.test(title)) return 'internship'
   // Employer-authored bracket/prefix labels are explicit; years or HR/recruiter duties alone are not.
   if (/(?:^|[【[(（])\s*(?:(?:20)?\d{2}届[\s·-]*)?(?:校招|校园招聘)(?:[】)\]）\s·-]|$)/i.test(title)) return 'campus'
   if (/(?:^|[【[(（])\s*(?:社招|社会招聘)(?:[】)\]）\s·-]|$)/i.test(title)) return 'social'
@@ -100,7 +101,8 @@ export function normalizeStapply(row: UnknownRecord, snapshotAt: string | null):
   if (!externalId.trim() || /[\x00-\x1f\x7f]/.test(externalId) || !title || !company || !sourceUrl) return null
   const raw = objectValue(parsed(row.raw)) ?? {}, employmentType = jobText(row.employment_type)
   const parsedUrl = new URL(sourceUrl), ats = stringValue(row.ats_type), atsId = stringValue(row.ats_id)
-  const detail = ats !== 'jd' && (atsId && parsedUrl.pathname.split('/').includes(atsId) || /^#\/(?:job|job-detail)\/[^/?#]+/.test(parsedUrl.hash) || [...parsedUrl.searchParams.keys()].some(key => /^(?:job_?id|post_?id|jobPostId|jobAdId|gh_jid|requisitionId)$/i.test(key)) || /\/(?:position|job|post|detail)\/[^/]+\/?$/i.test(parsedUrl.pathname))
+  const googleDetail = ats === 'google' && !!atsId && parsedUrl.pathname.split('/').some(part => part.startsWith(atsId + '-'))
+  const detail = ats !== 'jd' && (googleDetail || atsId && parsedUrl.pathname.split('/').includes(atsId) || /^#\/(?:job|job-detail)\/[^/?#]+/.test(parsedUrl.hash) || [...parsedUrl.searchParams.keys()].some(key => /^(?:job_?id|post_?id|jobPostId|jobAdId|gh_jid|requisitionId)$/i.test(key)) || /\/(?:position|job|post|detail)\/[^/]+\/?$/i.test(parsedUrl.pathname))
   return { externalId, title, company, ...locationFields(row), category: jobCategory(row, raw, title), recruitmentType: recruitmentType(row, raw), employmentType, salary: jobText(row.salary_summary), experience: jobText(row.experience), education: label(parsed(row.education_requirements)), description: jobText(row.description), requirements: '', sourceUrl, sourceLinkKind: detail ? 'detail' : 'board', availability: row.is_stale === true || String(row.is_stale).toLowerCase() === 'true' ? 'unknown' : 'active', postedAt: sourceDate(row.posted_at), sourceUpdatedAt: sourceDate(row.source_updated_at), fetchedAt: sourceDate(row.fetched_at), snapshotAt }
 }
 export function normalizeTencent(row: UnknownRecord, observedAt: string): NormalizedOpportunity | null {

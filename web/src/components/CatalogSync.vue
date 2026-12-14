@@ -29,6 +29,7 @@ async function copy() {
     <details v-if="!syncing" :open="!overview.total">
       <summary>{{ failed ? '重试同步' : '首次同步命令' }}</summary>
       <div class="command"><code>{{ command }}</code><button class="text-button" @click="copy"><Copy :size="14"/>复制命令</button></div>
+      <p v-if="!failed">想每天自动更新京东、拳头游戏、多邻国和 H&amp;M 岗位，可在项目目录运行 <code>python3 scripts/local.py up --daily-jobs</code>。启动器会记住选择。</p>
       <p v-if="feedback" role="status">{{ feedback }}</p>
     </details>
     <div class="links">
