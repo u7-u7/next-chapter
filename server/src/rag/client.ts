@@ -8,6 +8,7 @@ import { correctedTextDocx } from './manual-docx.js'
 
 type NativeObject = Record<string, unknown>
 type RequestOptions = {
+  timeoutMs?: number
   method?: string
   json?: unknown
   form?: FormData
@@ -138,7 +139,7 @@ export class RagClient {
       return await fetch(`${this.baseUrl}/api/v1${path}`, {
         method: options.method ?? (options.json !== undefined || options.form ? 'POST' : 'GET'),
         headers, body: options.form ?? (options.json !== undefined ? JSON.stringify(options.json) : undefined),
-        signal: AbortSignal.timeout(35_000), redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(options.timeoutMs ?? 35_000), redirect: 'error', cache: 'no-store',
       })
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause
@@ -185,6 +186,15 @@ export class RagClient {
   async register(username: string, email: string, password: string): Promise<RagSession> {
     await this.request('/auth/register', { anonymous: true, json: { username, email, password } })
     return this.login(email, password)
+  }
+
+  async logout(): Promise<void> {
+    // Revocation is best effort. Older services may not implement logout or return JSON.
+    try {
+      const response = await this.send('/auth/logout', { method: 'POST', timeoutMs: 3000 })
+      await response.body?.cancel()
+      if (!response.ok && ![401, 403, 404].includes(response.status)) console.warn('资料服务未能注销会话。')
+    } catch { /* Local logout must still complete when the service is offline. */ }
   }
 
   async me(): Promise<RagUser> {
@@ -535,7 +545,7 @@ export class RagClient {
   }
 
   async uploadResume(file: Blob, title: string, filename = 'resume.pdf', requestKey: string = randomUUID()): Promise<RagDocument> {
-    if (file.size > 10 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(filename)) {
+    if (!file.size || file.size > 10 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(filename)) {
       throw new RagError('请上传不超过 10 MB 的 PDF 或 DOCX 简历。', 422, 'invalid_resume_file')
     }
     const form = new FormData()

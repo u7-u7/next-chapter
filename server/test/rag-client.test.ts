@@ -394,3 +394,12 @@ test('100 indexed text jobs share metadata pages and use five scoped searches, w
     assert.equal(batches.length, 5)
   } finally { globalThis.fetch = previous }
 })
+
+test('manual corrections reject XML-invalid text and count CR lines like LF', () => {
+  for (const text of ['a\ufffe', 'b\uffff', '\ud800', '\udfff', 'a\r'.repeat(2000)]) assert.throws(() => correctedTextDocx(text))
+  assert.deepEqual(correctedTextDocx('甲\r乙\r\n🙂'), correctedTextDocx('甲\n乙\n🙂'))
+})
+
+test('empty resume files fail before upload', async () => {
+  await assert.rejects(new RagClient('http://127.0.0.1:1').uploadResume(new Blob(), 'empty'), e => e instanceof RagError && e.status === 422)
+})

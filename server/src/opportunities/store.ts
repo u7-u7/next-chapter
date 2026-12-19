@@ -11,14 +11,17 @@ import { chinaLocation, chinaScopeSql } from './china.js'
 export interface Queryable {
   query<Row extends pg.QueryResultRow = pg.QueryResultRow>(sql: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount: number | null }>
 }
-export interface OpportunityClient extends Queryable { release(): void }
+export interface OpportunityClient extends Queryable { release(err?: boolean | Error): void }
 export interface OpportunityDatabase extends Queryable { connect(): Promise<OpportunityClient> }
 
 export async function inTransaction<T>(database: OpportunityDatabase, work: (client: OpportunityClient) => Promise<T>): Promise<T> {
   const client = await database.connect()
+  let destroy = false
   try { await client.query('BEGIN'); const value = await work(client); await client.query('COMMIT'); return value }
-  catch (error) { await client.query('ROLLBACK'); throw error }
-  finally { client.release() }
+  catch (error) {
+    try { await client.query('ROLLBACK') } catch { destroy = true }
+    throw error
+  } finally { client.release(destroy) }
 }
 
 // Source collection time is authoritative; a fresh download of an old snapshot is still stale.

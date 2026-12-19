@@ -154,7 +154,11 @@ export async function finishTask(task: TaskRow, outcome: AgentOutcome): Promise<
     if (!current || !['queued', 'running'].includes(current.status)) return
     if (current.status !== 'running' && outcome.status === 'succeeded') return
     if (outcome.status !== 'succeeded') {
-      await db.query("UPDATE job_assistant.tasks SET status=$3,error=$4,usage=$5,updated_at=now() WHERE owner=$1 AND id=$2 AND status IN ('queued','running')", [task.owner, task.id, outcome.status, outcome.error, JSON.stringify(outcome.usage)])
+      await db.query(`UPDATE job_assistant.tasks SET status=$3,error=$4,usage=COALESCE($5::jsonb,usage),
+        output=CASE WHEN length($6::text)>length(output) THEN $6 ELSE output END,
+        citations=CASE WHEN jsonb_array_length($7::jsonb)>jsonb_array_length(citations) THEN $7::jsonb ELSE citations END,
+        updated_at=now() WHERE owner=$1 AND id=$2 AND status IN ('queued','running')`,
+        [task.owner, task.id, outcome.status, outcome.error, outcome.usage ? JSON.stringify(outcome.usage) : null, outcome.output, JSON.stringify(outcome.citations)])
       return
     }
     if (!preference?.allow_ai) throw new AppError(409, 'permission_changed', 'AI 资料发送许可已关闭，本次任务已停止。')

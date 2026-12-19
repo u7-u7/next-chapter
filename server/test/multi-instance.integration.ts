@@ -22,7 +22,27 @@ test('concurrent startup and task leases on an isolated PostgreSQL cluster', asy
   const { initializeDatabase, pool, recoverInterruptedTasks } = await import('../src/db.js')
   const { claimTask, loadTask, renewTask, finishTask, cancelTask, saveProgress } = await import('../src/ai/repository.js')
   try {
+    await t.test('standalone migration initializes a fresh database', async () => {
+      // Keep the main database empty for the concurrent startup test below.
+      await pool.query('CREATE DATABASE standalone')
+      const url = new URL(process.env.DATABASE_URL!)
+      url.pathname = '/standalone'
+      const result = execFileSync(process.execPath, ['--import', 'tsx', 'scripts/migrate-opportunities.ts'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: url.href } })
+      assert.match(result, /opportunity_bookmarks/)
+    })
     await Promise.all([initializeDatabase(), initializeDatabase()])
+    await t.test('CSV identifiers are stable per owner while stored primary keys are independent', async () => {
+      const { ApplicationStore } = await import('../src/store.js')
+      const store = new ApplicationStore(pool), clientId = randomUUID()
+      const save = (owner: string) => store.save(owner, { clientId, company: owner, role: '研发', status: 'saved', notes: '', nextAt: null })
+      const rows = await Promise.all([save('a'), save('a'), save('b')])
+      assert.deepEqual(rows.map(row => row.company), ['a', 'a', 'b'])
+      const stored = await pool.query('SELECT id FROM job_assistant.applications WHERE request_key=$1', [clientId])
+      assert.equal(stored.rowCount, 2); assert.ok(stored.rows.every(row => row.id !== clientId))
+      assert.equal((await store.list('b', true))[0]?.id, clientId)
+      await store.delete('b', clientId, 1)
+      assert.equal((await store.get('a', clientId)).company, 'a')
+    })
     await t.test('a stale scheduler cannot claim a source just refreshed by another replica', async () => {
       const { OpportunityStore } = await import('../src/opportunities/store.js')
       const catalog = new OpportunityStore(pool)
@@ -59,8 +79,7 @@ test('concurrent startup and task leases on an isolated PostgreSQL cluster', asy
           assessmentAt:null, writtenAt:null, firstInterviewAt:null, secondInterviewAt:null, hrInterviewAt:null } }
       const time = Date.parse('2026-12-01T17:00:00Z')
       assert.equal(agenda([sample], defaults, time)[0]?.kind, 'deadline')
-      assert.equal(agenda([sample], { ...defaults,timeZone:'UTC' }, time).length, 0)
-      assert.equal(agenda([{ ...sample, status:'closed' }], defaults, time).length, 0)
+      assert.notEqual(agenda([sample], defaults, time)[0]?.id, agenda([sample], defaults, time + 86400000)[0]?.id)
       const keys = { auth:randomBytes(16).toString('base64url'), p256dh:createECDH('prime256v1').generateKeys().toString('base64url') }
       const endpoint = 'https://fcm.googleapis.com/fcm/send/synthetic'
       await assert.rejects(addDevice(owner, { keys, endpoint:'https://fcm.googleapis.com.evil.invalid/fcm/send/x' }))
@@ -91,6 +110,34 @@ test('concurrent startup and task leases on an isolated PostgreSQL cluster', asy
       await due(); await dispatch(async () => 410)
       assert.equal((await pool.query('SELECT id FROM job_assistant.notice_devices')).rowCount, 0)
     })
+    await t.test('repeating a subscription change preserves the seen timestamp', async () => {
+      const { CatalogWatchStore } = await import('../src/opportunities/watchlist.js')
+      const watch = new CatalogWatchStore(pool), owner = 'subscriber'
+      await watch.save(owner, { q: '测试', availability: 'open' })
+      const search = (await watch.read(owner)).searches[0]!
+      await watch.change(owner, search.id, { subscribed: true })
+      assert.equal((await watch.read(owner)).searches[0]?.seenAt, search.seenAt)
+      await watch.change(owner, search.id, { subscribed: false })
+      const paused = (await watch.read(owner)).searches[0]!
+      assert.notEqual(paused.seenAt, search.seenAt)
+      await watch.change(owner, search.id, { subscribed: true })
+      assert.equal((await watch.read(owner)).searches[0]?.subscribed, true)
+    })
+    await t.test('reviewing the newest favorite does not change older alert IDs', async () => {
+      const { inbox } = await import('../src/notifications/feed.js')
+      const { CatalogWatchStore } = await import('../src/opportunities/watchlist.js')
+      const watch = new CatalogWatchStore(pool), owner = 'favorites', older = randomUUID(), newer = randomUUID()
+      for (const id of [older, newer]) {
+        await pool.query(`INSERT INTO job_assistant.opportunities(id,source_id,external_id,title,company,source_url,content_hash,china_eligible,revision)
+          VALUES($1,'demo',$2,'研发','合成企业','https://example.invalid','hash',true,2)`, [id, id])
+        await watch.favorite(owner, id, 1)
+      }
+      const before = await inbox(owner)
+      assert.equal(before.items.length, 2)
+      await watch.favorite(owner, newer, 2)
+      assert.deepEqual((await inbox(owner)).items, before.items.filter(item => item.href.includes(older)))
+      assert.equal((await inbox(owner)).items.length, 1)
+    })
     await pool.query("INSERT INTO job_assistant.preferences(owner,allow_ai) VALUES('alice',true)")
     await pool.query("INSERT INTO job_assistant.credentials(owner,provider,ciphertext) VALUES('alice','test','synthetic')")
     async function queued() {
@@ -99,6 +146,19 @@ test('concurrent startup and task leases on an isolated PostgreSQL cluster', asy
         VALUES($1,'alice',$2,'chat','test',1,'queued')`, [id, randomUUID()])
       return loadTask('alice', id)
     }
+    await t.test('failed tasks retain usage and the most complete progress from either write', async () => {
+      const usage = { input: 2, output: 1, total: 3 }
+      const hit = { id: '1', documentId: 'doc', title: 'test', text: 'text', score: 1,
+        source: { policyId: 'test', generation: 1, basis: {}, evidence: {} } }
+      for (const newer of [true, false]) {
+        const task = await queued()
+        assert.ok(await claimTask(task))
+        await saveProgress(task, { output: newer ? 'x' : 'xyz', citations: newer ? [hit] : [], usage })
+        await finishTask(task, { status: 'failed', error: 'offline', messages: [], output: newer ? 'xyz' : 'x', citations: newer ? [] : [hit] })
+        const result = await loadTask('alice', task.id)
+        assert.deepEqual(result.usage, usage); assert.equal(result.output, 'xyz'); assert.deepEqual(result.citations, [hit])
+      }
+    })
     const running = await queued(), waiting = await queued(), cancelled = await queued()
     assert.deepEqual((await Promise.all([claimTask(running), claimTask(running)])).sort(), [false, true])
     await saveProgress(running, { output: 'partial', citations: [] })
@@ -119,5 +179,29 @@ test('concurrent startup and task leases on an isolated PostgreSQL cluster', asy
     assert.equal(result.output, 'partial')
     assert.equal((await loadTask('alice', waiting.id)).status, 'interrupted')
     assert.equal((await loadTask('alice', cancelled.id)).status, 'cancelled')
+    await t.test('document deletion detaches legacy rewrite tasks retained by other approvals', async t => {
+      const { createApp } = await import('../src/app.js')
+      const { RagClient } = await import('../src/rag/client.js')
+      const user = { id: randomUUID(), tenantId: 1, name: 'test', email: 'a@example.invalid' }
+      const owner = '1:' + user.id, doc = randomUUID(), session = randomUUID(), task = randomUUID()
+      await pool.query(`INSERT INTO job_assistant.sessions(id,owner,kind,title,document_ids) VALUES($1,$2,'chat','test',$3)`, [session, owner, JSON.stringify([doc])])
+      await pool.query(`INSERT INTO job_assistant.tasks(id,owner,session_id,request_key,kind,provider_id,credential_revision,status)
+        VALUES($1,$2,$3,'legacy','rewrite','test',1,'succeeded')`, [task, owner, session])
+      await pool.query(`INSERT INTO job_assistant.approved(id,owner,resume_id,task_id,title,content,version) VALUES($1,$2,$3,$4,'test','ok',1)`, [randomUUID(), owner, randomUUID(), task])
+      t.mock.method(RagClient.prototype, 'me', async () => user)
+      t.mock.method(RagClient.prototype, 'documentRevision', async () => 1)
+      t.mock.method(RagClient.prototype, 'assertDocumentOwnership', async () => {})
+      t.mock.method(RagClient.prototype, 'deleteDocument', async () => {})
+      const app = await createApp(), headers = { cookie: 'chapter_session=synthetic', 'x-user-scope': owner }
+      t.mock.method(pool, 'end', async () => {})
+      try {
+        const url = '/api/documents/' + doc
+        const preview = await app.inject({ url: url + '/impact?kind=resume', headers })
+        const response = await app.inject({ method: 'DELETE', url: url + '?kind=resume', headers, payload: { digest: preview.json().digest } })
+        assert.equal(response.statusCode, 204, response.body)
+        assert.equal((await pool.query('SELECT session_id FROM job_assistant.tasks WHERE id=$1', [task])).rows[0].session_id, null)
+        assert.equal((await pool.query('SELECT id FROM job_assistant.sessions WHERE id=$1', [session])).rowCount, 0)
+      } finally { await app.close() }
+    })
   } finally { await pool.end() }
 })

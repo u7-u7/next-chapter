@@ -17,6 +17,7 @@ export function startCatalogSync(app: FastifyInstance) {
   if (!schedule) return
   const { hours, sources } = schedule, controller = new AbortController()
   let timer: NodeJS.Timeout | undefined
+  let pending: Promise<void> | undefined
   const tick = async () => {
     try {
       const { opportunityDatabase } = await import('./store.js')
@@ -28,8 +29,8 @@ export function startCatalogSync(app: FastifyInstance) {
     } catch {
       if (!controller.signal.aborted) console.warn('岗位自动同步失败，请核对来源配置或稍后查看同步状态。')
     }
-    if (!controller.signal.aborted) timer = setTimeout(tick, 60_000).unref()
+    if (!controller.signal.aborted) timer = setTimeout(() => { pending = tick() }, 60_000).unref()
   }
-  app.addHook('onClose', () => { controller.abort(); clearTimeout(timer) })
-  app.addHook('onListen', async () => { void tick() })
+  app.addHook('onClose', async () => { controller.abort(); clearTimeout(timer); await pending })
+  app.addHook('onListen', async () => { pending = tick() })
 }

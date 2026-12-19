@@ -54,10 +54,10 @@ export const applicationInputSchema = z.object({
 export type ApplicationInput = z.infer<typeof applicationInputSchema> & { clientId?: string }
 type ValidateJobDocument = (id: string) => Promise<void>
 interface OriginRow { opportunity_id: string; document_id: string | null; imported_snapshot: Record<string, unknown>; source_url: string; source_link_kind: 'detail' | 'board' }
-interface ApplicationRow { id: string; company: string; role: string; status: Application['status']; notes: string; next_at: Date | null; tracking: Partial<ApplicationTracking> | null; origin_record?: OriginRow | null; revision: number; created_at: Date; updated_at: Date }
+interface ApplicationRow { id: string; request_key: string | null; company: string; role: string; status: Application['status']; notes: string; next_at: Date | null; tracking: Partial<ApplicationTracking> | null; origin_record?: OriginRow | null; revision: number; created_at: Date; updated_at: Date }
 // Trim heavy fields in PostgreSQL before transmitting a list. Preserve the legacy metadata fallback.
 function selectApplication(mode: 'detail' | 'list' | 'summary') {
-  const fields = mode === 'detail' ? 'a.*' : `a.id,a.company,a.role,a.status,a.notes,a.next_at,a.revision,a.created_at,a.updated_at,
+  const fields = mode === 'detail' ? 'a.*' : `a.id,a.request_key,a.company,a.role,a.status,a.notes,a.next_at,a.revision,a.created_at,a.updated_at,
     (a.tracking - 'submission' ${mode === 'summary' ? "- 'jdText' - 'interviewReview'" : ''})
       || jsonb_build_object('hasSubmission', a.tracking ? 'submission', 'hasReview', btrim(COALESCE(a.tracking->>'interviewReview','')) <> '') AS tracking`
   const snapshot = mode === 'summary' ? `CASE WHEN b.imported_snapshot ? 'metadata'
@@ -87,7 +87,8 @@ function applicationOrigin(row: ApplicationRow): ApplicationOrigin | null {
   return { opportunityId: origin.opportunity_id, documentId: origin.document_id, sourceUrl,
     sourceLinkKind: typeof snapshot.sourceUrl === 'string' && snapshot.sourceUrl ? snapshotSourceLinkKind(snapshot) : origin.source_link_kind }
 }
-const applicationView = (row: ApplicationRow): Application => ({ id: row.id, company: row.company, role: row.role, status: row.status, notes: row.notes,
+// CSV imports reconcile by the owner-scoped public ID. Keep the storage UUID private.
+const applicationView = (row: ApplicationRow): Application => ({ id: row.request_key ?? row.id, company: row.company, role: row.role, status: row.status, notes: row.notes,
   nextAt: row.next_at?.toISOString() ?? null, tracking: applicationTracking(row), origin: applicationOrigin(row), revision: row.revision, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() })
 
 export class ApplicationStore {
@@ -106,27 +107,27 @@ export class ApplicationStore {
     return applicationView(row)
   }
   private async row(owner: string, id: string, database: Queryable = this.database): Promise<ApplicationRow | undefined> {
-    return (await database.query<ApplicationRow>(`${selectApplication('detail')} WHERE a.owner=$1 AND a.id=$2`, [owner, id])).rows[0]
+    return (await database.query<ApplicationRow>(`${selectApplication('detail')} WHERE a.owner=$1 AND (a.request_key=$2 OR (a.request_key IS NULL AND a.id=$2))`, [owner, id])).rows[0]
   }
   async save(owner: string, input: ApplicationInput, id?: string, expectedRevision?: number, validateJob?: ValidateJobDocument, rag?: SubmissionReader): Promise<Application> {
     if (id) return this.update(owner, input, id, expectedRevision, validateJob, rag)
-    const newId = input.clientId ?? randomUUID()
+    const newId = randomUUID(), publicId = input.clientId ?? newId
     if (input.clientId) {
-      const existing = await this.row(owner, newId)
+      const existing = await this.row(owner, publicId)
       if (existing) return applicationView(existing)
     }
     const tracking = { ...emptyApplicationTracking(input.status), ...trackingObject(input.tracking) }
     const status = applicationStatusFor(tracking.progress)
     return this.withNewJob(owner, null, input.tracking, validateJob, async db => {
       await changeSubmission(db, owner, tracking, input, rag)
-      const inserted = await db.query(`INSERT INTO job_assistant.applications(owner,id,company,role,status,notes,next_at,tracking)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT(id) DO NOTHING RETURNING id`, [owner, newId, input.company, input.role, status, input.notes, input.nextAt, JSON.stringify(tracking)])
+      const inserted = await db.query(`INSERT INTO job_assistant.applications(owner,id,company,role,status,notes,next_at,tracking,request_key)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9) ON CONFLICT(owner,request_key) WHERE request_key IS NOT NULL DO NOTHING RETURNING id`, [owner, newId, input.company, input.role, status, input.notes, input.nextAt, JSON.stringify(tracking), input.clientId ?? null])
       if (!inserted.rowCount) {
-        const existing = await this.row(owner, newId, db)
+        const existing = await this.row(owner, publicId, db)
         if (existing) return applicationView(existing)
         throw conflict()
       }
-      return this.get(owner, newId, db)
+      return this.get(owner, publicId, db)
     })
   }
   private async update(owner: string, input: ApplicationInput, id: string, expectedRevision?: number, validateJob?: ValidateJobDocument, rag?: SubmissionReader): Promise<Application> {
@@ -139,7 +140,7 @@ export class ApplicationStore {
     return this.withNewJob(owner, prior.jdDocumentId, input.tracking, validateJob, async db => {
       await changeSubmission(db, owner, tracking, input, rag)
       const updated = await db.query(`UPDATE job_assistant.applications SET company=$3,role=$4,status=$5,notes=$6,next_at=$7,tracking=$8::jsonb,
-        revision=revision+1,updated_at=now() WHERE owner=$1 AND id=$2 AND revision=$9 RETURNING id`, [owner, id, input.company, input.role, status, input.notes, input.nextAt, JSON.stringify(tracking), expectedRevision])
+        revision=revision+1,updated_at=now() WHERE owner=$1 AND id=$2 AND revision=$9 RETURNING id`, [owner, current.id, input.company, input.role, status, input.notes, input.nextAt, JSON.stringify(tracking), expectedRevision])
       if (!updated.rowCount) throw conflict()
       return this.get(owner, id, db)
     })
@@ -154,7 +155,7 @@ export class ApplicationStore {
     })
   }
   async delete(owner: string, id: string, expectedRevision: number): Promise<void> {
-    const result = await this.database.query('DELETE FROM job_assistant.applications WHERE owner=$1 AND id=$2 AND revision=$3', [owner, id, expectedRevision])
+    const result = await this.database.query('DELETE FROM job_assistant.applications WHERE owner=$1 AND COALESCE(request_key,id)=$2 AND revision=$3', [owner, id, expectedRevision])
     if (!result.rowCount) {
       if (!await this.row(owner, id)) throw notFound()
       throw conflict()

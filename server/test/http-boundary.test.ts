@@ -25,17 +25,25 @@ async function rawRequest(port: number, path: string, headers: Record<string, st
   })
 }
 
+const names = ['DATABASE_URL', 'RAG_BASE_URL', 'APP_ENCRYPTION_KEY', 'APP_ORIGIN', 'PORT', 'HOST', 'DOTENV_CONFIG_QUIET'] as const
+const originalEnvironment = Object.fromEntries(names.map(name => [name, process.env[name]]))
+// Configure before importing createApp: this test must never contact the
+// developer's actual database/RAG or depend on an untracked .env file.
+Object.assign(process.env, { DATABASE_URL: 'postgresql://synthetic:synthetic@127.0.0.1:1/synthetic', RAG_BASE_URL: 'http://127.0.0.1:1', APP_ENCRYPTION_KEY: 'a7'.repeat(32), APP_ORIGIN: 'http://127.0.0.1:16200', PORT: '18100', HOST: '127.0.0.1', DOTENV_CONFIG_QUIET: 'true' })
+const { createApp } = await import('../src/app.js')
+const app = await createApp()
+test.after(async () => {
+  await app.close()
+  for (const name of names) {
+    if (originalEnvironment[name] === undefined) delete process.env[name]
+    else process.env[name] = originalEnvironment[name]
+  }
+})
+
 test('real HTTP absolute-form and encoded export paths cannot skip authentication or user-scope checks', async () => {
-  const names = ['DATABASE_URL', 'RAG_BASE_URL', 'APP_ENCRYPTION_KEY', 'APP_ORIGIN', 'PORT', 'HOST', 'DOTENV_CONFIG_QUIET'] as const
-  const originalEnvironment = Object.fromEntries(names.map(name => [name, process.env[name]]))
-  // Configure before importing createApp: this test must never contact the
-  // developer's actual database/RAG or depend on an untracked .env file.
-  Object.assign(process.env, { DATABASE_URL: 'postgresql://synthetic:synthetic@127.0.0.1:1/synthetic', RAG_BASE_URL: 'http://127.0.0.1:1', APP_ENCRYPTION_KEY: 'a7'.repeat(32), APP_ORIGIN: 'http://127.0.0.1:16200', PORT: '18100', HOST: '127.0.0.1', DOTENV_CONFIG_QUIET: 'true' })
   const originalMe = RagClient.prototype.me
   let nativeReads = 0
   RagClient.prototype.me = async () => { nativeReads += 1; return owner }
-  const { createApp } = await import('../src/app.js')
-  const app = await createApp()
   try {
     await app.listen({ host: '127.0.0.1', port: 0 })
     const port = (app.server.address() as AddressInfo).port
@@ -62,10 +70,96 @@ test('real HTTP absolute-form and encoded export paths cannot skip authenticatio
   } finally {
     RagClient.prototype.me = originalMe
     app.server.closeAllConnections()
-    await app.close()
-    for (const name of names) {
-      if (originalEnvironment[name] === undefined) delete process.env[name]
-      else process.env[name] = originalEnvironment[name]
-    }
   }
+})
+
+test('auth rejects foreign origins and clears cookies even if revocation is unavailable', async t => {
+  const { RagError } = await import('../src/rag/client.js')
+  const cookie = 'chapter_session=synthetic'
+  let status = 204
+  const calls: [string, string | undefined, string | null][] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    calls.push([url, options.method, new Headers(options.headers).get('authorization')])
+    if (!status) throw new Error('offline')
+    return new Response(null, { status })
+  })
+  for (const route of ['login', 'register', 'logout']) {
+    const result = await app.inject({ method: 'POST', url: '/api/auth/' + route, headers: { cookie, origin: 'https://foreign.invalid' } })
+    assert.equal(result.statusCode, 403); assert.equal(result.headers['set-cookie'], undefined)
+  }
+  const logout = (headers: Record<string, string>) => app.inject({ method: 'POST', url: '/api/auth/logout', headers })
+  assert.equal((await logout({})).statusCode, 204); assert.equal(calls.length, 0)
+  for (status of [204, 401, 403, 404, 0]) {
+    const result = await logout({ cookie, origin: 'http://127.0.0.1:16200' })
+    assert.equal(result.statusCode, 204)
+    assert.match(String(result.headers['set-cookie']), /chapter_session=;.*Path=\/.*HttpOnly.*SameSite=Strict/)
+    assert.deepEqual(calls.pop(), ['http://127.0.0.1:1/api/v1/auth/logout', 'POST', 'Bearer synthetic'])
+  }
+  t.mock.method(RagClient.prototype, 'me', async () => { throw new RagError('expired', 401) })
+  const expired = await app.inject({ url: '/api/auth/me', headers: { cookie } })
+  assert.match(String(expired.headers['set-cookie']), /Path=\/.*HttpOnly.*SameSite=Strict/)
+})
+
+test('document endpoints reject empty files and malformed XML before upload and trim titles', async t => {
+  t.mock.method(RagClient.prototype, 'me', async () => owner)
+  const uploads = t.mock.method(RagClient.prototype, 'uploadResume', async (_file: Blob, title: string) => ({ title }))
+  const headers = { cookie: 'chapter_session=synthetic', 'x-user-scope': scope }
+  for (const text of ['x\ufffe', 'x\ud800', 'x\r'.repeat(2000)]) {
+    const result = await app.inject({ method: 'POST', url: '/api/document-text?kind=resume', headers,
+      payload: { title: 'test', requestKey: owner.id, confirmIndex: true, text } })
+    assert.equal(result.statusCode, 422)
+  }
+  const upload = (data: string, title: string) => app.inject({ method: 'POST', url: '/api/documents',
+    headers: { ...headers, 'content-type': 'multipart/form-data; boundary=test' },
+    payload: '--test\r\nContent-Disposition: form-data; name="title"\r\n\r\n' + title +
+      '\r\n--test\r\nContent-Disposition: form-data; name="file"; filename="resume.pdf"\r\nContent-Type: application/pdf\r\n\r\n' + data + '\r\n--test--\r\n' })
+  assert.equal((await upload('', 'empty')).statusCode, 422)
+  assert.equal(uploads.mock.callCount(), 0)
+  assert.equal((await upload('pdf', '  ')).json().title, 'resume.pdf')
+  assert.equal((await upload('pdf', '  trimmed  ')).json().title, 'trimmed')
+})
+
+test('failed rollback discards the connection without masking the original error', async t => {
+  const { pool, transaction } = await import('../src/db.js')
+  const { inTransaction } = await import('../src/opportunities/store.js')
+  const released: boolean[] = []
+  const client = {
+    async query(sql: string) {
+      if (sql === 'ROLLBACK') throw new Error('broken connection')
+      return { rows: [], rowCount: 0 }
+    },
+    release(destroy = false) { released.push(destroy) },
+  }
+  t.mock.method(pool, 'connect', async () => client)
+  const original = new Error('work failed')
+  const fail = async () => { throw original }
+  await assert.rejects(transaction(fail), error => error === original)
+  await assert.rejects(inTransaction(pool, fail), error => error === original)
+  assert.deepEqual(released, [true, true])
+})
+
+test('catalog shutdown drains the in-flight tick before earlier close hooks run', async t => {
+  const { default: Fastify } = await import('fastify')
+  const { startCatalogSync } = await import('../src/opportunities/schedule.js')
+  const { pool } = await import('../src/db.js')
+  const server = Fastify(), events: string[] = []
+  let started!: () => void, resume!: () => void
+  const running = new Promise<void>(resolve => { started = resolve })
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  t.mock.method(pool, 'query', async () => {
+    started(); await gate; events.push('finished')
+    return { rows: [{ id: 'demo' }] }
+  })
+  server.addHook('onClose', async () => { events.push('closed') })
+  const previous = process.env
+  try {
+    process.env = { ...previous, JOB_SYNC_HOURS: '1', JOB_SYNC_SOURCES: 'demo' }
+    startCatalogSync(server)
+  } finally { process.env = previous }
+  await server.listen({ host: '127.0.0.1', port: 0 })
+  await running
+  const closing = server.close()
+  await new Promise(resolve => setImmediate(resolve))
+  resume(); await closing
+  assert.deepEqual(events, ['finished', 'closed'])
 })

@@ -83,3 +83,23 @@ test('only the exact SDK Anthropic beta flag is accepted while saved Base URLs s
   assert.throws(() => validateProviderUrl(base + '/v1/messages?beta=true', { allowLoopback: true }))
   for (const path of ['/v1/messages?beta=true&api_key=secret', '/models?beta=true', '/v1/messages?beta=false']) await assert.rejects(guarded(base + path, { method: 'POST' }))
 })
+
+test('implicit app origin permits local models only on loopback deployments', () => {
+  const saved = { ...process.env }
+  try {
+    delete process.env.APP_ORIGIN
+    delete process.env.CUSTOM_PROVIDER_ALLOW_PRIVATE_NETWORK
+    process.env.HOST = '127.0.0.1'
+    const local = 'http://127.0.0.1:11434/v1'
+    assert.equal(validateProviderUrl(local).href, local)
+    process.env.APP_ORIGIN = ''
+    assert.equal(validateProviderUrl(local).href, local)
+    process.env.HOST = '0.0.0.0'
+    assert.throws(() => validateProviderUrl(local))
+  } finally {
+    for (const key of ['APP_ORIGIN', 'HOST', 'CUSTOM_PROVIDER_ALLOW_PRIVATE_NETWORK']) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+  }
+})

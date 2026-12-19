@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { correctedTextDocx } from './rag/manual-docx.js'
+import { correctedTextDocx, validCorrection } from './rag/manual-docx.js'
 import { AppError } from './errors.js'
 import type { RagClient } from './rag/client.js'
 import type { RagDocumentKind } from './rag/types.js'
@@ -9,7 +9,7 @@ const kindSchema = z.enum(['resume', 'job'])
 const query = (request: FastifyRequest) => z.object({ kind: kindSchema }).strict().parse(request.query).kind
 const id = (request: FastifyRequest) => z.object({ id: z.uuid() }).parse(request.params).id
 const write = z.object({ title: z.string().trim().min(1).max(120), company: z.string().trim().max(120).optional(), expectedRevision: z.number().int().positive(), requestKey: z.uuid(), confirmIndex: z.literal(true) }).strict()
-const correction = z.string().min(1).max(100000).refine(value => value.trim().length > 0 && value.split('\n').length <= 2000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value))
+const correction = z.string().refine(validCorrection)
 type BeforeChange = (request: FastifyRequest, documentId: string, kind: RagDocumentKind) => Promise<void>
 
 export function registerDocumentVersionRoutes(app: FastifyInstance, currentRag: (request: FastifyRequest) => RagClient, beforeChange?: BeforeChange) {

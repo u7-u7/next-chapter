@@ -15,7 +15,7 @@ export interface ProviderNetworkPolicy {
 function hostname(value: string) { return value.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase() }
 function deploymentPolicy(): ProviderNetworkPolicy {
   let localOrigin = false
-  try { localOrigin = ['127.0.0.1', 'localhost', '::1'].includes(hostname(new URL(process.env.APP_ORIGIN || '').hostname)) } catch { /* 未配置公网来源时不默认开放内网。 */ }
+  try { localOrigin = ['127.0.0.1', 'localhost', '::1'].includes(hostname(new URL(process.env.APP_ORIGIN || 'http://127.0.0.1:16200').hostname)) } catch { /* 来源无效时不默认开放内网。 */ }
   const localHost = ['127.0.0.1', 'localhost', '::1'].includes(hostname(process.env.HOST || '127.0.0.1'))
   return { allowLoopback: localOrigin && localHost, allowPrivateNetwork: process.env.CUSTOM_PROVIDER_ALLOW_PRIVATE_NETWORK === 'true' }
 }

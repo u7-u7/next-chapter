@@ -1,8 +1,14 @@
+/// <reference lib="es2024.string" />
 import { crc32 } from 'node:zlib'
+
+export function validCorrection(text: string) {
+  return text.length <= 100000 && !!text.trim() && text.isWellFormed() &&
+    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(text) && text.replace(/\r\n?/g, '\n').split('\n').length <= 2000
+}
 
 // A small, deterministic OOXML document: retries send identical bytes to the native receipt API.
 export function correctedTextDocx(text: string): Uint8Array<ArrayBuffer> {
-  if (!text.trim() || text.length > 100000 || text.split('\n').length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)) throw new Error('invalid_correction_text')
+  if (!validCorrection(text)) throw new Error('invalid_correction_text')
   const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
   const paragraphs = text.replace(/\r\n?/g, '\n').split('\n').map(line => `<w:p><w:r><w:t xml:space="preserve">${escape(line)}</w:t></w:r></w:p>`).join('')
   const files = [

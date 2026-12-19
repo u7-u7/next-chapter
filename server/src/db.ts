@@ -68,6 +68,8 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS app_tasks_session ON job_assistant.tasks(owner,session_id,kind,status) WHERE session_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS app_tasks_active ON job_assistant.tasks(updated_at) WHERE status IN ('queued','running');
     CREATE INDEX IF NOT EXISTS app_tasks_owner ON job_assistant.tasks(owner,created_at DESC);
+    ALTER TABLE job_assistant.applications ADD COLUMN IF NOT EXISTS request_key UUID;
+    CREATE UNIQUE INDEX IF NOT EXISTS app_applications_request ON job_assistant.applications(owner,request_key) WHERE request_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS app_applications_owner ON job_assistant.applications(owner,updated_at DESC);`)
   await applyOpportunityMigration(pool)
   await applyApplicationTrackingMigration()
@@ -92,7 +94,10 @@ export async function recoverInterruptedTasks() {
 export function ownerId(user: { id: string; tenantId: number }) { return `${user.tenantId}:${user.id}` }
 export async function transaction<T>(work: (db: pg.PoolClient) => Promise<T>): Promise<T> {
   const db = await pool.connect()
+  let destroy = false
   try { await db.query('BEGIN'); const result = await work(db); await db.query('COMMIT'); return result }
-  catch (error) { await db.query('ROLLBACK'); throw error }
-  finally { db.release() }
+  catch (error) {
+    try { await db.query('ROLLBACK') } catch { destroy = true }
+    throw error
+  } finally { db.release(destroy) }
 }

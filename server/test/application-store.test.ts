@@ -11,7 +11,7 @@ import { withJobDocumentLock, clearJobDocumentReferences } from '../src/opportun
 Object.assign(process.env, { DATABASE_URL: 'postgresql://synthetic:synthetic@127.0.0.1:1/synthetic', RAG_BASE_URL: 'http://127.0.0.1:1', APP_ENCRYPTION_KEY: 'ca'.repeat(32), DOTENV_CONFIG_QUIET: 'true' })
 const { ApplicationStore, applicationInputSchema } = await import('../src/store.js')
 interface Row {
-  id: string; owner: string; company: string; role: string; status: ApplicationStatus; notes: string; next_at: Date | null
+  id: string; request_key?: string | null; owner: string; company: string; role: string; status: ApplicationStatus; notes: string; next_at: Date | null
   tracking: Partial<ApplicationTracking>; revision: number; created_at: Date; updated_at: Date
 }
 interface Bookmark { owner: string; applicationId: string; snapshot: Record<string, unknown>; opportunityId: string; documentId: string | null }
@@ -52,7 +52,7 @@ class MemoryApplications implements OpportunityDatabase {
     if (sql.startsWith('SELECT a.')) {
       assert.match(sql, /b.owner=a.owner AND b.application_id=a.id/)
       assert.match(sql, /WHERE a.owner=\$1/)
-      const owned = [...this.rows.values()].filter(row => row.owner === values[0] && (!values[1] || row.id === values[1]))
+      const owned = [...this.rows.values()].filter(row => row.owner === values[0] && (!values[1] || (row.request_key ?? row.id) === values[1]))
       const limit = /ORDER BY a.updated_at[^]*LIMIT (\d+)/.exec(sql)
       for (const row of limit ? owned.slice(0, Number(limit[1])) : owned) {
         const bookmark = this.bookmarks.find(item => item.owner === row.owner && item.applicationId === row.id)
@@ -69,9 +69,9 @@ class MemoryApplications implements OpportunityDatabase {
       if (draft?.owner === values[0] && draft) rows.push(draft)
     } else if (sql.startsWith('INSERT INTO job_assistant.applications')) {
       const id = String(values[1])
-      assert.match(sql, /ON CONFLICT\(id\) DO NOTHING/)
-      if (!this.rows.has(id)) {
-        this.add({ ...fixture(String(values[0])), id, company: String(values[2]), role: String(values[3]), status: values[4] as ApplicationStatus, notes: String(values[5]), next_at: values[6] ? new Date(String(values[6])) : null, tracking: JSON.parse(String(values[7])) })
+      assert.match(sql, /ON CONFLICT\(owner,request_key\) WHERE request_key IS NOT NULL DO NOTHING/)
+      if (!values[8] || ![...this.rows.values()].some(row => row.owner === values[0] && row.request_key === values[8])) {
+        this.add({ ...fixture(String(values[0])), id, request_key: values[8] as string | null, company: String(values[2]), role: String(values[3]), status: values[4] as ApplicationStatus, notes: String(values[5]), next_at: values[6] ? new Date(String(values[6])) : null, tracking: JSON.parse(String(values[7])) })
         rows = [{ id }]
       }
     } else if (sql.startsWith('UPDATE job_assistant.applications') && sql.includes('tracking=jsonb_set')) {
@@ -88,7 +88,7 @@ class MemoryApplications implements OpportunityDatabase {
         rows = [{ id: row.id }]
       }
     } else if (sql.startsWith('DELETE FROM job_assistant.applications')) {
-      const row = this.rows.get(String(values[1]))
+      const row = [...this.rows.values()].find(item => item.owner === values[0] && (item.request_key ?? item.id) === values[1])
       assert.match(sql, /AND revision=\$3/)
       if (row && row.owner === values[0] && row.revision === values[2]) { this.rows.delete(row.id); rows = [{ id: row.id }] }
     } else throw new Error('Unexpected application query')
@@ -139,9 +139,13 @@ test('create clientId retries reuse current owned record without overwriting sta
   await store.save('owner-A', { ...payload('offer'), notes: 'Offer人工备注', tracking: { progress: 'verbal_offer' } }, clientId, 1)
   const lateRetry = await store.save('owner-A', { ...payload(), clientId })
   assert.equal(lateRetry.status, 'offer'); assert.equal(lateRetry.notes, 'Offer人工备注'); assert.equal(lateRetry.tracking.progress, 'verbal_offer'); assert.equal(lateRetry.revision, 2)
-  await assert.rejects(() => store.save('owner-B', { ...payload(), clientId }), error => error instanceof AppError && error.status === 409)
   await assert.rejects(() => store.delete('owner-B', clientId, 2), error => error instanceof AppError && error.status === 404)
-  assert.equal(database.rows.get(clientId)?.owner, 'owner-A')
+  const other = await store.save('owner-B', { ...payload(), clientId })
+  assert.equal(other.status, 'saved'); assert.equal(other.id, clientId)
+  assert.equal(database.rows.size, 2); assert.equal(database.rows.has(clientId), false)
+  assert.equal((await store.get('owner-A', clientId)).status, 'offer')
+  const legacy = database.add(fixture())
+  assert.equal((await store.save('owner-A', { ...payload('offer'), clientId: legacy.id })).status, 'saved')
 })
 
 test('only explicit new JD associations are verified, invalid ownership leaves the record untouched', async () => {
@@ -222,13 +226,13 @@ test('real application HTTP contracts keep readonly origin private and validate 
     const updated = await app.inject({ method: 'PUT', url: '/api/applications/' + clientId, headers: headers(), payload: { ...payload('saved'), notes: 'legacy note', expectedRevision: 1 } })
     assert.equal(updated.statusCode, 200); assert.equal(updated.json().tracking.jdDocumentId, ownedDocument); assert.equal(attachmentReads, 1)
     const forbidden = await app.inject({ method: 'PUT', url: '/api/applications/' + clientId, headers: headers(), payload: { ...payload(), expectedRevision: 2, tracking: { jdDocumentId: randomUUID() } } })
-    assert.equal(forbidden.statusCode, 404); assert.equal(database.rows.get(clientId)?.revision, 2)
+    assert.equal(forbidden.statusCode, 404); assert.equal([...database.rows.values()][0]?.revision, 2)
     const remove = (expectedRevision?: number) => app.inject({ method: 'DELETE', url: '/api/applications/' + clientId, headers: headers(), payload: { expectedRevision } })
     assert.equal((await remove()).statusCode, 422)
     assert.equal((await remove(1)).statusCode, 409)
-    assert.equal(database.rows.get(clientId)?.revision, 2)
+    assert.equal([...database.rows.values()][0]?.revision, 2)
     assert.equal((await remove(2)).statusCode, 204)
-    assert.equal(database.rows.has(clientId), false)
+    assert.equal(database.rows.size, 0)
   } finally { await app.close() }
 })
 

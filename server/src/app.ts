@@ -40,8 +40,9 @@ function actor(request: FastifyRequest): Actor {
 }
 function param(request: FastifyRequest, key = 'id') { return z.string().parse((request.params as Record<string, unknown>)[key]) }
 function query(request: FastifyRequest) { return request.query as Record<string, unknown> }
+const sessionCookie = { httpOnly: true, sameSite: 'strict', secure: config.APP_ORIGIN.startsWith('https:'), path: '/' } as const
 function setSession(reply: FastifyReply, token: string) {
-  reply.setCookie('chapter_session', token, { httpOnly: true, sameSite: 'strict', secure: config.APP_ORIGIN.startsWith('https:'), path: '/', maxAge: 86400 })
+  reply.setCookie('chapter_session', token, { ...sessionCookie, maxAge: 86400 })
 }
 async function currentActor(token: string): Promise<Actor> {
   const rag = new RagClient(config.RAG_BASE_URL, token)
@@ -59,8 +60,8 @@ async function uploadResume(request: FastifyRequest) {
       filename = part.filename; mimeType = part.mimetype
     } else if (part.fieldname === 'title') title = String(part.value)
   }
-  if (!bytes) throw new AppError(422, 'invalid_file', '请选择一份 PDF 或 Word 文档。')
-  return actor(request).rag.uploadResume(new Blob([bytes], { type: mimeType }), z.string().min(1).max(120).parse(title || filename), filename)
+  if (!bytes?.length) throw new AppError(422, 'invalid_file', '请选择一份 PDF 或 Word 文档。')
+  return actor(request).rag.uploadResume(new Blob([bytes], { type: mimeType }), z.string().min(1).max(120).parse((title.trim() || filename).trim()), filename)
 }
 
 export async function createApp() {
@@ -72,14 +73,15 @@ export async function createApp() {
   app.addHook('preHandler', async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff')
     const route = request.routeOptions.url ?? ''
-    if (!route.startsWith('/api/') || route.startsWith('/api/auth/') || route === calendarFeedRoute) return
+    if (!route.startsWith('/api/') || route === calendarFeedRoute) return
+    const origin = request.headers.origin
+    const localOrigins = new Set([config.APP_ORIGIN, 'http://127.0.0.1:16200', 'http://localhost:16200', `http://127.0.0.1:${config.PORT}`, `http://localhost:${config.PORT}`])
+    if (!['GET', 'HEAD'].includes(request.method) && origin !== undefined && !localOrigins.has(origin)) throw new AppError(403, 'origin_rejected', '请求来源不匹配，请从当前应用重新操作。')
+    if (route.startsWith('/api/auth/')) return
     const token = request.cookies.chapter_session
     if (!token) throw new AppError(401, 'login_required', '请先登录。')
     request.actor = await currentActor(token)
     if (request.headers['x-user-scope'] !== request.actor.owner) throw new AppError(409, 'scope_changed', '登录账号或空间已变化，请刷新后再操作。')
-    const origin = request.headers.origin
-    const localOrigins = new Set([config.APP_ORIGIN, 'http://127.0.0.1:16200', 'http://localhost:16200', `http://127.0.0.1:${config.PORT}`, `http://localhost:${config.PORT}`])
-    if (!['GET', 'HEAD'].includes(request.method) && origin && !localOrigins.has(origin)) throw new AppError(403, 'origin_rejected', '请求来源不匹配，请从当前应用重新操作。')
   })
   app.addHook('onResponse', async (request, reply) => {
     if (reply.statusCode >= 500 || reply.elapsedTime >= 3000) {
@@ -106,7 +108,7 @@ export async function createApp() {
     if (!request.cookies.chapter_session) return { user: null }
     try { return { user: (await currentActor(request.cookies.chapter_session)).user } }
     catch (error) {
-      if (error instanceof RagError && [401, 403].includes(error.status)) { reply.clearCookie('chapter_session', { path: '/' }); return { user: null } }
+      if (error instanceof RagError && [401, 403].includes(error.status)) { reply.clearCookie('chapter_session', sessionCookie); return { user: null } }
       throw error
     }
   })
@@ -122,7 +124,12 @@ export async function createApp() {
     setSession(reply, session.token)
     return { user: session.user }
   })
-  app.post('/api/auth/logout', async (_request, reply) => { reply.clearCookie('chapter_session', { path: '/' }); return reply.status(204).send() })
+  app.post('/api/auth/logout', async (request, reply) => {
+    const token = request.cookies.chapter_session
+    reply.clearCookie('chapter_session', sessionCookie)
+    if (token) await new RagClient(config.RAG_BASE_URL, token).logout()
+    return reply.status(204).send()
+  })
   app.get('/api/settings', request => getSettings(actor(request).owner))
   app.post('/api/settings/providers', async request => {
     const body = providerDefinitionSchema.extend({ clientId: z.uuid(), apiKey: z.string().max(4096).optional() }).parse(request.body)
@@ -229,6 +236,8 @@ export async function createApp() {
         input=input-'sourcePins',updated_at=now() WHERE owner=$1 AND input->'documentIds' @> $2::jsonb`, parameters)
       await db.query(`DELETE FROM job_assistant.approved WHERE owner=$1 AND (resume_id=$3 OR task_id IN
         (SELECT id FROM job_assistant.tasks WHERE owner=$1 AND input->'documentIds' @> $2::jsonb))`, [...parameters,id])
+      await db.query(`UPDATE job_assistant.tasks SET session_id=NULL WHERE owner=$1 AND kind='rewrite' AND session_id IN
+        (SELECT id FROM job_assistant.sessions WHERE owner=$1 AND document_ids @> $2::jsonb)`, parameters)
       await db.query('DELETE FROM job_assistant.sessions WHERE owner=$1 AND document_ids @> $2::jsonb', parameters)
       if (kind === 'job') {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['job-document:' + current.owner + ':' + id])

@@ -14,6 +14,8 @@ export const searchCriteria = z.object({
   salary: term, experience: term, education: term,
 }).strict()
 
+export interface FavoriteUpdate { id: string; revision: number; title: string; company: string }
+
 export class CatalogWatchStore {
   constructor(private readonly db: OpportunityDatabase) {}
 
@@ -44,20 +46,21 @@ export class CatalogWatchStore {
     const result = action === 'delete'
       ? await this.db.query('DELETE FROM job_assistant.opportunity_searches WHERE owner=$1 AND id=$2', [owner, id])
       : 'subscribed' in action
-        ? await this.db.query('UPDATE job_assistant.opportunity_searches SET subscribed=$3,seen_at=now() WHERE owner=$1 AND id=$2 AND subscribed<>$3', [owner, id, action.subscribed])
+        ? await this.db.query('UPDATE job_assistant.opportunity_searches SET subscribed=$3,seen_at=CASE WHEN subscribed<>$3 THEN now() ELSE seen_at END WHERE owner=$1 AND id=$2', [owner, id, action.subscribed])
         : await this.db.query('UPDATE job_assistant.opportunity_searches SET seen_at=greatest(seen_at,least(now(),$3::timestamptz)) WHERE owner=$1 AND id=$2', [owner, id, action.checkedAt])
     if (!result.rowCount) throw notFound()
   }
 
-  async read(owner: string, changes?: Map<string, string>): Promise<CatalogWatchlist> {
+  async read(owner: string, changes?: Map<string, string>, favorites?: FavoriteUpdate[]): Promise<CatalogWatchlist> {
     const { rows } = await this.db.query<{ id: string; criteria: unknown; subscribed: boolean; seen_at: string }>(
       `SELECT id,criteria,subscribed,to_char(seen_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS seen_at
        FROM job_assistant.opportunity_searches WHERE owner=$1 ORDER BY created_at DESC LIMIT 10`, [owner])
-    const summary = await this.db.query<{ checked_at: string; updates: string; latest: string }>(`SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS checked_at,count(*) AS updates,max(o.updated_at)::text AS latest
+    const summary = await this.db.query<{ checked_at: string; updates: string; favorites: FavoriteUpdate[] | null }>(`SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS checked_at,count(*) AS updates,
+      ${favorites ? `json_agg(json_build_object('id',o.id,'revision',o.revision,'title',o.title,'company',o.company) ORDER BY o.updated_at DESC,o.id)` : 'NULL'} AS favorites
       FROM job_assistant.opportunity_favorites f JOIN job_assistant.opportunities o ON o.id=f.opportunity_id
       WHERE f.owner=$1 AND ${chinaScopeSql()} AND f.seen_revision<o.revision`, [owner])
     const checkedAt = summary.rows[0]!.checked_at
-    if (summary.rows[0]?.latest) changes?.set('favorites', summary.rows[0].latest)
+    for (const item of summary.rows[0]?.favorites ?? []) favorites?.push(item)
     const searches: CatalogSearch[] = []
     for (const row of rows) {
       const criteria = searchCriteria.parse(row.criteria), seenAt = row.seen_at
