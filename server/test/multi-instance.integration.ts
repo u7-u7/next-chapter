@@ -51,7 +51,9 @@ test('concurrent startup and task leases on an isolated PostgreSQL cluster', asy
       assert.equal(claims.filter(Boolean).length, 1)
       await catalog.failSource('demo', claims.find(Boolean) as string, 'offline')
       assert.equal(await catalog.claimSource('demo', 24), false)
-      assert.ok(await catalog.claimSource('demo'), 'manual retry remains available')
+      const retry = await catalog.claimSource('demo')
+      assert.ok(retry, 'manual retry remains available')
+      await catalog.failSource('demo', retry, 'offline')
     })
     await t.test('subscriptions, rescheduling, time zones and private push delivery across replicas', async t => {
       const { addDevice, dispatch } = await import('../src/notifications/push.js')
@@ -122,6 +124,50 @@ test('concurrent startup and task leases on an isolated PostgreSQL cluster', asy
       assert.notEqual(paused.seenAt, search.seenAt)
       await watch.change(owner, search.id, { subscribed: true })
       assert.equal((await watch.read(owner)).searches[0]?.subscribed, true)
+    })
+    await t.test('a subscription saved or read during a snapshot sees the rows after commit', async () => {
+      const { CatalogWatchStore } = await import('../src/opportunities/watchlist.js')
+      const { OpportunityStore } = await import('../src/opportunities/store.js')
+      const watch = new CatalogWatchStore(pool), owner = 'snapshot-reader'
+      const token = await new OpportunityStore(pool).claimSource('demo')
+      assert.ok(token)
+      const writer = await pool.connect()
+      try {
+        await writer.query('BEGIN')
+        await writer.query(`INSERT INTO job_assistant.opportunities(id,source_id,external_id,title,company,source_url,content_hash,china_eligible)
+          VALUES($1,'demo','pending','后端开发','示例企业','https://example.invalid','hash',true)`, [randomUUID()])
+        await watch.save(owner, { q: '后端开发', availability: 'open' })
+        const before = await watch.read(owner), search = before.searches[0]!
+        assert.equal(search.updates, 0)
+        await watch.change(owner, search.id, { subscribed: false })
+        await watch.change(owner, search.id, { subscribed: true })
+        await watch.change(owner, search.id, { checkedAt: before.checkedAt })
+        await writer.query("UPDATE job_assistant.opportunity_sources SET status='ready',sync_token=NULL,lease_until=NULL WHERE sync_token=$1", [token])
+        await writer.query('COMMIT')
+        const after = await watch.read(owner)
+        assert.equal(after.searches[0]?.updates, 1)
+        await watch.change(owner, search.id, { checkedAt: after.checkedAt })
+        assert.equal((await watch.read(owner)).searches[0]?.updates, 0)
+      } finally {
+        await writer.query('ROLLBACK')
+        writer.release()
+      }
+    })
+    await t.test('full catalog pages collapse only cross-source matches and keep the preferred link', async () => {
+      const { OpportunityStore } = await import('../src/opportunities/store.js')
+      const catalog = new OpportunityStore(pool), owner = 'catalog-pages'
+      const before = await catalog.list(owner, { page: 1, pageSize: 20 })
+      await pool.query("INSERT INTO job_assistant.opportunity_sources(id,name,homepage,kind,license) VALUES('second','second','second','official','test')")
+      const first = randomUUID(), other = randomUUID()
+      await pool.query(`INSERT INTO job_assistant.opportunities(id,source_id,external_id,title,company,source_url,content_hash,china_eligible,china_locations,availability,posted_at)
+        VALUES($1,'demo','primary','工程师','Acme','https://example.invalid','hash',true,'{北京}','active',now()),
+              ($2,'second','mirror','工程师',' acme ','https://example.invalid','hash',true,'{北京}','unknown',now())`, [first, other])
+      const page = await catalog.list(owner, { page: 1, pageSize: 1 })
+      assert.equal(page.total, before.total + 1)
+      assert.equal(page.items[0]?.id, first)
+      assert.deepEqual(page.items[0]?.alternatives?.map(row => row.id), [other])
+      assert.notEqual((await catalog.list(owner, { page: 2, pageSize: 1 })).items[0]?.id, first)
+      assert.equal((await catalog.list(owner, { page: 1, pageSize: 1, sourceId: 'second' })).items[0]?.id, other)
     })
     await t.test('reviewing the newest favorite does not change older alert IDs', async () => {
       const { inbox } = await import('../src/notifications/feed.js')

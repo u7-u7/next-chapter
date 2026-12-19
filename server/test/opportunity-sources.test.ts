@@ -7,7 +7,7 @@ import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fetchStapplySlice, fetchTencent, sourceMaxBytes, stapplyManifestUrl } from '../src/opportunities/sources.js'
 import { jobText, normalizeStapply, normalizeTencent, sourceDate } from '../src/opportunities/normalize.js'
-import { validateSourceUrl, type SourceHttp } from '../src/opportunities/source-http.js'
+import { publicAddress, validateSourceUrl, type SourceHttp } from '../src/opportunities/source-http.js'
 import { sourceResponseLimit, stapplyPolicies, type StapplySlice } from '../src/opportunities/source-policy.js'
 import { chinaLocation } from '../src/opportunities/china.js'
 import { mokaCompanyNames } from '../src/opportunities/moka-companies.js'
@@ -49,6 +49,8 @@ test('new large channels have explicit source budgets without increasing the exi
   assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/moka/jobs.csv')), 144 * 1024 * 1024)
   assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/beisen/jobs.csv')), 384 * 1024 * 1024)
   assert.equal(stapplyPolicies.beisen.maxRows, 240_000)
+  assert.equal(sourceResponseLimit(validateSourceUrl('https://storage.stapply.ai/jobs/v1/wintalent/jobs.csv')), 128 * 1024 * 1024)
+  assert.equal(stapplyPolicies.wintalent.maxRows, 60_000)
   assert.throws(() => validateSourceUrl('https://storage.stapply.ai/jobs/v1/all.csv'))
   assert.throws(() => validateSourceUrl('https://storage.stapply.ai/jobs/v1/not-registered/jobs.csv'))
 })
@@ -169,6 +171,27 @@ test('fixed source allowlist rejects arbitrary/private URLs and GB-sized full ma
   const f = fixture([row()], { size_bytes: sourceMaxBytes + 1 })
   await assert.rejects(fetchStapplySlice('jd', new AbortController().signal, { http: f.http }), { code: 'job_source_manifest' })
   assert.deepEqual(f.calls, [stapplyManifestUrl])
+  for (const metadata of [{ rows: 60_001 }, { size_bytes: 128 * 1024 * 1024 + 1 }]) {
+    const hotjob = fixture([], metadata, 'wintalent')
+    await assert.rejects(fetchStapplySlice('wintalent', new AbortController().signal, { http: hotjob.http }),
+      { code: 'job_source_manifest', message: /超出该来源上限（60000 行、134217728 字节）/ })
+    assert.deepEqual(hotjob.calls, [stapplyManifestUrl])
+  }
+})
+
+test('source DNS retries once, pins only a fully public answer and respects cancellation', async () => {
+  const url = validateSourceUrl(stapplyManifestUrl), controller = new AbortController()
+  const allowed = { address: '8.8.8.8', family: 4 }, blocked = { address: '198.18.0.1', family: 4 }
+  let calls = 0
+  assert.deepEqual(await publicAddress(url, controller.signal, async () => ++calls === 1 ? [blocked] : [allowed]), allowed)
+  assert.equal(calls, 2)
+  calls = 0
+  await assert.rejects(publicAddress(url, controller.signal, async () => { calls++; return [allowed, blocked] }), { code: 'job_source_address' })
+  assert.equal(calls, 2)
+  const pending = publicAddress(url, controller.signal, async () => { calls++; return [blocked] })
+  controller.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(calls, 3)
 })
 
 test('Abort destroys a CSV stream and does not return a successful partial snapshot', async () => {

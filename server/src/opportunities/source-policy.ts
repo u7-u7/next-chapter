@@ -10,7 +10,8 @@ export const stapplyPolicies = {
   // The Dec 13 manifest reached 137 MB (Moka) and 222,368 rows (Beisen).
   moka: { maxBytes: 144 * 1024 * 1024, maxRows: 80_000, timeoutMs: 480_000, diskFirst: true },
   beisen: { maxBytes: 384 * 1024 * 1024, maxRows: 240_000, timeoutMs: 480_000, diskFirst: true },
-  wintalent: { maxBytes: sourceMaxBytes, maxRows: 30_000, timeoutMs: 240_000, diskFirst: true },
+  // The Dec 18 Wintalent snapshot grew to 104,337,371 bytes and 47,461 rows.
+  wintalent: { maxBytes: 128 * 1024 * 1024, maxRows: 60_000, timeoutMs: 240_000, diskFirst: true },
 } as const
 export type StapplySlice = keyof typeof stapplyPolicies
 

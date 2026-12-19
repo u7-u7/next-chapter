@@ -267,10 +267,15 @@ export class OpportunityStore {
     }
     // In private collections, keep separate links to each saved receipt.
     const collapse = !query.favoriteOnly && !query.savedOnly && !query.sourceId
+    // On the full catalog, only companies listed by multiple sources need a
+    // per-job identity. Avoid a second catalog scan for selective searches.
+    const sharedCompanies = collapse && !where.values.length ? `AND lower(trim(o.company)) IN (
+      SELECT lower(trim(company)) FROM job_assistant.opportunities WHERE china_eligible
+      GROUP BY 1 HAVING min(source_id)<>max(source_id))` : ''
     const rank = 'priority,week DESC NULLS LAST,id'
     const rows = await this.database.query<OpportunityRow>(`WITH ranked AS MATERIALIZED (
       SELECT o.id,o.source_id,
-        CASE WHEN ${collapse} AND cardinality(o.china_locations)>0 THEN md5(ROW(lower(trim(o.company)),lower(trim(o.title)),o.china_locations,o.recruitment_type)::text)::uuid END AS identity_key,
+        CASE WHEN ${collapse} AND cardinality(o.china_locations)>0 ${sharedCompanies} THEN md5(ROW(lower(trim(o.company)),lower(trim(o.title)),o.china_locations,o.recruitment_type)::text)::uuid END AS identity_key,
         CASE ${effectiveAvailabilitySql()} WHEN 'active' THEN 0 WHEN 'unknown' THEN 1 WHEN 'missing' THEN 2 ELSE 3 END AS priority,
         date_trunc('week', greatest(o.posted_at,o.source_updated_at) AT TIME ZONE 'Asia/Shanghai') AS week
       ${catalogFrom} ${where.sql}
@@ -280,7 +285,7 @@ export class OpportunityStore {
     ), visible AS (
       SELECT r.*,d.ids FROM ranked r LEFT JOIN duplicates d USING(identity_key) WHERE d.ids IS NULL OR d.ids[1]=r.id
     ), page AS (
-      SELECT *, row_number() OVER (ORDER BY ${rank}) AS ordinal FROM visible ORDER BY ${rank} LIMIT $${values.length + 1} OFFSET $${values.length + 2}
+      SELECT * FROM visible ORDER BY ${rank} LIMIT $${values.length + 1} OFFSET $${values.length + 2}
     )
     SELECT ${catalogFields},counts.total,
       (SELECT jsonb_agg(jsonb_build_object('id',a.id,'sourceName',src.name,'sourceUrl',a.source_url,
@@ -288,7 +293,7 @@ export class OpportunityStore {
         FROM job_assistant.opportunities a JOIN job_assistant.opportunity_sources src ON src.id=a.source_id
         WHERE a.id=ANY(p.ids) AND a.id<>p.id) AS alternatives
     ${catalogFrom} JOIN page p ON p.id=o.id
-    RIGHT JOIN (SELECT count(*) AS total FROM visible) counts ON TRUE ORDER BY p.ordinal`, [...values, pageSize, (page - 1) * pageSize])
+    RIGHT JOIN (SELECT count(*) AS total FROM visible) counts ON TRUE ORDER BY p.priority,p.week DESC NULLS LAST,p.id`, [...values, pageSize, (page - 1) * pageSize])
     const items = rows.rows.filter(row => row.id).map(row => { const { description: _description, requirements: _requirements, ...item } = opportunityView(row); return item })
     return { items, total: Number(rows.rows[0]?.total ?? 0), page, pageSize, ...canonical }
   }
@@ -360,9 +365,12 @@ export class OpportunityStore {
     return result.rowCount ?? 0
   }
 
-  async failSource(id: string, token: string, _safeMessage: string): Promise<void> {
+  async failSource(id: string, token: string, code: string): Promise<void> {
     // Upstream responses may contain request URLs or credentials; persist only a fixed user-safe error.
-    const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET status='failed',last_error=$3,sync_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1 AND sync_token=$2`, [id, token, '本次来源同步失败；已保留上次成功收录的岗位，请稍后重试。'])
+    const reason = code === 'job_source_address' ? '来源地址解析异常，请检查 DNS 或代理设置。'
+      : code === 'job_source_manifest' ? '来源清单不符合要求，请核对文件大小、行数和格式。'
+      : '本次来源同步失败，请稍后重试。'
+    const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET status='failed',last_error=$3,sync_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1 AND sync_token=$2`, [id, token, reason + '已保留上次成功收录的岗位。'])
     if (result.rowCount) invalidatePublicMetadata(this.database)
   }
 }
@@ -376,4 +384,4 @@ export const filters = async () => (await defaultStore()).filters()
 export const ensureSource = async (source: OpportunitySourceDefinition) => (await defaultStore()).ensureSource(source)
 export const claimSource = async (id: string) => (await defaultStore()).claimSource(id)
 export const commitSnapshot = async (id: string, token: string, snapshot: OpportunitySnapshot) => (await defaultStore()).commitSnapshot(id, token, snapshot)
-export const failSource = async (id: string, token: string, safeMessage: string) => (await defaultStore()).failSource(id, token, safeMessage)
+export const failSource = async (id: string, token: string, code: string) => (await defaultStore()).failSource(id, token, code)

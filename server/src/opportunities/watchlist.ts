@@ -16,6 +16,11 @@ export const searchCriteria = z.object({
 
 export interface FavoriteUpdate { id: string; revision: number; title: string; company: string }
 
+// PostgreSQL now() stamps every row at transaction start. A large import can remain
+// invisible for minutes. Only acknowledge changes up to the oldest live sync claim.
+const catalogCheckpoint = `(SELECT coalesce(min(last_attempt_at),now()) FROM job_assistant.opportunity_sources
+  WHERE status='syncing' AND lease_until>now())`
+
 export class CatalogWatchStore {
   constructor(private readonly db: OpportunityDatabase) {}
 
@@ -38,7 +43,7 @@ export class CatalogWatchStore {
       const prior = await client.query<{ identical: boolean }>('SELECT criteria=$2::jsonb AS identical FROM job_assistant.opportunity_searches WHERE owner=$1', [owner, criteria])
       if (prior.rows.some(row => row.identical)) throw new AppError(409, 'search_exists', '这组条件已保存，可以在「我的搜索」查看。')
       if (prior.rows.length >= 10) throw new AppError(409, 'search_limit', '最多保留 10 组搜索，请先移除不再使用的条件。')
-      await client.query('INSERT INTO job_assistant.opportunity_searches(owner,id,criteria) VALUES($1,$2,$3)', [owner, randomUUID(), criteria])
+      await client.query(`INSERT INTO job_assistant.opportunity_searches(owner,id,criteria,seen_at) VALUES($1,$2,$3,${catalogCheckpoint})`, [owner, randomUUID(), criteria])
     })
   }
 
@@ -46,8 +51,8 @@ export class CatalogWatchStore {
     const result = action === 'delete'
       ? await this.db.query('DELETE FROM job_assistant.opportunity_searches WHERE owner=$1 AND id=$2', [owner, id])
       : 'subscribed' in action
-        ? await this.db.query('UPDATE job_assistant.opportunity_searches SET subscribed=$3,seen_at=CASE WHEN subscribed<>$3 THEN now() ELSE seen_at END WHERE owner=$1 AND id=$2', [owner, id, action.subscribed])
-        : await this.db.query('UPDATE job_assistant.opportunity_searches SET seen_at=greatest(seen_at,least(now(),$3::timestamptz)) WHERE owner=$1 AND id=$2', [owner, id, action.checkedAt])
+        ? await this.db.query(`UPDATE job_assistant.opportunity_searches SET subscribed=$3,seen_at=CASE WHEN subscribed<>$3 THEN ${catalogCheckpoint} ELSE seen_at END WHERE owner=$1 AND id=$2`, [owner, id, action.subscribed])
+        : await this.db.query(`UPDATE job_assistant.opportunity_searches SET seen_at=greatest(seen_at,least(${catalogCheckpoint},$3::timestamptz)) WHERE owner=$1 AND id=$2`, [owner, id, action.checkedAt])
     if (!result.rowCount) throw notFound()
   }
 
@@ -55,7 +60,7 @@ export class CatalogWatchStore {
     const { rows } = await this.db.query<{ id: string; criteria: unknown; subscribed: boolean; seen_at: string }>(
       `SELECT id,criteria,subscribed,to_char(seen_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS seen_at
        FROM job_assistant.opportunity_searches WHERE owner=$1 ORDER BY created_at DESC LIMIT 10`, [owner])
-    const summary = await this.db.query<{ checked_at: string; updates: string; favorites: FavoriteUpdate[] | null }>(`SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS checked_at,count(*) AS updates,
+    const summary = await this.db.query<{ checked_at: string; updates: string; favorites: FavoriteUpdate[] | null }>(`SELECT to_char(${catalogCheckpoint} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS checked_at,count(*) AS updates,
       ${favorites ? `json_agg(json_build_object('id',o.id,'revision',o.revision,'title',o.title,'company',o.company) ORDER BY o.updated_at DESC,o.id)` : 'NULL'} AS favorites
       FROM job_assistant.opportunity_favorites f JOIN job_assistant.opportunities o ON o.id=f.opportunity_id
       WHERE f.owner=$1 AND ${chinaScopeSql()} AND f.seen_revision<o.revision`, [owner])

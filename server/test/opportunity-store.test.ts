@@ -342,7 +342,7 @@ test('favorites and subscriptions only touch one owner and preserve the exact ti
     { match: /opportunity_searches WHERE owner=\$1/, rows: [{ id: 'key', criteria: { q: 'Java' }, subscribed: true, seen_at: at }] },
     { match: /f.owner=\$1.*seen_revision<o.revision/, rows: [{ checked_at: at, updates: '2' }] },
     { match: /o.requirements.*o.updated_at>\$3.*o.updated_at<=\$1/, rows: [{ total: '4' }], check: values => assert.deepEqual(values, [at, '%Java%', at]) },
-    { match: /seen_at=greatest.*WHERE owner=\$1 AND id=\$2/, count: 1, check: values => assert.deepEqual(values, ['A', 'key', at]) },
+    { match: /seen_at=greatest.*min\(last_attempt_at\).*status='syncing' AND lease_until>now\(\).*WHERE owner=\$1 AND id=\$2/s, count: 1, check: values => assert.deepEqual(values, ['A', 'key', at]) },
   ])
   const store = new CatalogWatchStore(database)
   await store.favorite('A', 'job', 3)

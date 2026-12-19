@@ -27,7 +27,10 @@ function manifestSlice(manifest: unknown, slice: StapplySlice): { metadata: Slic
   const snapshotAt = sourceDate(value?.generated_at)
   if (value?.version !== '2.0' || !snapshotAt || !entry) throw sourceFailure('job_source_manifest', '岗位快照版本或来源元数据不符合已支持的格式。')
   const csv = stringValue(entry.csv), rows = entry.rows, bytes = entry.size_bytes, digest = stringValue(entry.sha256), columns = entry.columns
-  if (csv !== `https://storage.stapply.ai/jobs/v1/${slice}/jobs.csv` || !Number.isSafeInteger(rows) || Number(rows) < 0 || Number(rows) > policy.maxRows || !Number.isSafeInteger(bytes) || Number(bytes) < 1 || Number(bytes) > policy.maxBytes || !/^[a-f0-9]{64}$/i.test(digest) || !Array.isArray(columns) || !columns.length || !columns.every(column => typeof column === 'string') || new Set(columns).size !== columns.length) throw sourceFailure('job_source_manifest', '岗位分源大小、行数、字段或摘要不符合要求；不会下载全量数据。')
+  if (csv !== `https://storage.stapply.ai/jobs/v1/${slice}/jobs.csv` || !Number.isSafeInteger(rows) || Number(rows) < 0 || !Number.isSafeInteger(bytes) || Number(bytes) < 1 || !/^[a-f0-9]{64}$/i.test(digest) || !Array.isArray(columns) || !columns.length || !columns.every(column => typeof column === 'string') || new Set(columns).size !== columns.length) throw sourceFailure('job_source_manifest', '岗位分源大小、行数、字段或摘要不符合要求；不会下载全量数据。')
+  if (Number(rows) > policy.maxRows || Number(bytes) > policy.maxBytes) {
+    throw sourceFailure('job_source_manifest', `来源清单声明 ${rows} 行、${bytes} 字节，超出该来源上限（${policy.maxRows} 行、${policy.maxBytes} 字节），未下载岗位文件。`)
+  }
   for (const column of ['global_id', 'url', 'title', 'company', 'ats_type', 'description', 'fetched_at', 'is_stale']) if (!columns.includes(column)) throw sourceFailure('job_source_columns', '岗位快照缺少必要字段。')
   validateSourceUrl(csv)
   const stale = Object.hasOwn(objectValue(value.stale_sources) ?? {}, slice)

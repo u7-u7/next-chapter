@@ -326,6 +326,9 @@ if __name__ == "__main__":
     try:
         sys.exit(0 if main() else 1)
     except subprocess.CalledProcessError as error:
+        if "jobs:sync" in error.cmd:
+            print(f"岗位命令未全部完成（退出码 {error.returncode}）。请检查上方来源结果或服务错误，运行 python3 scripts/local.py jobs --status 核对。", file=sys.stderr)
+            sys.exit(error.returncode)
         print(f"本地启动器：Docker 操作失败（退出码 {error.returncode}），请检查引擎、镜像、卷及剩余空间。", file=sys.stderr)
         sys.exit(1)
     except (OSError, ValueError) as error:

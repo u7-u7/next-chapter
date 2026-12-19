@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns/promises'
 import https from 'node:https'
 import { Readable, Transform } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import { AppError } from '../errors.js'
 import { providerAddressAllowed } from '../provider-transport.js'
 import { employerEndpointAllowed, sourceResponseLimit, stapplyPolicies } from './source-policy.js'
@@ -22,7 +23,8 @@ export function validateSourceUrl(raw: string): URL {
   return url
 }
 
-async function publicAddress(url: URL, signal: AbortSignal) {
+const resolveAll = (host: string) => lookup(host, { all: true, verbatim: true })
+export async function publicAddress(url: URL, signal: AbortSignal, resolve = resolveAll) {
   signal.throwIfAborted()
   let abort = () => {}
   const stopped = new Promise<never>((_resolve, reject) => {
@@ -30,13 +32,20 @@ async function publicAddress(url: URL, signal: AbortSignal) {
     if (signal.aborted) abort()
     else signal.addEventListener('abort', abort, { once: true })
   })
-  let addresses
-  try { addresses = await Promise.race([lookup(url.hostname, { all: true, verbatim: true }), stopped]) }
-  finally { signal.removeEventListener('abort', abort) }
-  if (!addresses.length || addresses.some(address => !providerAddressAllowed(address.address))) throw new AppError(502, 'job_source_address', '岗位来源解析到了不允许的网络地址。')
-  const selected = addresses.find(address => address.family === 4) ?? addresses[0]
-  if (!selected) throw new AppError(502, 'job_source_address', '岗位来源暂时无法解析。')
-  return selected
+  // Retry only DNS, before opening a socket. Reject each mixed or non-public answer in full.
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await delay(500, undefined, { signal })
+      const addresses = await Promise.race([resolve(url.hostname), stopped]).catch(error => {
+        if (signal.aborted || error?.code !== 'EAI_AGAIN') throw error
+        return []
+      })
+      if (addresses.length && addresses.every(item => providerAddressAllowed(item.address))) {
+        return addresses.find(item => item.family === 4) ?? addresses[0]!
+      }
+    }
+    throw new AppError(502, 'job_source_address', '未能解析到可用的公网地址，请检查 DNS 或代理设置。')
+  } finally { signal.removeEventListener('abort', abort) }
 }
 
 export const sourceHttp: SourceHttp = async (raw, options) => {
