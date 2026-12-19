@@ -139,7 +139,9 @@ function viewKey(event: KeyboardEvent, index: number) {
   event.preventDefault(); const target = viewOptions[next]
   if (target) { void selectView(target.id); nextTick(() => document.getElementById(`applications-tab-${target.id}`)?.focus()) }
 }
+let pendingApplication = ''
 async function clearIntent() {
+  action.value = 'details'
   if (typeof route.query.application !== 'string') return
   handledIntent = route.query.application
   const query = { ...route.query }; delete query.application
@@ -150,7 +152,9 @@ async function open(item?: Application, intent: 'details' | 'apply' | 'reschedul
   action.value = intent; feedback.value = ''; intentError.value = ''
   if (!item) { editing.value = null; editorEpoch.value++; editorOpen.value = true; return }
   if (route.query.application === item.id) { await retryIntent(); return }
-  await router.replace({ query: { ...route.query, application: item.id } })
+  pendingApplication = item.id
+  try { await router.replace({ query: { ...route.query, application: item.id } }) }
+  finally { if (pendingApplication === item.id) pendingApplication = '' }
 }
 function releaseEditor() { action.value = 'details'; editorOpen.value = false; editing.value = null; handledIntent = '' }
 async function closeEditor() {
@@ -177,7 +181,9 @@ async function resolveIntent() {
     if (!applications.value.some(row => row.id === result.id)) applications.value = [result, ...applications.value]
     editing.value = result; editorEpoch.value++; editorOpen.value = true
   } catch (cause) {
-    if (alive && !request.signal.aborted) intentError.value = cause instanceof ApiError && cause.status === 404 ? '这条记录已删除，或当前账号无法访问。' : errorMessage(cause)
+    if (!alive || request.signal.aborted) return
+    action.value = 'details'
+    intentError.value = cause instanceof ApiError && cause.status === 404 ? '这条记录已删除，或当前账号无法访问。' : errorMessage(cause)
   } finally { if (alive && !request.signal.aborted) resolvingIntent.value = false }
 }
 async function retryIntent() {
@@ -238,6 +244,7 @@ watch([search, progressFilter, recruitmentFilter, cityFilter, industryFilter, co
 watch(totalPages, value => { if (page.value > value) page.value = value })
 watch(() => route.query.view, value => { view.value = viewOptions.find(option => option.id === value)?.id || 'collection' })
 watch(() => route.query.application, (value, previous) => {
+  if (value !== pendingApplication) action.value = 'details'
   if (value !== previous && resolvingIntent.value) { intentController?.abort(); resolvingIntent.value = false }
   if (value === undefined) handledIntent = ''
   void resolveIntent()

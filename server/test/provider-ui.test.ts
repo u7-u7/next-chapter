@@ -11,7 +11,9 @@ import * as providerUi from '../../web/src/lib/providerUi.js'
 import * as endpoints from '../../shared/provider-endpoints.js'
 
 class ApiError extends Error { constructor(readonly code: string, readonly status: number, message: string) { super(message) } }
+type LeaveGuard = (to: { name: string; fullPath: string }) => boolean
 interface Controls {
+  keyInput: string
   definition: ProviderDefinition; needsKey: boolean; canSave: boolean; urlValid: boolean
   settings: Settings; draft: Preferences; defaultModelMissing: boolean; draftModelMissing: boolean
   savePreferences(): Promise<void>
@@ -23,7 +25,8 @@ interface Controls {
 async function mount(filename: string, props: Record<string, unknown>, api: (path: string, init?: RequestInit) => Promise<unknown>) {
   const { descriptor } = parse(readFileSync(new URL(filename, import.meta.url), 'utf8'), { filename })
   const source = compileScript(descriptor, { id: 'provider-ui-regression' }).content.replace('__expose();', '').replace('return __returned__', '__expose(__returned__); return __returned__')
-  const dependencies: Record<string, unknown> = { vue, '../lib/providerUi': providerUi, '../../../shared/provider-endpoints': endpoints, '../lib/api': { api, ApiError }, 'vue-router': { useRouter: () => ({ push: async () => {} }), onBeforeRouteLeave() {} } }
+  let leave!: LeaveGuard
+  const dependencies: Record<string, unknown> = { vue, '../lib/providerUi': providerUi, '../../../shared/provider-endpoints': endpoints, '../lib/api': { api, ApiError }, 'vue-router': { useRouter: () => ({ push: async () => {} }), onBeforeRouteLeave(guard: LeaveGuard) { leave = guard } } }
   const exports: { default?: vue.Component & { render?: () => null } } = {}
   runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText, {
     exports, console, AbortController, URL, crypto: { randomUUID }, document: { activeElement: null }, window: new EventTarget(),
@@ -36,10 +39,18 @@ async function mount(filename: string, props: Record<string, unknown>, api: (pat
   // compileScript setup bindings are intentionally exposed to this non-DOM control fixture.
   const vm = app.mount({}) as vue.ComponentPublicInstance & Controls
   await new Promise<void>(resolve => setImmediate(resolve)); await vue.nextTick()
-  return { vm, close: () => app.unmount() }
+  return { vm, leave, close: () => app.unmount() }
 }
 const provider = (): Provider => ({ id: 'custom-84f7cc5c-d2bf-40b9-b652-7b909576f668', name: '合成测试连接', api: 'openai-completions', baseUrl: 'https://relay.example.com/v1', custom: true, configured: true, enabled: true, revision: 1, updatedAt: null, models: [{ id: 'model-a', name: 'Model A' }, { id: 'model-b', name: 'Model B' }] })
 const settings = (): Settings => ({ providers: [provider()], preferences: { providerId: provider().id, modelId: 'model-a', allowAi: true, dailyLimit: 20, revision: 1 }, usage: { requests: 4, remaining: 16 } })
+
+test('API key drafts guard ordinary navigation but are cleared on logout or session expiry', async t => {
+  const f = await mount('../../web/src/pages/ApiKeysPage.vue', {}, async () => settings()); t.after(f.close)
+  f.vm.keyInput = 'synthetic-draft'
+  assert.equal(f.leave({ name: 'home', fullPath: '/' }), false)
+  assert.equal(f.leave({ name: 'auth', fullPath: '/login' }), true)
+  assert.equal(f.vm.keyInput, '')
+})
 
 test('the GLM template fills the general API address, protocol and model in one selection', async t => {
   const f = await mount('../../web/src/components/ProviderEditor.vue', { presets: [] }, async () => { throw new Error('No request expected') }); t.after(f.close)

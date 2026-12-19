@@ -24,36 +24,40 @@ const versionOptions = computed(() => kind.value === 'approved'
 
 watch(kind, () => { resumeId.value = ''; versionId.value = ''; pdf.value = undefined })
 watch(resumeId, () => { versionId.value = '' })
-watch([kind, resumeId, versionId, () => props.jobId, retry], async ([type, resume, version, jobId], _, cleanup) => {
+watch([kind, resumeId, versionId, () => props.jobId, retry], async ([type, resume, version, jobId, attempt], previous, cleanup) => {
+  const refresh = attempt !== previous[4]
   const controller = new AbortController(), signal = controller.signal
   cleanup(() => controller.abort())
   preview.value = ''; issue.value = ''; loading.value = !!type; source.value = undefined; job.value = undefined
   if (!type) return
   const read = <T,>(path: string) => api<T>(path, { signal })
   try {
+    if ((type === 'resume' || type === 'approved') && (!resume || refresh)) {
+      const result = await read<{ documents: RagDocument[] }>('/api/documents?kind=resume')
+      if (signal.aborted) return
+      resumes.value = result.documents
+      if (!resume) return
+    }
     if (type === 'draft') {
-      if (!version) {
+      if (!version || refresh) {
         const result = await read<{ drafts: TemplateDraftSummary[] }>('/api/template-drafts')
-        if (!signal.aborted) drafts.value = result.drafts
-        return
+        if (signal.aborted) return
+        drafts.value = result.drafts
+        if (!version) return
       }
       const item = await read<TemplateDraft>('/api/template-drafts/' + version)
       if (signal.aborted) return
       if (item.revision !== drafts.value.find(v => v.id === version)?.revision) {
-        issue.value = '稿件已更新，请重新选择排版稿。'; return
+        issue.value = '稿件已更新，请重新读取并核对内容。'; return
       }
       preview.value = item.content
       source.value = { kind: type, id: item.id, revision: item.revision }
     } else if (type === 'external') source.value = { kind: type }
-    else if (!resume) {
-      const result = await read<{ documents: RagDocument[] }>('/api/documents?kind=resume')
-      if (!signal.aborted) resumes.value = result.documents
-      return
-    } else if (type === 'resume') {
+    else if (type === 'resume') {
       const item = await read<{ versionId: string; text: string }>('/api/documents/' + resume + '/text?kind=resume')
       if (signal.aborted) return
       if (item.versionId !== resumes.value.find(v => v.id === resume)?.versionId) {
-        issue.value = '原简历已更新，请重新选择。'; return
+        issue.value = '原简历已更新，请重新读取并核对内容。'; return
       }
       preview.value = item.text
       source.value = { kind: type, id: resume, versionId: item.versionId }
@@ -77,6 +81,7 @@ watch([kind, resumeId, versionId, () => props.jobId, retry], async ([type, resum
 })
 
 async function digest(text: string) {
+  if (!globalThis.crypto?.subtle) throw new Error('无法校验投递材料，请使用 HTTPS 或通过 localhost、127.0.0.1 打开。')
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return [...new Uint8Array(hash)].map(value => value.toString(16).padStart(2, '0')).join('')
 }

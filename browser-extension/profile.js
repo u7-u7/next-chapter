@@ -40,6 +40,14 @@ function accepted(key, value) {
   return !/https?:\/\/|@|\d{7,}/iu.test(value)
 }
 
+export function fieldValue(profile, { key, type }) {
+  const value = profile.get(key)
+  if (key !== '毕业时间' || !value) return value
+  if (type === 'month') return value.slice(0, 7)
+  if (type === 'date' && value.length !== 10) return
+  return value
+}
+
 export function parseProfile(text) {
   const values = new Map(), conflicts = new Set()
   for (const line of text.split(/\r\n?|\n/)) {

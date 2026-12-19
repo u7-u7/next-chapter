@@ -39,6 +39,7 @@ async function load() {
     if (ctl.signal.aborted) return
     items.value=library.items; resumes.value=r.documents.filter(d=>d.status==='ready'); jobs.value=j.documents.filter(d=>d.status==='ready')
     const pick=(list:RagDocument[],id:unknown)=>list.find(d=>d.id===id)?.id || (!id && list.length===1 ? list[0].id : '')
+    compare.value=resumes.value.some(d=>d.id===compare.value)?compare.value:''
     resume.value=pick(resumes.value,route.query.resume || resume.value); job.value=pick(jobs.value,route.query.job || job.value)
     if ((route.query.job && !job.value) || (route.query.resume && !resume.value)) error.value='指定资料已归档、尚未就绪或不可用，请重新选择。'
     await readSources()

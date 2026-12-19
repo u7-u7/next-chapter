@@ -25,8 +25,17 @@ const preparation = computed(() => ({
   job: current.value?.tracking.jdDocumentId || undefined,
   resume: current.value?.tracking.submission?.resumeId || undefined,
 }))
-const clientId = crypto.randomUUID()
-let fileKey = crypto.randomUUID(), fileMetadata: { title: string; company: string } | undefined
+function requestId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  // LAN HTTP still supports getRandomValues even when randomUUID is unavailable.
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 15) | 64
+  bytes[8] = (bytes[8]! & 63) | 128
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+const clientId = requestId()
+let fileKey = requestId(), fileMetadata: { title: string; company: string } | undefined
 let alive = true, controller: AbortController | undefined
 const recruitmentTypes = ['秋招', '秋招提前批', '秋招补录', '春招', '暑期实习', '日常实习', '实习', '校招', '社招']
 const extraFields = [
@@ -38,7 +47,7 @@ const extraFields = [
 
 function selectFile(value: File | null) {
   file.value = value
-  fileKey = crypto.randomUUID(); fileMetadata = undefined; added.value = null
+  fileKey = requestId(); fileMetadata = undefined; added.value = null
   issue.value = ''
 }
 function selectDocument(id: string | null) {

@@ -122,10 +122,15 @@ export function currentForm({ origin, fields, token, selected, site = '', notify
     if (prior.form !== form || prior.name !== el.name || prior.domId !== el.id || prior.action !== form.action || prior.label !== item.label || prior.key !== item.key || prior.type !== item.type) continue
     const value = approved.get(prior.id)
     if (!value || (el.maxLength >= 0 && value.length > el.maxLength) || (el.minLength > 0 && value.length < el.minLength)) continue
+    if ((el.type === 'date' && value.length !== 10) || (el.type === 'month' && value.length !== 7)) continue
     if (el.type === 'select-one') {
       const option = Array.from(el.options).find(opt => opt.label.trim() === value && !opt.matches(':disabled') && !opt.hidden && opt.value)
       if (!option) continue
       el.selectedIndex = option.index
+      if (notify && site) {
+        el.dispatchEvent(new Event('change', { bubbles: true }))
+        if (!el.isConnected || el.selectedIndex !== option.index) continue
+      }
     } else {
       // Keep native validation and never click, press Enter or submit.
       el.value = value

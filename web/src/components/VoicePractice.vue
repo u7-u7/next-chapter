@@ -26,14 +26,14 @@ function stop() {
   if (recognition && state.value !== 'finishing') recognition.stop()
   if (record?.state === 'recording') {
     record.stop()
-  }
-  release(record?.stream)
+  } else release(record?.stream)
   state.value = record || recognition ? 'finishing' : 'idle'
 }
 function reset() {
   cycle++
   if (recognition) { const old = recognition; recognition = undefined; old.abort() }
   stop()
+  release(record?.stream)
   record = undefined
   state.value = 'idle'
   discard()

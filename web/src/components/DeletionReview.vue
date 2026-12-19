@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { DeletionImpact } from '../../../shared/workspace'
 import { api, downloadFile, errorMessage } from '../lib/api'
 
@@ -8,9 +8,11 @@ const emit = defineEmits<{ cancel: []; removed: [] }>()
 const modal = ref<HTMLDialogElement>(), impact = ref<DeletionImpact>(), error = ref(''), busy = ref(false)
 const url = '/api/documents/' + encodeURIComponent(props.id)
 const query = '?kind=' + props.kind
+const controller = new AbortController()
+onBeforeUnmount(() => { controller.abort(); modal.value?.close() })
 async function review() {
   busy.value = true; error.value = ''; impact.value = undefined
-  try { impact.value = await api<DeletionImpact>(url + '/impact' + query) }
+  try { impact.value = await api<DeletionImpact>(url + '/impact' + query, { signal: controller.signal }) }
   catch (cause) { error.value = errorMessage(cause) }
   finally { busy.value = false }
 }

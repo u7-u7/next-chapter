@@ -69,9 +69,10 @@ function composable() {
 function component(path: string, ssr = false): TestComponent {
   const { descriptor } = parse(source(path), { filename: path })
   const compiled = compileScript(descriptor, { id: 'task-ui-regression', ...(ssr ? { inlineTemplate: true, templateOptions: { ssr: true } } : {}) })
-  const script = ssr ? compiled.content : compiled.content.replace('__expose();', '').replace('return __returned__', '__expose(__returned__); return __returned__')
+  const script = ssr ? compiled.content : compiled.content.replace(/__expose\([^)]*\);?/, '').replace('return __returned__', '__expose(__returned__); return __returned__')
   const exported = evaluate<{ default: TestComponent }>(script, {
     vue, 'vue-router': routerApi, '@lucide/vue': icons, 'vue/server-renderer': vueSsr,
+    '../../../shared/application-tracker': {}, '../../../shared/resume-templates': {},
     '../lib/api': frontendApi, '../lib/format': format, '../lib/useTask': { useTask: composable() }, '../lib/aiIntent': { takeIntent: () => undefined }, '../lib/rewriteReview': rewriteReview,
   })
   return exported.default
@@ -85,6 +86,40 @@ async function settle(predicate: () => boolean, explanation: string): Promise<vo
   }
   assert.ok(predicate(), explanation)
 }
+
+test('retry reads fresh list metadata before accepting a revised draft or resume', async t => {
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  let draftReads = 0, resumeReads = 0
+  globalThis.fetch = async input => {
+    switch (String(input)) {
+      case '/api/template-drafts': return response({ drafts: [{ id: first, revision: ++draftReads }] })
+      case '/api/template-drafts/' + first: return response({ id: first, revision: 2, content: 'new draft' })
+      case '/api/documents?kind=resume': return response({ documents: [{ id: second, versionId: String(++resumeReads) }] })
+      case '/api/documents/' + second + '/text?kind=resume': return response({ versionId: '2', text: 'new resume' })
+      default: throw new Error('Unexpected request: ' + input)
+    }
+  }
+  const Submission = component('web/src/components/ApplicationSubmission.vue')
+  Submission.render = () => null
+  const app = renderer.createApp(Submission, { jobId: null, jdText: '', required: true })
+  app.provide(routerApi.routerKey, {} as routerApi.Router)
+  const vm = app.mount({}) as vue.ComponentPublicInstance & {
+    kind: string; versionId: string; resumeId: string; issue: string; preview: string; retry: number; loading: boolean
+  }
+  t.after(() => app.unmount())
+  for (const kind of ['draft', 'resume']) {
+    vm.kind = kind
+    await settle(() => !vm.loading, 'initial list should load')
+    if (kind === 'draft') vm.versionId = first
+    else vm.resumeId = second
+    await settle(() => vm.issue.includes('已更新'), 'stale metadata must block submission')
+    vm.retry++
+    await settle(() => vm.preview === 'new ' + kind, 'retry should recover without reselecting')
+    assert.equal(vm.issue, '')
+  }
+  assert.deepEqual([draftReads, resumeReads], [2, 2])
+})
 
 async function taskFixture(path: string) {
   const useTask = composable()
@@ -269,10 +304,15 @@ test('starting a new conversation aborts slow history loading and ignores its la
   t.after(() => { globalThis.fetch = original })
   const Conversation = component('web/src/pages/ConversationPage.vue')
   Conversation.render = () => null
-  const router = routerApi.createRouter({ history: routerApi.createMemoryHistory(), routes: [{ path: '/assistant', component: Conversation }] })
+  const router = routerApi.createRouter({ history: routerApi.createMemoryHistory(), routes: [{ path: '/assistant', component: Conversation, props: { kind: 'chat' } }] })
   await router.push('/assistant?session=synthetic-history'); await router.isReady()
-  const app = renderer.createApp(Conversation, { kind: 'chat' }); app.use(router)
-  const vm = app.mount({}) as vue.ComponentPublicInstance & ConversationControls
+  let vm!: vue.ComponentPublicInstance & ConversationControls
+  const app = renderer.createApp({ render: () => vue.h(routerApi.RouterView, null, {
+    default: ({ Component }: { Component: vue.VNode }) => vue.cloneVNode(Component, {
+      ref: (value: Element | vue.ComponentPublicInstance | null) => { if (value && '$' in value) vm = value as typeof vm },
+    }),
+  }) }); app.use(router)
+  app.mount({})
   const stale = { id: 'synthetic-history', kind: 'chat', title: 'SYNTHETIC history', documentIds: [], messages: [], updatedAt: '2026-12-01T00:00:00Z' }
   t.after(async () => { app.unmount(); resolveHistory?.(response(stale)); await vue.nextTick() })
   await settle(() => historyStarted && vm.sessionLoading, 'the history request should really be pending')

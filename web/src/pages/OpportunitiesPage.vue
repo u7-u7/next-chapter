@@ -364,7 +364,7 @@ onUnmounted(() => { clearTimeout(syncTimer); alive = false; contextEpoch++; meta
           <details v-if="job.alternatives?.length" class="alternatives">
             <summary>另有 {{ job.alternatives.length }} 条相似来源</summary>
             <div v-for="other in job.alternatives" :key="other.id">
-              <RouterLink :to="{ path: '/opportunities/' + other.id, query: route.query }">{{ sourceName(other.sourceName) }} · {{ availabilityNames[other.availability] }}</RouterLink>
+              <RouterLink :to="{ path: '/opportunities/' + encodeURIComponent(other.id), query: route.query }">{{ sourceName(other.sourceName) }} · {{ availabilityNames[other.availability] }}</RouterLink>
               <a v-if="sourceUrl(other)" :href="sourceUrl(other)" target="_blank" rel="noopener noreferrer">{{ sourceLabel(other) }} ↗</a>
             </div>
           </details>

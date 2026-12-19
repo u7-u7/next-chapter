@@ -211,6 +211,7 @@ export function previewApplicationCsv(table: ApplicationCsvTable, mapping: Appli
 export async function applicationTransferClientId(owner: string, row: ApplicationTransferRow): Promise<string> {
   if (!owner || !row.payload) throw new ApplicationCsvError('请登录当前账号，并先修正这一行。')
   if (uuid.test(row.recordId)) return row.recordId.toLowerCase()
+  if (!globalThis.crypto?.subtle) throw new ApplicationCsvError('无法生成导入编号，请使用 HTTPS 或通过 localhost、127.0.0.1 打开。')
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`next-chapter-application-csv-v1\0${owner}\0${row.recordId}\0${row.identity}`))
   const hex = [...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, '0')).join('').slice(0, 32).split('')
   hex[12] = '8'; hex[16] = ((parseInt(hex[16] ?? '0', 16) & 3) | 8).toString(16)

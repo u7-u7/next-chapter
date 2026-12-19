@@ -31,10 +31,10 @@ async function copy() {
     <section v-if="expanded">
       <p>仅识别带标签的字段，如「姓名：林晓」。只复制你勾选的内容。请先核实候选值，缺失项可以手填。若网站分开询问姓和名，请分别填写「姓氏」和「名字」（不含姓）。本页不会联系招聘方，剪贴板内容可能同步到其他设备。</p>
       <div class="fields">
-        <label v-for="field in fields" :key="field.label">
-          <span><input type="checkbox" v-model="field.selected" :disabled="copying" :aria-label="'复制'+field.label"/>{{field.label}}</span>
+        <div class="field-item" v-for="field in fields" :key="field.label">
+          <label><input type="checkbox" v-model="field.selected" :disabled="copying" :aria-label="'复制'+field.label"/>{{field.label}}</label>
           <input type="text" v-model="field.value" :aria-label="'网申'+field.label" autocomplete="off" :maxlength="field.label==='自我介绍'?500:100" :disabled="copying" placeholder="可选"/>
-        </label>
+        </div>
       </div>
       <div class="row">
         <button type="button" class="button small" :disabled="!preview || copying || !!invalid.length" @click="copy">复制已选字段</button>
@@ -51,7 +51,7 @@ async function copy() {
 .prepare{margin:12px 0;min-width:0}
 section{background:var(--soft);border-radius:12px;padding:16px;font-size:var(--text-secondary);line-height:1.7}
 .fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));margin:14px 0}
-.fields span{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+.field-item label{display:flex;align-items:center;gap:8px;margin-bottom:5px}
 .fields input[type=checkbox]{accent-color:var(--primary);width:16px;height:16px;margin:0}
 .fields input[type=text]{width:100%;min-width:0;padding:9px 10px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:var(--surface);padding:10px;border-radius:7px}

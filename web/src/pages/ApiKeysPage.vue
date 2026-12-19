@@ -288,7 +288,11 @@ watch(dialogOpen, async open => {
   if (open) { lastFocus = document.activeElement; await nextTick(); dialog.value?.querySelector<HTMLButtonElement>('button')?.focus() }
   else if (lastFocus && 'focus' in lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus()
 })
-onBeforeRouteLeave(to => { if (!allowLeave && (hasDraft.value || busy.value || testing.value || editorState.value.busy)) { pendingLeave.value = to.fullPath; return false } return true })
+onBeforeRouteLeave(to => {
+  if (to.name === 'auth') { clearSensitiveState(); return true }
+  if (!allowLeave && (hasDraft.value || busy.value || testing.value || editorState.value.busy)) { pendingLeave.value = to.fullPath; return false }
+  return true
+})
 onMounted(() => { load(); window.addEventListener('beforeunload', beforeUnload) })
 onUnmounted(() => { alive = false; clearSensitiveState(); window.removeEventListener('beforeunload', beforeUnload) })
 </script>

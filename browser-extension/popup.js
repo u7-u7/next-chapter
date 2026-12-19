@@ -1,4 +1,4 @@
-import { fields, parseProfile } from './profile.js'
+import { fields, fieldValue, parseProfile } from './profile.js'
 import { siteFor } from './sites.js'
 import { currentForm } from './form.js'
 
@@ -73,7 +73,7 @@ preview.addEventListener('click', async () => {
     if (request !== generation) return
     const choices = []
     for (const item of result.rows) {
-      const value = profile.get(item.key)
+      const value = fieldValue(profile, item)
       if (!value) continue
       const label = document.createElement('label'), input = document.createElement('input')
       const text = document.createElement('span'), heading = document.createElement('strong')
