@@ -131,6 +131,7 @@ services:
       APP_ORIGIN: http://127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}
       DATABASE_URL: postgresql://next_chapter:${NC_LOCAL_DB_PASSWORD:?Use scripts/local.py up}@postgres:5432/next_chapter
       RAG_BASE_URL: http://rag:8080
+      CUSTOM_PROVIDER_ALLOW_PRIVATE_NETWORK: ${CUSTOM_PROVIDER_ALLOW_PRIVATE_NETWORK:-false}
       WEB_PUSH_INSTALLATION: ${NC_LOCAL_PROJECT:?Use scripts/local.py up}
       WEB_PUSH_CONTACT: ${WEB_PUSH_CONTACT:-}
       JOB_SYNC_HOURS: ${JOB_SYNC_HOURS:-0}

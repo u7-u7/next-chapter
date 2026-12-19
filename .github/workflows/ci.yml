@@ -21,7 +21,15 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - run: python -m pip install pypdf
-      - run: npm run build
+      - run: npx tsc --noEmit -p server/tsconfig.runtime.json
+      - name: Build and inspect the Web/API runtime archive
+        run: |
+          archive=/tmp/next-chapter-runtime-check.tar.gz
+          trap 'rm -f "$archive"' EXIT
+          python3 scripts/pack-runtime.py "$archive"
+          tar -tzf "$archive" server/src/index.js server/migrations/007_notifications.sql \
+            dist/web/index.html dist/web/notice-worker.js \
+            dist/web/offline/{index.html,worker.js,editor.js,vault.js}
       - run: npm test
         env:
           PDF_VALIDATION_PYTHON: python

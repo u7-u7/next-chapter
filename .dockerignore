@@ -36,6 +36,9 @@ web/public/**
 !web/public/chapter-192.png
 !web/public/chapter-512.png
 !web/public/manifest.webmanifest
+!web/public/notice-worker.js
+!web/public/offline/
+!web/public/offline/**
 !web/vite.config.ts
 !web/tsconfig.json
 !web/src/

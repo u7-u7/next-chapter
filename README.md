@@ -55,7 +55,7 @@ python3 scripts/local.py up
 - 求职管理表。手动收集机会，或从岗位大全加入。收集表记录招聘条件、链接和截止日期，进度表记录从投递、笔试到各轮面试的时间。表格、日历和看板共用同一份私人记录，可关联个人目标岗位或上传 PDF/DOCX 岗位说明。 [收集表](docs/assets/application-collection-desktop.png) · [进度表](docs/assets/application-tracker-desktop.png) · [手机日程](docs/assets/application-agenda-mobile.png)
 - 可从飞书或 Excel 导出的 CSV 导入管理表，预览和映射列后确认。可导出全表或完整筛选结果，同一编号重试会跳过已有记录。
 - 简历模板库：114 个 CodeCV 目录参考方向、10 套原创版式，搜索/筛选/预览/编辑，可载入个人简历或批准稿，保存私人排版草稿并导出 PDF、Word、Markdown。
-- 独立 API Key 页：DeepSeek、OpenAI、Anthropic 模板；自定义名称、地址、协议、Key 和模型，同一厂商可保存多个连接。
+- 独立 API Key 页：提供 DeepSeek、OpenAI、Anthropic 和智谱 GLM 模板，支持连接测试和失败诊断。可自定义名称、地址、协议、Key 和模型，同一厂商可保存多个连接。
 - 主动获取模型或手填 ID，复制公开配置、个人 Key 保存/替换/删除、连接测试；默认模型与每日请求上限单独保存。
 - 真实任务输出、取消、历史恢复、重复提交幂等和私有引用。
 
@@ -124,7 +124,7 @@ npm run jobs:sync -- --all
 npm run jobs:sync -- --status
 ```
 
-默认手动同步。[来源清单与限制](docs/SOURCES.md) 包括国内开放快照、腾讯招聘、Apple、Google、游戏、零售和制造业等公开渠道。可重复传入 `--source` 选择多个来源。公开数据导入无需个人 Key，失败时保留上次的目录。
+默认手动同步。国内岗位目录已扩展到 16 个公开来源，涵盖开放快照、腾讯招聘、Apple、Google、游戏、零售和制造业等渠道。[来源说明与限制](docs/SOURCES.md)列出了新增的 8 个来源及其核验结果。可重复传入 `--source` 选择多个来源。公开数据导入无需个人 Key，失败时保留上次的目录。
 
 想每天自动更新京东、Riot Games、Duolingo 和 H&M，可在首次或下次启动时运行 `python3 scripts/local.py up --daily-jobs`。启动器会记住选择。用 `--no-daily-jobs` 关闭。自定义部署可显式设置 `JOB_SYNC_HOURS=24 JOB_SYNC_SOURCES=stapply-jd,hmgroup`，环境变量优先，间隔为 1–720 小时，0 关闭。服务需保持运行。
 

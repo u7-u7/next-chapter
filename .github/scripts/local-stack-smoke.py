@@ -55,6 +55,26 @@ class Session:
         return credentials, user
 
 
+def check_public_assets():
+    client = Session().client
+    for path in ("/notice-worker.js", "/offline/index.html", "/offline/worker.js", "/offline/editor.js", "/offline/vault.js"):
+        with client.open(BASE + path, timeout=10) as res:
+            assert res.status == 200, path
+            types = ("text/html",) if path.endswith(".html") else ("text/javascript", "application/javascript")
+            assert res.headers.get_content_type() in types, path
+            assert res.read() == (ROOT / "web/public" / path.lstrip("/")).read_bytes(), path
+
+
+def check_calendar(session):
+    subscription = "/api/calendar/subscription"
+    path = session.request(subscription, method="POST")["path"]
+    assert path.startswith("/api/calendar/feed/") and path.endswith(".ics")
+    with Session().client.open(BASE + path, timeout=10) as res:
+        assert res.status == 200 and res.headers.get_content_type() == "text/calendar"
+        assert res.read().startswith(b"BEGIN:VCALENDAR")
+    session.request(subscription, method="DELETE", expected=204)
+
+
 def sample_docx(text):
     # A valid OOXML original assembled only from synthetic text; no fixture downloads.
     file = io.BytesIO()
@@ -85,8 +105,11 @@ def assert_private_lists(session, documents, draft_id):
 
 
 def run():
+    check_public_assets()
     session = Session()
     credentials, user = session.register()
+    check_calendar(session)
+    print("PASS: push worker, offline editor assets and public calendar feed", flush=True)
     anon = Session()
     assert anon.request("/api/auth/login", {**credentials, "password": "incorrect123"}, expected=401)["error"]["code"] == "login_failed"
     assert anon.request("/api/auth/register", {**credentials, "email": secrets.token_hex(8) + "@example.test", "name": user["name"]}, expected=409)["error"]["code"] == "username_taken"

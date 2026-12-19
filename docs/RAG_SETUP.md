@@ -50,7 +50,7 @@ PORT=18100
 APP_ORIGIN=http://127.0.0.1:16200
 ```
 
-`RAG_BASE_URL` 是不含 `/api/v1` 的服务根地址。远程 RAG 使用 HTTPS；注册、登录、个人成员关系、文档解析和私有关键词检索需要与适配器兼容。BFF 按每位用户自己的后端会话访问资料，不接受通用 owner token 代替个人授权。
+`RAG_BASE_URL` 是不含 `/api/v1` 的服务根地址。远程 RAG 使用 HTTPS；注册、登录、个人成员关系、文档解析和私有资料检索需要与适配器兼容。BFF 按每位用户自己的后端会话访问资料，不接受通用 owner token 代替个人授权。
 
 `DATABASE_URL` 是 BFF 的服务器数据库连接，可以复用已有 PostgreSQL 数据库，以独立 `job_assistant` schema 保存会话、个人密钥密文、批准稿和投递记录；需要相应 schema/建表权限。RAG 表与迁移由 RAG 服务自行管理。口令等 URI 组成部分中的特殊字符应正确编码。
 
@@ -147,7 +147,7 @@ python3 scripts/start-rag.py --prepare-env-only \
 | 资料与版本 | `/career/resumes`、`/career/jobs` 及对应 `/:id` |
 | 私有解析 | `/career/resumes/:id/versions/:version_id/extractions`、`/career/extractions/:run_id` 与 `/output` |
 | 授权索引 | `/career/knowledge/capabilities`、`/career/knowledge/sources` |
-| 关键词查询 | `POST /career/knowledge/search`，显式提供 policy_id/generation |
+| [私有资料检索](SEARCH.md) | `POST /career/knowledge/search`，显式提供 `policy_id` 和 `generation`，支持关键词 `keyword`、向量 `vector` 和混合 `hybrid` 三种模式 |
 | 撤权删除 | `DELETE /career/knowledge/sources/:policy_id?expected_generation=...`，随后删除自己的原件 |
 
 ## 验证范围
