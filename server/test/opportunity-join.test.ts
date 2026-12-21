@@ -7,6 +7,7 @@ import { OpportunityStore, type OpportunityDatabase } from '../src/opportunities
 import type { RagDocument, RagJobInput } from '../src/rag/types.js'
 import type { ApplicationTracking } from '../../shared/application-tracker.js'
 import { readOpportunityDetail } from '../src/opportunities/read.js'
+import { evidenceRows } from '../../web/src/lib/evidence.js'
 
 interface Receipt {
   owner: string; opportunity_id: string; state: string; imported_revision: number; imported_snapshot: object
@@ -219,6 +220,32 @@ test('private labels fit 120; full source/title remain in body and oversized imp
   assert.equal(snapshot.title.length, 120); assert.equal(snapshot.company?.length, 120)
   assert.ok(snapshot.text.includes(job.title)); assert.ok(snapshot.text.includes(job.company)); assert.ok(snapshot.text.includes('不代表单条岗位详情'))
   assert.throws(() => importSnapshot({ ...job, description: '大'.repeat(20000) }), /超过 20,000/)
+})
+
+test('matching uses the catalog JD body without changing the saved source snapshot', async () => {
+  const job = await new OpportunityStore(new JoinDatabase()).detail('owner-A', 'job')
+  const description = '设计测试用例；分析接口日志。'
+  const requirements = '熟悉 TypeScript\n具备三年测试经验'
+  const resume = '维护目录编号与版本记录\n使用 TypeScript 设计测试用例'
+  const expected = evidenceRows(description + '\n' + requirements, resume, [])
+  assert.deepEqual(expected.map(row => row.requirement), ['设计测试用例', '分析接口日志', '熟悉 TypeScript', '具备三年测试经验'])
+  for (const sourceLinkKind of ['board', 'detail'] as const) {
+    const { text } = importSnapshot({ ...job, sourceLinkKind, description, requirements, company: '示例；企业', experience: '3 年', postedAt: '2026-12-01T12:00:00Z' })
+    assert.ok(text.includes('目录编号：') && text.includes(job.sourceUrl))
+    assert.deepEqual(evidenceRows(text, resume, []), expected)
+    assert.deepEqual(evidenceRows(text.replaceAll('\n', '\r\n'), resume, []), expected)
+  }
+  assert.deepEqual(evidenceRows(importSnapshot({ ...job, description: '', requirements: '' }).text, resume, []), [])
+})
+
+test('a pasted JD keeps real requirements before headings and words that resemble source labels', () => {
+  const text = [
+    '公司名称：示例公司', '岗位名称: 测试工程师', '地点 ： 北京', '招聘类型：社招', '薪资：面议',
+    '掌握 Java', '岗位描述', '来源分析与数据治理。负责目录编号生成器开发；原站系统迁移',
+    '任职要求：', '学历：本科', '经验：三年', '来源：https://example.org',
+  ].join('\n')
+  assert.deepEqual(evidenceRows(text, '', []).map(row => row.requirement),
+    ['掌握 Java', '来源分析与数据治理', '负责目录编号生成器开发', '原站系统迁移', '学历：本科', '经验：三年'])
 })
 
 test('explicit application recovery reuses frozen r1 JD, creates once under concurrent requests, and preserves existing stage/notes', async () => {
