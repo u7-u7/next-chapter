@@ -58,7 +58,7 @@ async function preview() {
       <p v-if="report.widowPages.length">第 {{ report.widowPages.join('、') }} 页顶部可能有上一段的孤行，请检查断行。</p>
       <p v-if="report.orphanHeadings.length">第 {{ report.orphanHeadings.join('、') }} 页末尾有单独的标题，请核对后续正文。</p>
     </div>
-    <object v-if="showingPdf && url" :data="url" type="application/pdf" aria-label="当前编辑内容的 PDF 分页预览">
+    <object v-if="showingPdf && url" :data="url + '#view=FitH&navpanes=0'" type="application/pdf" aria-label="当前编辑内容的 PDF 分页预览">
       <p>浏览器无法内嵌显示 PDF，请使用上方的「单独打开」。</p>
     </object>
     <slot v-else/>

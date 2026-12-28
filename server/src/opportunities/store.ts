@@ -272,9 +272,15 @@ export class OpportunityStore {
     const sharedCompanies = collapse && !where.values.length ? `AND lower(trim(o.company)) IN (
       SELECT lower(trim(company)) FROM job_assistant.opportunities WHERE china_eligible
       GROUP BY 1 HAVING min(source_id)<>max(source_id))` : ''
-    const rank = 'priority,week DESC NULLS LAST,id'
+    // catalogWhere binds the escaped search pattern immediately after the owner.
+    // Within the same availability, prefer job titles over incidental mentions
+    // in a long description. Keep grouping and both paging orders identical.
+    const matchRank = query.q?.trim()
+      ? `CASE WHEN o.title ILIKE $2 ESCAPE '\\' THEN 0 WHEN o.company ILIKE $2 ESCAPE '\\' THEN 1 ELSE 2 END`
+      : '0'
+    const rank = 'priority,match_rank,week DESC NULLS LAST,id'
     const rows = await this.database.query<OpportunityRow>(`WITH ranked AS MATERIALIZED (
-      SELECT o.id,o.source_id,
+      SELECT o.id,o.source_id,${matchRank} AS match_rank,
         CASE WHEN ${collapse} AND cardinality(o.china_locations)>0 ${sharedCompanies} THEN md5(ROW(lower(trim(o.company)),lower(trim(o.title)),o.china_locations,o.recruitment_type)::text)::uuid END AS identity_key,
         CASE ${effectiveAvailabilitySql()} WHEN 'active' THEN 0 WHEN 'unknown' THEN 1 WHEN 'missing' THEN 2 ELSE 3 END AS priority,
         date_trunc('week', greatest(o.posted_at,o.source_updated_at) AT TIME ZONE 'Asia/Shanghai') AS week
@@ -293,7 +299,7 @@ export class OpportunityStore {
         FROM job_assistant.opportunities a JOIN job_assistant.opportunity_sources src ON src.id=a.source_id
         WHERE a.id=ANY(p.ids) AND a.id<>p.id) AS alternatives
     ${catalogFrom} JOIN page p ON p.id=o.id
-    RIGHT JOIN (SELECT count(*) AS total FROM visible) counts ON TRUE ORDER BY p.priority,p.week DESC NULLS LAST,p.id`, [...values, pageSize, (page - 1) * pageSize])
+    RIGHT JOIN (SELECT count(*) AS total FROM visible) counts ON TRUE ORDER BY p.priority,p.match_rank,p.week DESC NULLS LAST,p.id`, [...values, pageSize, (page - 1) * pageSize])
     const items = rows.rows.filter(row => row.id).map(row => { const { description: _description, requirements: _requirements, ...item } = opportunityView(row); return item })
     return { items, total: Number(rows.rows[0]?.total ?? 0), page, pageSize, ...canonical }
   }

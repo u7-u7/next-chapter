@@ -51,7 +51,7 @@ services:
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: "8080"
       GIN_MODE: release
-      FRONTEND_BASE_URL: http://127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}
+      FRONTEND_BASE_URL: ${NC_LOCAL_PUBLIC_ORIGIN:-http://127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}}
       DISABLE_REGISTRATION: "false"
       WEKNORA_AUTH_DEFAULT_TENANT_MODE: create_personal
       STORAGE_TYPE: local
@@ -119,16 +119,17 @@ services:
           r=c.getresponse(); assert r.status==200 and json.load(r)=={'service':'career-private-docreader/v3','ready':True}
       interval: 5s
       timeout: 4s
-      start_period: 30s
+      start_period: 90s
       retries: 30
 
   web:
     build: .
     init: true
+    stop_grace_period: 60s
     environment:
       HOST: 0.0.0.0
       PORT: "18100"
-      APP_ORIGIN: http://127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}
+      APP_ORIGIN: ${NC_LOCAL_PUBLIC_ORIGIN:-http://127.0.0.1:${NC_LOCAL_PORT:?Use scripts/local.py up}}
       DATABASE_URL: postgresql://next_chapter:${NC_LOCAL_DB_PASSWORD:?Use scripts/local.py up}@postgres:5432/next_chapter
       RAG_BASE_URL: http://rag:8080
       CUSTOM_PROVIDER_ALLOW_PRIVATE_NETWORK: ${CUSTOM_PROVIDER_ALLOW_PRIVATE_NETWORK:-false}
@@ -145,7 +146,7 @@ services:
       rag: {condition: service_healthy}
       reader: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:18100/health').then(async r=>{if(!r.ok||!(await r.json()).ready)process.exit(1)}).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:18100/ready').then(async r=>{if(!r.ok||!(await r.json()).ready)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 5s
       timeout: 4s
       retries: 20

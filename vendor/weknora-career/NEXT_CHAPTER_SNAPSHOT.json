@@ -7,6 +7,18 @@
   "license": "Retained LICENSE, THIRD_PARTY_NOTICES.md and licenses/ govern their corresponding source and assets. No relicensing.",
   "modifications": [
     {
+      "path": "docreader/parser/excel_parser.py",
+      "originalSha256": "e0e5e1efaf09e953d8cd533a1743135523090e9a2304840e2ae310bd1f7382d1",
+      "sha256": "ebfc31756c315152fc0a613a7fe5d0651ab98584ed4b25361d4e371e9f815623",
+      "reason": "Defer pandas imports until Excel parsing so PDF workers can start without spreadsheet engines."
+    },
+    {
+      "path": "docreader/parser/markitdown_parser.py",
+      "originalSha256": "ad954a4f13b245a4d7f75f1c7d30311ec2cc19419ce4228bad683d59f7d38b86",
+      "sha256": "0930954ca5db30917ec93484862269b9f041584d750d332b929b380468cb4acf",
+      "reason": "Load the MarkItDown converter when selected, avoiding unrelated converter imports for PDF workers."
+    },
+    {
       "path": "docreader/parser/pdf_parser.py",
       "originalSha256": "6835c04a8eed43a013552f84cdf30ab3f46abe67a89d8c5f9c019d7a73ebc2b6",
       "sha256": "a90dc206d662ca89bb454bda028abe204d14ac8986145b67d02c85e91ffed074",
@@ -21,10 +33,10 @@
     {
       "path": "docreader/private_service.py",
       "originalSha256": "d186c0a50a58f19269cf1e24717881444b4afbcc1bcc1a856f075484a8c62cd3",
-      "sha256": "c0ca39d5886eaf13899ca8e799da28b056819faec5d6829783177e6e2b403532",
+      "sha256": "16b92c5fdac151b847da38efafa6c1adc049167f79123d7b723a67c563b71714",
       "macOSPatch": "NEXT_CHAPTER_PATCHES/reader-macos.patch",
       "beforeOCR": "b4d436751b516e2fe86d6c4e76786f0242f5e51edca554c6a1af5a6018b465de",
-      "reason": "Local OCR fallback for damaged PDF text and scans."
+      "reason": "Local OCR fallback for damaged PDF text and scans. Allow extra wall time only for the empty startup probe and report timeouts separately."
     },
     {
       "path": "docreader/tests/test_career_private_parser_safety.py",

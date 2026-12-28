@@ -142,12 +142,20 @@ function prepare(path:string) {
         <div v-if="!example" class="row"><strong>补充经历</strong><button class="text-button" @click="tab='library'">管理素材 →</button></div>
         <div v-if="!example" class="choices"><label v-for="item in items" :key="item.id"><input v-model="selected" type="checkbox" :value="item.id"/> {{ item.title }}</label></div>
         <h2>逐条核对岗位要求</h2>
-        <p class="fine-print">本地查找相同词语，不调用模型。词语重合仅供定位，请核对原文是否能说明实际能力。</p>
+        <p class="fine-print">在本机查找相同词语和明确写出的经验年限，不调用模型。请核对原文是否能说明实际能力。</p>
         <p v-if="!jobText || (!leftText && !chosen.length)" class="empty-state">选择一份目标岗位，再选择简历或经历。</p>
         <p v-else-if="!rows.length" class="notice">没有可拆分的岗位要求，请补充岗位正文。</p>
         <template v-else><div class="match captions" aria-hidden="true"><span>岗位要求</span><span>原文证据</span><span>核对建议</span></div><div v-for="(row,index) in rows" :key="index" class="match">
-          <strong>{{ row.requirement }}</strong><div v-if="row.best"><RouterLink v-if="!example && row.best.label==='简历'" :to="{path:'/resumes',query:{document:resume}}" class="text-button">简历原文 ↗</RouterLink><span v-else class="badge">{{ row.best.label }}</span><p>{{ row.best.text }}</p><small>相同词语 · {{ row.best.overlap.slice(0,5).join('、') }}</small></div><span v-else>未找到直接证据</span>
-          <p>{{ row.best?'核对个人贡献和结果':'如有相关经历，请补充具体案例' }}</p>
+          <strong>{{ row.requirement }}</strong>
+          <div v-if="row.best">
+            <RouterLink v-if="!example && row.best.label==='简历'" :to="{path:'/resumes',query:{document:resume}}" class="text-button">简历原文 ↗</RouterLink>
+            <span v-else class="badge">{{ row.best.label }}</span>
+            <p>{{ row.best.text }}</p>
+            <small v-if="row.best.overlap.length">相同词语 · {{ row.best.overlap.slice(0,5).join('、') }}</small>
+            <p v-if="row.separate"><small>年限原文 · {{ row.separate.label }}</small><br>{{ row.separate.text }}</p>
+          </div>
+          <span v-else>未找到直接证据</span>
+          <p>{{ row.advice ?? (row.best?'核对个人贡献和结果':'如有相关经历，请补充具体案例') }}</p>
         </div></template>
         <div v-if="!example" class="row actions"><button class="button" :disabled="!jobText||!leftText" @click="prepare('/assistant')">AI 深入分析 <ArrowRight :size="15"/></button>
           <button class="button secondary" :disabled="!leftText" @click="prepare('/rewrite')">按经历优化简历</button>

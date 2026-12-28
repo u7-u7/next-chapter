@@ -8,6 +8,7 @@ import test from 'node:test'
 import { fetchStapplySlice, fetchTencent, sourceMaxBytes, stapplyManifestUrl } from '../src/opportunities/sources.js'
 import { jobText, normalizeStapply, normalizeTencent, sourceDate } from '../src/opportunities/normalize.js'
 import { publicAddress, validateSourceUrl, type SourceHttp } from '../src/opportunities/source-http.js'
+import { verifiedSourceFile } from '../src/opportunities/source-cache.js'
 import { sourceResponseLimit, stapplyPolicies, type StapplySlice } from '../src/opportunities/source-policy.js'
 import { chinaLocation } from '../src/opportunities/china.js'
 import { mokaCompanyNames } from '../src/opportunities/moka-companies.js'
@@ -68,6 +69,30 @@ test('disk-first sources work without prebuilt artifacts, reuse only verified fi
   assert.equal(repaired.complete, true)
   assert.equal(f.calls.filter(url => url.endsWith('/jobs.csv')).length, 2)
   assert.equal((await readdir(directory)).some(filename => filename.includes('.partial')), false)
+})
+
+test('interrupted snapshots resume at the first unwritten byte and reject an unrelated range without replacing the last good cache', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'opportunity-resume-')); t.after(() => rm(directory, { recursive: true, force: true }))
+  const csv = Buffer.from('岗位,地区\n测试工程师,北京\n')
+  const metadata = { csv: 'https://storage.stapply.ai/jobs/v1/beisen/jobs.csv', size_bytes: csv.length, sha256: createHash('sha256').update(csv).digest('hex') }
+  const signal = new AbortController().signal
+  for (const valid of [true, false]) {
+    let requests = 0
+    const http: SourceHttp = async (_url, { range, maxBytes }) => {
+      if (++requests === 1) {
+        assert.equal(range, undefined)
+        return { body: Readable.from([csv.subarray(0, 4)]), status: 200, contentLength: csv.length }
+      }
+      assert.deepEqual(range, { start: 4, end: csv.length - 1 })
+      assert.equal(maxBytes, csv.length - 4)
+      return { body: Readable.from([csv.subarray(4)]), status: 206, contentLength: csv.length - 4,
+        contentRange: `bytes ${valid ? 4 : 0}-${csv.length - 1}/${csv.length}` }
+    }
+    if (valid) await verifiedSourceFile('beisen', metadata, signal, http, directory)
+    else await assert.rejects(verifiedSourceFile('beisen', { ...metadata, sha256: 'a'.repeat(64) }, signal, http, directory), { code: 'job_source_integrity' })
+    assert.equal(requests, 2)
+    assert.deepEqual(await readdir(directory), [`beisen-${metadata.sha256}.csv`])
+  }
 })
 
 test('a failed large-file checksum leaves neither a usable cache file nor partial files', async t => {
@@ -179,19 +204,22 @@ test('fixed source allowlist rejects arbitrary/private URLs and GB-sized full ma
   }
 })
 
-test('source DNS retries once, pins only a fully public answer and respects cancellation', async () => {
+test('source DNS backs off on transient failures, pins only a fully public answer and respects cancellation', async () => {
   const url = validateSourceUrl(stapplyManifestUrl), controller = new AbortController()
   const allowed = { address: '8.8.8.8', family: 4 }, blocked = { address: '198.18.0.1', family: 4 }
   let calls = 0
-  assert.deepEqual(await publicAddress(url, controller.signal, async () => ++calls === 1 ? [blocked] : [allowed]), allowed)
-  assert.equal(calls, 2)
+  assert.deepEqual(await publicAddress(url, controller.signal, async () => {
+    if (++calls === 1) throw Object.assign(new Error('temporary name lookup failure'), { code: 'EAI_AGAIN' })
+    return calls === 2 ? [blocked, allowed] : [allowed]
+  }), allowed)
+  assert.equal(calls, 3)
   calls = 0
   await assert.rejects(publicAddress(url, controller.signal, async () => { calls++; return [allowed, blocked] }), { code: 'job_source_address' })
-  assert.equal(calls, 2)
+  assert.equal(calls, 4)
   const pending = publicAddress(url, controller.signal, async () => { calls++; return [blocked] })
   controller.abort()
   await assert.rejects(pending, { name: 'AbortError' })
-  assert.equal(calls, 3)
+  assert.equal(calls, 5)
 })
 
 test('Abort destroys a CSV stream and does not return a successful partial snapshot', async () => {

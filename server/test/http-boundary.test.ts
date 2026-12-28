@@ -30,7 +30,8 @@ const originalEnvironment = Object.fromEntries(names.map(name => [name, process.
 // Configure before importing createApp: this test must never contact the
 // developer's actual database/RAG or depend on an untracked .env file.
 Object.assign(process.env, { DATABASE_URL: 'postgresql://synthetic:synthetic@127.0.0.1:1/synthetic', RAG_BASE_URL: 'http://127.0.0.1:1', APP_ENCRYPTION_KEY: 'a7'.repeat(32), APP_ORIGIN: 'http://127.0.0.1:16200', PORT: '18100', HOST: '127.0.0.1', DOTENV_CONFIG_QUIET: 'true' })
-const { createApp } = await import('../src/app.js')
+const { createApp, allowedOrigins } = await import('../src/app.js')
+const { siteOrigin } = await import('../src/config.js')
 const app = await createApp()
 test.after(async () => {
   await app.close()
@@ -38,6 +39,36 @@ test.after(async () => {
     if (originalEnvironment[name] === undefined) delete process.env[name]
     else process.env[name] = originalEnvironment[name]
   }
+})
+
+test('HTTPS deployments trust only their configured origin and local aliases follow the configured port', () => {
+  const origin = siteOrigin('https://Jobs.Example.org:443/')
+  assert.equal(origin, 'https://jobs.example.org')
+  assert.deepEqual([...allowedOrigins(origin, 18100)], [origin])
+  const local = allowedOrigins(siteOrigin('http://127.0.0.1:16212'), 18100)
+  assert.ok(local.has('http://localhost:16212') && local.has('http://[::1]:16212'))
+  assert.ok(!local.has('http://127.0.0.1:16200'))
+  for (const value of ['http://jobs.example.org', 'https://jobs.example.org/path', 'https://a@jobs.example.org',
+    'https://jobs.example.org#x', 'https://jobs.example.org?q=x', 'ftp://localhost', 'https://example.org:0']) {
+    assert.throws(() => siteOrigin(value))
+  }
+})
+
+test('readiness includes dependency failures and browser policies also apply to rejected requests', async () => {
+  assert.equal((await app.inject({ url: '/health' })).statusCode, 200)
+  const ready = await app.inject({ url: '/ready' })
+  assert.equal(ready.statusCode, 503)
+  assert.deepEqual(ready.json(), { ready: false, database: false, materials: false })
+  const response = await app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'sec-fetch-site': 'cross-site' } })
+  assert.equal(response.statusCode, 403)
+  assert.equal(response.json().error.code, 'origin_rejected')
+  assert.match(String(response.headers['content-security-policy']), /frame-ancestors 'self'/)
+  assert.equal(response.headers['referrer-policy'], 'no-referrer')
+  assert.equal(response.headers['x-content-type-options'], 'nosniff')
+  assert.equal(response.headers['strict-transport-security'], undefined)
+  const malformed = await app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'content-type': 'application/json' }, payload: '{"password":"PRIVATE-TEST"' })
+  assert.equal(malformed.statusCode, 400)
+  assert.doesNotMatch(malformed.body, /PRIVATE-TEST/)
 })
 
 test('real HTTP absolute-form and encoded export paths cannot skip authentication or user-scope checks', async () => {

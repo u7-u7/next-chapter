@@ -18,6 +18,8 @@
 
 ## 模块与运行环境
 
+首次启动会加载 DOCX 转换器，并在启用 OCR 时校验模型文件。自检最多等待 90 秒，超时会给出单独的提示。处理 PDF 的独立进程不再加载无关的电子表格转换器。单份上传的解析时限仍为 25 秒。
+
 - [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) 负责读取和渲染，字体映射检查使用 [PDFium 文本 API](https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/fpdf_text.h)。
 - [RapidOCR](https://github.com/RapidAI/RapidOCR) 使用本地 CPU 和随包附带的 ONNX 模型，沿用仓内 [依赖锁](../vendor/weknora-career/docreader/uv.lock) 和 [模型声明](../vendor/weknora-career/licenses/rapidocr-MODEL_LICENSES.md)。启动时校验模型哈希。识别不需要 API Key，也不会把页面传给外部 OCR 服务。
 - [私有解析服务](../vendor/weknora-career/docreader/private_service.py) 在隔离的工作进程中完成识别。内置 Compose 的 reader 和 rag 均启用 `CAREER_PRIVATE_DOCREADER_OCR=true`，健康检查协议为 `career-private-docreader/v3`。升级前先等现有解析任务结束，再一起更新两个服务。仅更新一侧会导致协议不匹配。旧解析记录不会自动重写。

@@ -7,8 +7,8 @@ import { providerAddressAllowed } from '../provider-transport.js'
 import { employerEndpointAllowed, sourceResponseLimit, stapplyPolicies } from './source-policy.js'
 
 const slices = new Set(Object.keys(stapplyPolicies))
-export interface SourceHttpOptions { signal: AbortSignal; maxBytes: number; timeoutMs?: number }
-export interface SourceResponse { body: Readable; status: number; contentLength: number | null }
+export interface SourceHttpOptions { signal: AbortSignal; maxBytes: number; timeoutMs?: number; range?: { start: number; end: number } }
+export interface SourceResponse { body: Readable; status: number; contentLength: number | null; contentRange?: string }
 export type SourceHttp = (url: string, options: SourceHttpOptions) => Promise<SourceResponse>
 
 /** Only registered employer/data endpoints are allowed; callers cannot turn this into a URL proxy. */
@@ -34,10 +34,10 @@ export async function publicAddress(url: URL, signal: AbortSignal, resolve = res
   })
   // Retry only DNS, before opening a socket. Reject each mixed or non-public answer in full.
   try {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (attempt) await delay(500, undefined, { signal })
+    for (const wait of [0, 500, 2000, 6000]) {
+      if (wait) await delay(wait, undefined, { signal })
       const addresses = await Promise.race([resolve(url.hostname), stopped]).catch(error => {
-        if (signal.aborted || error?.code !== 'EAI_AGAIN') throw error
+        if (signal.aborted || !['EAI_AGAIN', 'ENOTFOUND'].includes(error?.code)) throw error
         return []
       })
       if (addresses.length && addresses.every(item => providerAddressAllowed(item.address))) {
@@ -55,7 +55,11 @@ export const sourceHttp: SourceHttp = async (raw, options) => {
   const address = await publicAddress(url, signal)
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
-    const request = https.request(url, { method: 'GET', agent: false, family: address.family, headers: { 'User-Agent': 'NextChapter-PublicJobDirectory/0.1', Accept: 'application/json,text/csv,text/plain', 'Accept-Encoding': 'identity' }, lookup: (_host, _settings, callback) => callback(null, address.address, address.family) })
+    const range = options.range
+    const request = https.request(url, { method: 'GET', agent: false, family: address.family, headers: {
+      'User-Agent': 'NextChapter-PublicJobDirectory/0.1', Accept: 'application/json,text/csv,text/plain', 'Accept-Encoding': 'identity',
+      ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
+    }, lookup: (_host, _settings, callback) => callback(null, address.address, address.family) })
     let body: Transform | undefined
     const abort = () => { const error = signal.reason instanceof Error ? signal.reason : new DOMException('岗位来源读取已取消。', 'AbortError'); body?.destroy(error); request.destroy(error) }
     const cleanup = () => signal.removeEventListener('abort', abort)
@@ -79,7 +83,7 @@ export const sourceHttp: SourceHttp = async (raw, options) => {
       bounded.on('error', () => { response.destroy(); request.destroy() })
       bounded.on('close', () => { cleanup(); response.destroy(); request.destroy() })
       response.pipe(bounded)
-      resolve({ body: bounded, status, contentLength: length })
+      resolve({ body: bounded, status, contentLength: length, contentRange: response.headers['content-range'] })
     })
     if (signal.aborted) abort()
     else request.end()

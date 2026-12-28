@@ -1,6 +1,6 @@
 // Only this isolated editor is available offline. API requests always go to the server.
 // Bump this cache version whenever a shell asset changes.
-const version = 'next-chapter-experiences-v2'
+const version = 'next-chapter-experiences-v3'
 const assets = ['index.html', 'editor.js', 'vault.js'].map(name => new URL(name, self.registration.scope).href)
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(version).then(cache => cache.addAll(assets)))

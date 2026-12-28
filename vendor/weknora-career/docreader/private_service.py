@@ -37,6 +37,9 @@ MAX_FILE = 10 << 20
 MAX_RESPONSE = 4 << 20
 MAX_TEXT = 1 << 20
 WORKER_SECONDS = 25
+# Cold imports and model verification can wait on disk during a fresh install.
+# This wall-clock allowance is only for the internal, empty startup probe.
+STARTUP_SECONDS = 90
 SERVICE = "career-private-docreader/v2"
 OCR_SERVICE = "career-private-docreader/v3"
 
@@ -168,10 +171,12 @@ def worker(kind, local_pdf_ocr=False):
         requests.sessions.Session.request = no_network
         from docreader.parser import Parser
         if kind == "health":
+            # Check the DOCX converter once even though PDF workers skip it.
+            from markitdown import MarkItDown
             if local_pdf_ocr:
                 from docreader.private_ocr import model_params
                 model_params()
-            return {"ready": not attempted}
+            return {"ready": callable(MarkItDown) and not attempted}
         content = sys.stdin.buffer.read(MAX_FILE + 1)
         validate(content, kind)
         if local_pdf_ocr and kind == "pdf":
@@ -296,7 +301,7 @@ class State:
                                                env=env, cwd=directory, start_new_session=True)
                     self.runs[request_id] = process
                 try:
-                    process.communicate(data, timeout=WORKER_SECONDS)
+                    process.communicate(data, timeout=STARTUP_SECONDS if kind == "health" else WORKER_SECONDS)
                 except subprocess.TimeoutExpired:
                     kill(process)
                     return {"code": "timeout"}
@@ -461,7 +466,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="weknora-career-private-") as directory:
         os.chmod(directory, 0o700)
         state = State(token, directory, local_pdf_ocr=ocr_mode == "true")
-        state.ready = state.run("health", "health", b"").get("ready") is True
+        probe = state.run("health", "health", b"")
+        if probe.get("code") == "timeout":
+            raise SystemExit("private native parser startup check timed out")
+        state.ready = probe.get("ready") is True
         if not state.ready:
             raise SystemExit("private native parser dependencies are unavailable")
         server = PrivateServer((options.host, options.port), Handler)

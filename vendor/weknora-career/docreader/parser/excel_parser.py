@@ -5,12 +5,12 @@ This module provides functionality to parse Excel files (.xlsx, .xls) into
 structured Document objects with text content and chunks. It supports multiple
 sheets and handles various Excel formats using pandas.
 """
+from __future__ import annotations
+
 import logging
 import re
 from io import BytesIO
-from typing import Any, List
-
-import pandas as pd
+from typing import TYPE_CHECKING, Any, List
 
 from docreader.models.document import Chunk, Document
 from docreader.parser.base_parser import BaseParser
@@ -28,6 +28,11 @@ from docreader.parser.xlsx_repair import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The parser registry is also imported by short-lived PDF workers. Keep the
+# spreadsheet engine out of those processes.
+if TYPE_CHECKING:
+    import pandas as pd
 
 # Pattern to detect Excel image function strings that should be excluded from
 # parsed text content.  WPS uses =DISPIMG("ID",mode) to embed images in cells;
@@ -100,6 +105,8 @@ class ExcelParser(BaseParser):
             - Each row is formatted as: "col1: val1,col2: val2,..."
             - Chunks maintain sequential ordering across all sheets
         """
+        import pandas as pd
+
         chunks: List[Chunk] = []
         text: List[str] = []
         source_blocks: List[dict] = []
@@ -194,6 +201,7 @@ def _read_sheet_dataframe(
 
 def _stable_header_labels(values: List[object]) -> List[str]:
     """Build non-empty, unique labels from an explicitly selected header row."""
+    import pandas as pd
     from openpyxl.utils import get_column_letter
 
     labels: List[str] = []
@@ -261,6 +269,8 @@ def _open_excel_file(
     percent_as_text: bool | None = None,
 ) -> pd.ExcelFile:
     """Open an Excel workbook with explicit engine selection and fallbacks."""
+    import pandas as pd
+
     data = content
     converted_via_soffice = False
 

@@ -8,10 +8,13 @@ const emit = defineEmits<{ refresh: []; sources: [] }>()
 const feedback = ref('')
 const syncing = computed(() => props.overview.sources.some(source => source.status === 'syncing'))
 const failed = computed(() => props.overview.sources.find(source => source.status === 'failed' || source.status === 'partial'))
+const unconfirmed = computed(() => props.overview.total > 0 && props.overview.active === 0)
 const heading = computed(() => syncing.value ? '岗位来源同步中' : failed.value ? failed.value.status === 'failed' ? '来源同步失败' : '来源同步不完整'
+  : unconfirmed.value ? '当前没有确认在招的岗位'
   : props.overview.sources.some(source => source.lastSuccessAt) ? '来源没有可显示的国内岗位' : '还没同步公开岗位')
 const command = computed(() => {
   const source = failed.value?.id
+  if (!source && unconfirmed.value) return 'python3 scripts/local.py jobs --all'
   return 'python3 scripts/local.py jobs --source ' + (source && /^[a-z][a-z0-9-]*$/.test(source) ? source : 'stapply-jd')
 })
 async function copy() {
@@ -21,13 +24,14 @@ async function copy() {
 </script>
 
 <template>
-  <section v-if="!overview.total || syncing || failed" class="sync" aria-label="岗位同步状态">
+  <section v-if="!overview.total || syncing || failed || unconfirmed" class="sync" aria-label="岗位同步状态">
     <strong role="status"><LoaderCircle v-if="syncing" class="spin" :size="16"/>{{ heading }}</strong>
     <p v-if="syncing">同步期间会自动检查进度。已收录的岗位仍可查看。</p>
     <p v-else-if="failed">{{ failed.name }} · {{ failed.error || '本次同步未完成，请稍后重试。' }}</p>
+    <p v-else-if="unconfirmed">已收录的岗位仍可查看。来源快照超过 7 天或岗位已下架时，系统会取消在招标记。请核对原招聘页，或联系管理员更新目录。</p>
     <p v-else>使用本地部署时，在项目目录运行下方命令即可导入京东岗位。使用共享站点时，请联系管理员同步。</p>
     <details v-if="!syncing" :open="!overview.total">
-      <summary>{{ failed ? '重试同步' : '首次同步命令' }}</summary>
+      <summary>{{ failed ? '重试同步' : unconfirmed ? '更新全部来源（下载量较大）' : '首次同步命令' }}</summary>
       <div class="command"><code>{{ command }}</code><button class="text-button" @click="copy"><Copy :size="14"/>复制命令</button></div>
       <p v-if="!failed">想每天自动更新京东、拳头游戏、多邻国和 H&amp;M 岗位，可在项目目录运行 <code>python3 scripts/local.py up --daily-jobs</code>。启动器会记住选择。</p>
       <p v-if="feedback" role="status">{{ feedback }}</p>

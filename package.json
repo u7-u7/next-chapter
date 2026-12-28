@@ -49,5 +49,10 @@
     "typescript": "~6.0.3",
     "vite": "^7.3.5",
     "vue-tsc": "^3.2.8"
+  },
+  "overrides": {
+    "html-to-text": {
+      "htmlparser2": "11.0.0"
+    }
   }
 }

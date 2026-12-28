@@ -163,7 +163,7 @@ npm test
 
 PDF 文本映射回归需要 Python 的 `pypdf`。可用 `PDF_VALIDATION_PYTHON=/path/to/python npm test` 指定已安装它的解释器；缺少时只有该项会标记跳过，不能算通过。GitHub CI 会安装所需验证依赖。
 
-构建结果位于 `dist/web`。执行 `npm start` 时，BFF 会同时提供已构建的 Web 和 SPA 路由。远程部署需配置 HTTPS、`APP_ORIGIN`，以及需要时的 `HOST` / `PORT`；本项目当前仅完成本地部署验证。
+构建结果位于 `dist/web`。执行 `npm start` 时，BFF 会同时提供已构建的 Web 和 SPA 路由。独立部署需配置 HTTPS、`APP_ORIGIN`，以及需要时的 `HOST` / `PORT`。使用 Compose 时，按 [HTTPS 部署与验收指南](docs/HTTPS.md) 设置 `--public-origin` 并配置反向代理。启动器会检查本机服务，正式开放前还需通过实际域名验证证书、登录和保存。
 
 已上线页面的逐项验证见[工作区验收](docs/acceptance/2026-12-03-workspace.md)。真实文件与模板验证见 [真实简历验收](docs/acceptance/2026-12-01-real-resumes.md)，历史验证见 [ACCEPTANCE.md](docs/ACCEPTANCE.md)，HTTP 契约见 [API.md](docs/API.md)。
 

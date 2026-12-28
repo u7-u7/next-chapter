@@ -1,6 +1,7 @@
 // Only dictionary terms leave the resume reader. Neither full text nor extracted
 // lines, names, arbitrary keywords or contact information reach catalog SQL.
 import type { Opportunity, Recommendation, RecommendationFocus } from '../../../shared/opportunities.js'
+import { compareYears, experienceYears } from '../../../shared/experience-years.js'
 
 const fields: Record<RecommendationFocus, string[]> = {
   '软件研发': ['前端', '后端', '软件开发', '程序员', '全栈', '移动开发', '嵌入式', '微服务', 'Java', 'JavaScript', 'TypeScript', 'Node.js', 'Go', 'C++', 'C#', 'Rust', 'Swift', 'Kotlin', 'React', 'Vue', 'Spring', 'Redis', 'MySQL', 'PostgreSQL', 'Android', 'iOS'],
@@ -61,12 +62,13 @@ export function recommendationProfile(text: string, focus?: RecommendationFocus)
   const skills = resumeSkills(normalized)
   const weighted = new Map(skills.map((skill, i) => [skill, intent.has(skill) ? 3 : weakSignals.has(skill) ? 0.4 : i < 6 ? 1.5 : 1]))
   const directions = Object.entries(fields).map(([name, field]) => ({
-    name: name as RecommendationFocus, weight: field.reduce((total, term) => total + (weighted.get(term) ?? 0), 0),
-  })).filter(item => item.weight).sort((a,b) => b.weight - a.weight)
+    name: name as RecommendationFocus, explicit: field.some(term => intent.has(term)),
+    weight: field.reduce((total, term) => total + (weighted.get(term) ?? 0), 0),
+  })).filter(item => item.weight).sort((a,b) => Number(b.explicit) - Number(a.explicit) || b.weight - a.weight)
   const preferred = focus ? [focus] : directions.slice(0, 2).map(item => item.name)
   const related = new Set(preferred.flatMap(name => fields[name]))
-  const years = normalized.match(/(?:工作年限|工作经验|从业年限)[:：\s]*(\d{1,2})\s*年|(\d{1,2})\s*年(?:以上|多)?(?:工作|从业)经验/)
-  return { weighted, preferred, related, intent, titles, focus, years: years ? Number(years[1] ?? years[2]) : undefined }
+  const experience = experienceYears(normalized, 'resume')
+  return { weighted, preferred, related, intent, titles, focus, experience }
 }
 export type RecommendationProfile = ReturnType<typeof recommendationProfile>
 
@@ -110,11 +112,12 @@ export function explainMatch(profile: RecommendationProfile, job: Job, requireme
   if (profile.focus && !role) points *= 0.45
   const gaps = [...required.keys()].filter(term => !profile.weighted.has(term)).slice(0, 4)
   if (gaps.length) checks.push('要求中提到，简历未识别 · ' + gaps.join('、'))
-  const years = job.experience.normalize('NFKC').match(/^(?:至少|不低于|最低)?\s*(\d{1,2})(?:\s*[-~至–]\s*\d{1,2})?\s*(?:年|years?)/i)
-  if (years && profile.years !== undefined && !/以内|以下|不限|最多|不超过/.test(job.experience)) {
-    const minimum = Number(years[1])
-    if (profile.years < minimum) { points -= 18; checks.push('岗位经验起点 ' + minimum + ' 年，简历识别到 ' + profile.years + ' 年') }
-    else { points += 5; reasons.push('达到标注的经验起点') }
+  const years = experienceYears(job.experience, 'field')
+  if (years && profile.experience) {
+    const check = compareYears(years, profile.experience)
+    if (check === 'below') { points -= 18; checks.push('岗位经验起点 ' + years.min + ' 年，简历识别到 ' + profile.experience.min + ' 年') }
+    else if (check === 'above') checks.push('简历标注年限超过岗位列出的 ' + years.max + ' 年，请核对经验范围')
+    else if (check === 'within' && years.min !== undefined) { points += 5; reasons.push('达到标注的经验起点') }
   }
   const recent = Math.max(Date.parse(job.postedAt ?? '') || 0, Date.parse(job.sourceUpdatedAt ?? '') || 0)
   if (recent && recent <= now && now - recent <= 14 * 86400000) { points += 5; reasons.push('近 14 天发布或更新') }

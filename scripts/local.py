@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from urllib.parse import urlsplit
 
 from career_config import render_config
 import local_archive
@@ -80,18 +81,34 @@ def image_reference(value):
     return value
 
 
+def public_origin(value):
+    # This value also goes into a Compose env file. Accept a bare HTTPS origin only.
+    invalid = "公开网址须为 https://域名（可带端口），不能包含账号、路径、查询参数或片段"
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/?", value):
+        raise ValueError(invalid)
+    parts = urlsplit(value)
+    host = parts.hostname or ""
+    if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")):
+        raise ValueError(invalid)
+    if parts.port == 0:
+        raise ValueError(invalid)
+    return "https://" + host + (":" + str(parts.port) if parts.port and parts.port != 443 else "")
+
+
 def read_state(path=ENV_FILE):
     if not path.is_file() or path.is_symlink():
         raise ValueError("当前克隆尚未初始化，先运行 python3 scripts/local.py up")
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line]
     env = dict(line.split("=", 1) for line in lines)
     allowed = set(KEY_BYTES) | {"NC_LOCAL_PROJECT", "NC_LOCAL_PORT", "NC_LOCAL_PYTHON_ARTIFACT_BASE",
-                                "NC_LOCAL_IMAGE_PREFIX", "NC_LOCAL_IMAGE_TAG", "NC_LOCAL_DAILY_JOBS"}
+                                "NC_LOCAL_IMAGE_PREFIX", "NC_LOCAL_IMAGE_TAG", "NC_LOCAL_DAILY_JOBS", "NC_LOCAL_PUBLIC_ORIGIN"}
     if (len(lines) != len(env) or set(env) - allowed or
             env.get("NC_LOCAL_PYTHON_ARTIFACT_BASE", PYTHON_MIRRORS["pypi"]) not in PYTHON_MIRRORS.values()):
         raise ValueError("stack.env 包含重复或无法识别的配置")
     if env.get("NC_LOCAL_DAILY_JOBS", "0") not in ("0", "1"):
         raise ValueError("每日岗位同步配置无效")
+    if "NC_LOCAL_PUBLIC_ORIGIN" in env:
+        public_origin(env["NC_LOCAL_PUBLIC_ORIGIN"])
     if "NC_LOCAL_IMAGE_PREFIX" in env or "NC_LOCAL_IMAGE_TAG" in env:
         image_reference(env.get("NC_LOCAL_IMAGE_PREFIX", "") + ":" + env.get("NC_LOCAL_IMAGE_TAG", ""))
     for name, length in KEY_BYTES.items():
@@ -139,7 +156,7 @@ def check_space(use_images):
         print("空间可能不足，请一并检查 Docker 虚拟磁盘的可用空间。", file=sys.stderr)
 
 
-def initialize(port, python_mirror, images=None, build=False, daily_jobs=None):
+def initialize(port, python_mirror, images=None, build=False, daily_jobs=None, origin=None):
     if not (SOURCE / "go.mod").is_file():
         raise ValueError("缺少 vendor/weknora-career，请使用包含后端源码的完整检出")
     config = render_config(SOURCE)
@@ -153,6 +170,10 @@ def initialize(port, python_mirror, images=None, build=False, daily_jobs=None):
         write_file(ENV_FILE, encode_state(env), 0o600, first_writer=True)
     env = read_state()
     updates = {}
+    if origin:
+        updates["NC_LOCAL_PUBLIC_ORIGIN"] = public_origin(origin)
+    elif origin == "":
+        env.pop("NC_LOCAL_PUBLIC_ORIGIN", None)
     if daily_jobs is not None:
         updates["NC_LOCAL_DAILY_JOBS"] = "1" if daily_jobs else "0"
     if port:
@@ -164,7 +185,7 @@ def initialize(port, python_mirror, images=None, build=False, daily_jobs=None):
     if build:
         env.pop("NC_LOCAL_IMAGE_PREFIX", None)
         env.pop("NC_LOCAL_IMAGE_TAG", None)
-    if build or any(env.get(key) != value for key, value in updates.items()):
+    if build or origin == "" or any(env.get(key) != value for key, value in updates.items()):
         env.update(updates)
         write_file(ENV_FILE, encode_state(env), 0o600)
     # This file contains public settings only; the unprivileged container UID needs read access.
@@ -189,13 +210,27 @@ def compose(env, *args, capture=False):
                           stdout=subprocess.PIPE if capture else None).stdout
 
 
+def service_states(rows):
+    states = {}
+    for row in rows:
+        # "compose run web" also reports Service=web. Its short-lived CLI
+        # process has no HTTP listener and must not replace the server's state.
+        labels = row.get("Labels") or {}
+        if isinstance(labels, str):
+            labels = dict(part.split("=", 1) for part in labels.split(",") if "=" in part)
+        if str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
+            continue
+        states[row["Service"]] = (row.get("State"), row.get("Health"))
+    return states
+
+
 def status(env):
     output = compose(env, "ps", "--all", "--format", "json", capture=True).strip()
     if output.startswith("["):
         rows = json.loads(output)
     else:
         rows = [json.loads(line) for line in output.splitlines() if line]
-    states = {row["Service"]: (row.get("State"), row.get("Health")) for row in rows}
+    states = service_states(rows)
     for service in SERVICES:
         state, health = states.get(service, ("stopped", ""))
         print(f"{service}: {state} {health}".rstrip())
@@ -207,7 +242,14 @@ def status(env):
         healthy = json.load(response)
     if healthy.get("service") != "next-chapter" or healthy.get("ready") is not True:
         raise ValueError("端口上的响应与下一程不匹配，请核对 Web 端口")
-    print("下一程已就绪：" + base)
+    with opener.open(base + "/ready", timeout=8) as response:
+        ready = json.load(response)
+    if not all(ready.get(name) is True for name in ("ready", "database", "materials")):
+        raise ValueError("Web 已启动，但数据库或资料服务尚未就绪")
+    if env.get("NC_LOCAL_PUBLIC_ORIGIN"):
+        print("本机后端已就绪。请通过 HTTPS 入口核验反向代理：" + env["NC_LOCAL_PUBLIC_ORIGIN"])
+    else:
+        print("下一程已就绪：" + base)
     return True
 
 
@@ -220,6 +262,9 @@ def arguments():
         command.add_argument("--python-mirror", choices=tuple(PYTHON_MIRRORS), help="选择并记住解析器依赖的下载源")
         command.add_argument("--daily-jobs", action=argparse.BooleanOptionalAction, default=None,
                              help="记住每日自动同步京东、拳头游戏、多邻国和 H&M 岗位的选择")
+        site = command.add_mutually_exclusive_group()
+        site.add_argument("--public-origin", type=public_origin, metavar="https://HOST", help="记住反向代理对外提供的 HTTPS 地址")
+        site.add_argument("--local-origin", dest="public_origin", action="store_const", const="", help="切回回环地址")
         if action == "up":
             source = command.add_mutually_exclusive_group()
             source.add_argument("--images", type=image_reference, metavar="ghcr.io/OWNER/REPO:SHA", help="使用并记住预构建镜像")
@@ -257,6 +302,7 @@ def restore(source, port):
     env.pop("NC_LOCAL_IMAGE_PREFIX", None)
     env.pop("NC_LOCAL_IMAGE_TAG", None)
     env.pop("NC_LOCAL_DAILY_JOBS", None)
+    env.pop("NC_LOCAL_PUBLIC_ORIGIN", None)
     env["NC_LOCAL_PORT"] = str(port)
     env["NC_LOCAL_PROJECT"] = local_archive.restore_volumes(source)
     STATE.mkdir(mode=0o700, exist_ok=True)
@@ -291,9 +337,9 @@ def execute(args):
         current = read_state() if ENV_FILE.exists() else None
         check_space(args.images or (current and current.get("NC_LOCAL_IMAGE_PREFIX") and not args.build))
         port = available_port(args.port or (int(current["NC_LOCAL_PORT"]) if current else None), current)
-        env = initialize(port, args.python_mirror, args.images, args.build, args.daily_jobs)
+        env = initialize(port, args.python_mirror, args.images, args.build, args.daily_jobs, args.public_origin)
     elif args.action == "init":
-        env = initialize(args.port, args.python_mirror, daily_jobs=args.daily_jobs)
+        env = initialize(args.port, args.python_mirror, daily_jobs=args.daily_jobs, origin=args.public_origin)
     else:
         env = read_state()
     if args.action == "backup":

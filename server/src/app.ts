@@ -40,7 +40,20 @@ function actor(request: FastifyRequest): Actor {
 }
 function param(request: FastifyRequest, key = 'id') { return z.string().parse((request.params as Record<string, unknown>)[key]) }
 function query(request: FastifyRequest) { return request.query as Record<string, unknown> }
-const sessionCookie = { httpOnly: true, sameSite: 'strict', secure: config.APP_ORIGIN.startsWith('https:'), path: '/' } as const
+const secureSite = config.APP_ORIGIN.startsWith('https:')
+const sessionCookie = { httpOnly: true, sameSite: 'strict', secure: secureSite, path: '/' } as const
+export function allowedOrigins(origin: string, port: number) {
+  const allowed = new Set([origin])
+  if (origin.startsWith('http:')) {
+    const configured = new URL(origin)
+    for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+      configured.hostname = host
+      allowed.add(configured.origin)
+      allowed.add(`http://${host}:${port}`)
+    }
+  }
+  return allowed
+}
 function setSession(reply: FastifyReply, token: string) {
   reply.setCookie('chapter_session', token, { ...sessionCookie, maxAge: 86400 })
 }
@@ -70,13 +83,22 @@ export async function createApp() {
   await app.register(cookie)
   await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 5 } })
   app.decorateRequest('actor', null)
-  app.addHook('preHandler', async (request, reply) => {
+  const origins = allowedOrigins(config.APP_ORIGIN, config.PORT)
+  app.addHook('onRequest', async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff')
+      .header('Referrer-Policy', 'no-referrer').header('X-Frame-Options', 'SAMEORIGIN')
+      .header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()')
+      .header('Content-Security-Policy', "default-src 'self'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:")
+    if (secureSite) reply.header('Strict-Transport-Security', 'max-age=31536000')
+    if (!request.routeOptions.url?.startsWith('/api/') || ['GET', 'HEAD'].includes(request.method)) return
+    const origin = request.headers.origin
+    if ((origin !== undefined && !origins.has(origin)) || request.headers['sec-fetch-site'] === 'cross-site') {
+      throw new AppError(403, 'origin_rejected', '请求来源不匹配，请从当前应用重新操作。')
+    }
+  })
+  app.addHook('preHandler', async (request) => {
     const route = request.routeOptions.url ?? ''
     if (!route.startsWith('/api/') || route === calendarFeedRoute) return
-    const origin = request.headers.origin
-    const localOrigins = new Set([config.APP_ORIGIN, 'http://127.0.0.1:16200', 'http://localhost:16200', `http://127.0.0.1:${config.PORT}`, `http://localhost:${config.PORT}`])
-    if (!['GET', 'HEAD'].includes(request.method) && origin !== undefined && !localOrigins.has(origin)) throw new AppError(403, 'origin_rejected', '请求来源不匹配，请从当前应用重新操作。')
     if (route.startsWith('/api/auth/')) return
     const token = request.cookies.chapter_session
     if (!token) throw new AppError(401, 'login_required', '请先登录。')
@@ -94,13 +116,19 @@ export async function createApp() {
     if (error instanceof z.ZodError) return reply.status(422).send({ error: { code: 'invalid_input', message: '请核对必填内容、格式和长度后再试。' } })
     const transport = error as { statusCode?: number; code?: string }
     if (transport.statusCode === 413 || transport.code === 'FST_REQ_FILE_TOO_LARGE') return reply.status(413).send({ error: { code: 'file_too_large', message: '文件最大支持 10 MiB。' } })
+    if (transport.statusCode === 400 || transport.statusCode === 415) {
+      return reply.status(transport.statusCode).send({ error: { code: 'invalid_input', message: '请求格式不正确，请核对后重试。' } })
+    }
     // SDK/database exceptions can include request material. Never serialize them.
     return reply.status(500).send({ error: { code: 'request_failed', message: '本次操作没有完成，请稍后重试；已有资料不会自动替换。' } })
   })
   app.get('/health', () => ({ ready: true, service: 'next-chapter' }))
   app.get('/ready', async (_request, reply) => {
     const [database, materials] = await Promise.allSettled([pool.query('SELECT 1'),
-      fetch(new URL('/health', config.RAG_BASE_URL), { signal: AbortSignal.timeout(3000), redirect: 'error' }).then(r => r.ok)])
+      fetch(new URL('/health', config.RAG_BASE_URL), { signal: AbortSignal.timeout(3000), redirect: 'error' }).then(async response => {
+        await response.body?.cancel()
+        return response.ok
+      })])
     const ready = database.status === 'fulfilled' && materials.status === 'fulfilled' && materials.value
     return reply.status(ready ? 200 : 503).send({ ready, database: database.status === 'fulfilled', materials: materials.status === 'fulfilled' && materials.value })
   })

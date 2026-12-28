@@ -42,6 +42,14 @@ jobs:
         run: |
           python scripts/local.py init
           docker compose --env-file .runtime/local/stack.env config --quiet
+          python scripts/local.py init --public-origin https://jobs.example.org:8443
+          docker compose --env-file .runtime/local/stack.env config --format json | python -c '
+          import json, sys
+          services = json.load(sys.stdin)["services"]
+          assert services["web"]["environment"]["APP_ORIGIN"] == "https://jobs.example.org:8443"
+          assert services["rag"]["environment"]["FRONTEND_BASE_URL"] == "https://jobs.example.org:8443"'
+          python scripts/local.py init --local-origin
+          docker compose --env-file .runtime/local/stack.env config --quiet
       - run: npm run jobs:migrate -- --help
       - run: npm run jobs:sync -- --help
 

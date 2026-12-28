@@ -218,6 +218,16 @@ test('saved links using Shanghai select the same city as the current picker', as
   assert.equal(page.canonicalLocation, '上海')
 })
 
+test('keyword search ranks title and company before body-only hits consistently across pages', async () => {
+  const database = new ScriptedDatabase([
+    { match: /o.title ILIKE \$2.*THEN 0 WHEN o.company ILIKE \$2.*THEN 1 ELSE 2 END AS match_rank.*ORDER BY priority,match_rank,week.*LIMIT \$3 OFFSET \$4.*ORDER BY p.priority,p.match_rank,p.week/s,
+      rows: [{ total: '26' }], check: values => assert.deepEqual(values, ['owner', '%测试%', 20, 20]) },
+  ])
+  const result = await new OpportunityStore(database).list('owner', { q: '测试', page: 2, pageSize: 20 })
+  assert.equal(result.total, 26)
+  database.done()
+})
+
 test('list owner binding and overview totals do not depend on pagination', async () => {
   const database = new ScriptedDatabase([
     { match: /b.owner=\$1.*f.owner=\$1.*LIMIT \$2 OFFSET \$3.*SELECT count\(\*\) AS total FROM visible/s, rows: [{ total: '2500' }], check: values => assert.deepEqual(values, ['user-A', 20, 20]) },

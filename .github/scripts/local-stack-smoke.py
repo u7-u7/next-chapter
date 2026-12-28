@@ -57,11 +57,18 @@ class Session:
 
 def check_public_assets():
     client = Session().client
+    with client.open(BASE + "/materials", timeout=10) as res:
+        assert res.status == 200 and res.headers.get_content_type() == "text/html"
+        assert "no-store" in res.headers.get("Cache-Control", "")
+        assert "frame-ancestors 'self'" in res.headers.get("Content-Security-Policy", "")
+    missing = Session().request("/assets/unavailable-chunk.js", expected=404)
+    assert missing["error"]["code"] == "not_found"
     for path in ("/notice-worker.js", "/offline/index.html", "/offline/worker.js", "/offline/editor.js", "/offline/vault.js"):
         with client.open(BASE + path, timeout=10) as res:
             assert res.status == 200, path
             types = ("text/html",) if path.endswith(".html") else ("text/javascript", "application/javascript")
             assert res.headers.get_content_type() in types, path
+            assert "no-store" in res.headers.get("Cache-Control", ""), path
             assert res.read() == (ROOT / "web/public" / path.lstrip("/")).read_bytes(), path
 
 

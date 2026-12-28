@@ -10,6 +10,15 @@ import NoticeCenter from './components/NoticeCenter.vue'
 
 const route = useRoute(), router = useRouter()
 const menuOpen = ref(false), logoutBusy = ref(false), logoutError = ref('')
+const retryPage = ref('')
+// An open tab may request a lazy chunk from the previous release. Keep the
+// current editor intact until the user chooses to load the new page.
+const removeRouteError = router.onError((_error, to) => {
+  const destination = new URL(to.fullPath, window.location.origin)
+  retryPage.value = destination.origin === window.location.origin ? destination.href : window.location.href
+  menuOpen.value = false
+})
+onUnmounted(removeRouteError)
 const sidebar = ref<HTMLElement | null>(null), menuButton = ref<HTMLButtonElement | null>(null)
 const navigation = [
   { group: '', to: '/', name: 'home', text: '工作台', icon: House },
@@ -23,7 +32,12 @@ const navigation = [
   { group: '', to: '/interview', name: 'interview', text: '模拟面试', icon: AudioLines },
   { group: '', to: '/assistant', name: 'assistant', text: '求职助手', icon: MessagesSquare },
 ]
-watch(() => route.fullPath, () => { const wasOpen = menuOpen.value; menuOpen.value = false; if (wasOpen) nextTick(() => document.getElementById('main-content')?.focus()) })
+watch(() => route.fullPath, () => {
+  retryPage.value = ''
+  const wasOpen = menuOpen.value
+  menuOpen.value = false
+  if (wasOpen) nextTick(() => document.getElementById('main-content')?.focus())
+})
 let accountEpoch = 0
 async function authenticated(user: User) {
   accountEpoch++
@@ -69,7 +83,13 @@ onUnmounted(() => { window.removeEventListener('session-expired', expired); auth
 </script>
 
 <template>
+  <div v-if="retryPage" class="page-load-error" role="alert">
+    <span>页面加载失败，可能是网络中断或网站已更新。请先保存当前内容，联网后重新打开。</span>
+    <a class="button primary small" :href="retryPage">重新打开</a>
+    <button v-if="route.name" class="text-button" @click="retryPage = ''">关闭提示</button>
+  </div>
   <RouterView v-if="route.name === 'auth'" key="auth" @authenticated="authenticated" />
+  <div v-else-if="!route.name && retryPage" class="startup-state"><BookOpen :size="28"/></div>
   <div v-else-if="!auth.user" class="startup-state" role="status"><span class="brand-symbol"><BookOpen :size="28"/></span><p>正在打开你的工作区…</p></div>
   <div v-else class="app-shell" @keydown="navigationKey">
     <a class="skip-link" href="#main-content">跳到主要内容</a><button v-if="menuOpen" class="menu-scrim" aria-label="关闭导航" @click="closeMenu"/>
@@ -86,6 +106,8 @@ onUnmounted(() => { window.removeEventListener('session-expired', expired); auth
 </template>
 
 <style scoped>
+.page-load-error { position: fixed; z-index: 1000; top: 1rem; left: 50%; transform: translateX(-50%); width: min(42rem, calc(100% - 2rem)); display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; padding: 1rem; border-radius: .8rem; border: 1px solid var(--line); color: var(--ink); background: var(--surface); box-shadow: 0 6px 24px #25242022; }
+.page-load-error span { flex: 1 1 19rem; }
 .top-actions{display:flex;align-items:center;gap:12px}
 @media(max-width:550px){.top-actions .private-label{display:none}}
 .primary-navigation .nav-caption{margin:10px 13px 2px}

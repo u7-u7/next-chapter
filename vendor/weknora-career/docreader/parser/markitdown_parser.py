@@ -2,8 +2,6 @@ import io
 import logging
 import time
 
-from markitdown import MarkItDown
-
 from docreader.config import CONFIG
 from docreader.models.document import Document
 from docreader.parser.base_parser import BaseParser
@@ -33,6 +31,9 @@ class StdMarkitdownParser(BaseParser):
     """
 
     def __init__(self, *args, **kwargs):
+        # Load optional converters only when this parser is actually selected.
+        from markitdown import MarkItDown
+
         # 这里的 super() 会调用 BaseParser 的初始化，确保 self.file_type 被正确赋值
         super().__init__(*args, **kwargs)
         self.markitdown = MarkItDown()
