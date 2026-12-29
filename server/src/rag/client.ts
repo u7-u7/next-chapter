@@ -150,7 +150,12 @@ export class RagClient {
   }
 
   private async request(path: string, options: RequestOptions = {}): Promise<NativeObject> {
-    return this.parseResponse(path, await this.send(path, options))
+    const response = await this.send(path, options)
+    if (options.form && [400, 413].includes(response.status)) {
+      await response.body?.cancel()
+      throw new RagError('原件未通过文件检查。请核对文件格式和大小，移除过大的嵌入内容，或另存为 PDF 后重试。', 422, 'invalid_document_file')
+    }
+    return this.parseResponse(path, response)
   }
 
   private async parseResponse(path: string, response: Response): Promise<NativeObject> {

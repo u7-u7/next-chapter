@@ -79,6 +79,21 @@ func Validate(content []byte, fileType string) error {
 	}
 }
 
+// Exported Word files embed one of the two bundled Noto SC fonts. OOXML
+// varies the first 32 bytes per document. Check the remaining bytes in a
+// bounded stream so this exception cannot admit arbitrary large ZIP parts.
+func exportedFontDigest(name string, size uint64) string {
+	if name == "word/fonts/font1.odttf" {
+		switch size {
+		case 10595876:
+			return "fa8649ec30ba96c884a34172ec0625060c763253a74d90620e1f1c6ede55e28b"
+		case 14854656:
+			return "c57e2262920a9fa1411f683a661d1a6a7ea6849548b01672d2f93de69ace9daa"
+		}
+	}
+	return ""
+}
+
 func validateDOCX(content []byte) error {
 	z, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
 	if err != nil {
@@ -95,7 +110,8 @@ func validateDOCX(content []byte) error {
 			return ErrInvalidFile
 		}
 		seen[name] = true
-		if f.UncompressedSize64 > MaxZIPEntryBytes {
+		fontDigest := exportedFontDigest(name, f.UncompressedSize64)
+		if f.UncompressedSize64 > MaxZIPEntryBytes && fontDigest == "" {
 			return ErrResourceLimit
 		}
 		total += f.UncompressedSize64
@@ -113,6 +129,17 @@ func validateDOCX(content []byte) error {
 		rc, err := f.Open()
 		if err != nil {
 			return ErrInvalidFile
+		}
+		if fontDigest != "" {
+			hash := sha256.New()
+			_, headerErr := io.CopyN(io.Discard, rc, 32)
+			size := int64(f.UncompressedSize64) - 32
+			n, readErr := io.Copy(hash, io.LimitReader(rc, size+1))
+			_ = rc.Close()
+			if headerErr != nil || readErr != nil || n != size || hex.EncodeToString(hash.Sum(nil)) != fontDigest {
+				return ErrResourceLimit
+			}
+			continue
 		}
 		data, readErr := io.ReadAll(io.LimitReader(rc, MaxZIPEntryBytes+1))
 		_ = rc.Close()

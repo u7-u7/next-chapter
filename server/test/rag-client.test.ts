@@ -4,6 +4,18 @@ import { RagClient, RagError } from '../src/rag/client.js'
 import { createHash } from 'node:crypto'
 import { correctedTextDocx } from '../src/rag/manual-docx.js'
 
+test('rejected file uploads explain how to recover without exposing upstream diagnostics', async () => {
+  const original = globalThis.fetch
+  const rag = new RagClient('http://127.0.0.1:18091', 'synthetic')
+  try {
+    for (const status of [400, 413]) {
+      globalThis.fetch = async () => Response.json({ success: false, error: { message: 'private diagnostic' } }, { status })
+      await assert.rejects(rag.uploadResume(new Blob(['DOCX']), 'sample', 'sample.docx'),
+        e => e instanceof RagError && e.status === 422 && e.code === 'invalid_document_file' && e.message.includes('另存为 PDF') && !e.message.includes('private'))
+    }
+  } finally { globalThis.fetch = original }
+})
+
 test('signup collisions and incorrect login credentials have actionable account feedback', async () => {
   const original = globalThis.fetch
   const rag = new RagClient('http://127.0.0.1:18091')

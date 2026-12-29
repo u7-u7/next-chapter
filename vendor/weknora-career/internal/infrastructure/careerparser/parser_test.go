@@ -66,6 +66,8 @@ func TestCareerParserValidation(t *testing.T) {
 		{"text hyperlink allowed", "docx", docx(t, map[string]string{"word/_rels/document.xml.rels": `<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="https://example.invalid/"/></Relationships>`}), nil},
 		{"deep XML", "docx", docx(t, map[string]string{"word/document.xml": strings.Repeat("<x>", 129) + strings.Repeat("</x>", 129)}), ErrResourceLimit},
 		{"zip bomb", "docx", docx(t, map[string]string{"word/document.xml": strings.Repeat("x", MaxZIPEntryBytes+1)}), ErrResourceLimit},
+		{"unknown large font", "docx", docx(t, map[string]string{"word/fonts/font1.odttf": strings.Repeat("x", 10595876)}), ErrResourceLimit},
+		{"wrong font part", "docx", docx(t, map[string]string{"word/fonts/font2.odttf": strings.Repeat("x", 10595876)}), ErrResourceLimit},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

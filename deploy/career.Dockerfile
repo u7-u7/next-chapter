@@ -21,7 +21,7 @@ COPY . .
 # Native private indexing only: no Rust/browser build, external model parser or anydoc engine.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go test ./internal/infrastructure/careersparse && \
+    go test ./internal/infrastructure/careersparse ./internal/infrastructure/careerparser && \
     go test -p 2 -tags career_native_index -run '^TestCareerExtractionWorker' ./internal/application/service && \
     go build -p 2 -tags career_native_index -trimpath -o /out/career-rag ./cmd/server && \
     mkdir -p /out/go-mod/github.com/yanyiwu && \

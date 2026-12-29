@@ -9,6 +9,7 @@ production: Python connection guards are defense in depth, not an OS sandbox.
 """
 import argparse
 import contextlib
+import hashlib
 import hmac
 import io
 import ipaddress
@@ -53,6 +54,33 @@ def unsafe_path(text):
     return any(ord(c) < 32 or ord(c) == 127 for c in text) or any(c in text for c in "\\:%")
 
 
+# OOXML varies the first 32 bytes per file. Only the exact remaining
+# bytes of either bundled Noto SC font qualify for a larger entry.
+EXPORT_FONT_DIGESTS = {
+    10595876: "fa8649ec30ba96c884a34172ec0625060c763253a74d90620e1f1c6ede55e28b",
+    14854656: "c57e2262920a9fa1411f683a661d1a6a7ea6849548b01672d2f93de69ace9daa",
+}
+
+
+def validate_export_font(archive, entry):
+    expected = EXPORT_FONT_DIGESTS.get(entry.file_size)
+    if entry.filename != "word/fonts/font1.odttf" or not expected:
+        raise Rejected("resource_limit")
+    with archive.open(entry) as source:
+        if len(source.read(32)) != 32:
+            raise Rejected("invalid_file")
+        digest = hashlib.sha256()
+        remaining = entry.file_size - 32
+        while remaining:
+            chunk = source.read(min(remaining, 64 * 1024))
+            if not chunk:
+                raise Rejected("invalid_file")
+            digest.update(chunk)
+            remaining -= len(chunk)
+        if source.read(1) or digest.hexdigest() != expected:
+            raise Rejected("resource_limit")
+
+
 def validate(content, kind):
     if not content or len(content) > MAX_FILE:
         raise Rejected("resource_limit" if len(content) > MAX_FILE else "invalid_file")
@@ -93,8 +121,11 @@ def validate(content, kind):
                                         "word/endnotes", "word/comments", "word/charts/")):
                 text_only = False
             total += entry.file_size
-            if entry.file_size > 8 << 20 or total > 32 << 20:
+            if total > 32 << 20:
                 raise Rejected("resource_limit")
+            if entry.file_size > 8 << 20:
+                validate_export_font(archive, entry)
+                continue
             if "vbaproject" in name.lower() or name.lower().startswith("word/embeddings/"):
                 raise Rejected("invalid_file")
             with archive.open(entry) as source:

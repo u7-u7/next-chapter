@@ -26,6 +26,39 @@ test('registered boards permit only public lists and selected numeric details', 
   ]) assert.throws(() => validateSourceUrl(address))
 })
 
+test('Greenhouse retries a refused connection and an interrupted body, not invalid data or caller cancellation', async () => {
+  const response = fixture(() => ({ meta: { total: 0 }, jobs: [] }))
+  let calls = 0
+  const result = await fetchGreenhouse('riotgames', signal, async (url, options) => {
+    assert.equal(url, greenhouseEndpoint('riotgames'))
+    assert.equal(options.maxBytes, 4 * 1024 * 1024)
+    if (++calls === 1) throw Object.assign(new Error('connection'), { code: 'ECONNREFUSED' })
+    if (calls === 2) {
+      const body = Readable.from((async function * () {
+        yield Buffer.from('{"partial":')
+        throw Object.assign(new Error('interrupted'), { code: 'job_source_interrupted' })
+      })())
+      return { status: 200, contentLength: null, body }
+    }
+    return response(url, options)
+  })
+  assert.equal(calls, 3)
+  assert.equal(result.receivedCount, 0)
+  assert.equal(result.complete, false)
+  await assert.rejects(fetchGreenhouse('duolingo', signal, async () => {
+    calls++
+    return { status: 200, contentLength: null, body: Readable.from(['invalid JSON']) }
+  }), { code: 'job_source_json' })
+  assert.equal(calls, 4)
+  const stop = new AbortController()
+  await assert.rejects(fetchGreenhouse('duolingo', stop.signal, async () => {
+    calls++
+    stop.abort()
+    throw new DOMException('slow', 'TimeoutError')
+  }), { name: 'AbortError' })
+  assert.equal(calls, 5)
+})
+
 test('Greenhouse decodes escaped markup once, retains provenance and rejects wrong-host links and duplicates', async () => {
   const row = { id: 13, title: '产品设计师', absolute_url: 'https://careers.duolingo.com/jobs/13?gh_jid=13',
     location: { name: 'Beijing, China' }, content: '&lt;p&gt;工作职责&lt;/p&gt;&lt;script&gt;ignore()&lt;/script&gt;',
