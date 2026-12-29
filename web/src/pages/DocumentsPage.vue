@@ -80,10 +80,14 @@ async function save() {
     if (!alive) return
     if (saveContext !== JSON.stringify([props.kind, route.fullPath])) { if (props.kind === document.kind) { feedback.value = '刚才的资料已保存，当前选择已保留；可刷新列表查看。'; await load() }; return }
     archived.value = false; paste.value = false; editorOpen.value = false; title.value = ''; company.value = ''; jobText.value = ''; file.value = null; consent.value = false; createKey.value = crypto.randomUUID()
-    feedback.value = `${noun.value}原件已保存。${document.status === 'ready' ? '个人检索资料已就绪。' : document.status === 'failed' ? '文字或索引处理未完成。' : '正在处理文字和个人检索索引。'}`
-    const failure = document.status === 'failed' ? document.error || '原件已保留，但解析未完成。可以重试处理，或校正为新版本；原件不需要删除。' : ''
-    await load(); if (failure) error.value = failure
-    if (document.status === 'ready') await open(document)
+    feedback.value = `${noun.value}原件已保存。${document.status === 'ready' ? '个人检索资料已就绪。' : ''}`
+    await load()
+    if (!alive || saveContext !== JSON.stringify([props.kind, route.fullPath])) return
+    // Open the saved version even when parsing failed so retry is immediately
+    // available. Show the current status instead of retaining the upload error.
+    const saved = documents.value.find(item => item.id === document.id)
+    if (saved) await open(saved)
+    else if (document.status === 'failed') error.value ||= document.error || '原件已保留，请刷新列表后重试处理。'
   } catch (cause) { if (alive) error.value = errorMessage(cause) }
   finally { if (alive) saving.value = false }
 }

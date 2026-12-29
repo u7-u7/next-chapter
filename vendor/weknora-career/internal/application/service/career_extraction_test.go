@@ -199,6 +199,17 @@ func TestCareerExtractionWorkerSafeErrorsTimeoutAndOutput(t *testing.T) {
 		require.Equal(t, "parser_failure", repo.completeCode)
 		require.True(t, extractionError(repo.completeCode).Retryable)
 	})
+	t.Run("check timed out cancels without publishing output", func(t *testing.T) {
+		repo := &extractionRepoDouble{lease: extractionLeaseFixture(), errorCheck: context.DeadlineExceeded}
+		p := &extractionParserDouble{configured: true, parse: func(ctx context.Context, _ []byte, _ string) (*types.ReadResult, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}}
+		require.NoError(t, NewCareerExtractionServiceWithParser(repo, nil, p).Handle(context.Background(), extractionTask(repo.lease.Run.ID)))
+		require.Equal(t, "lease_check_timeout", repo.completeCode)
+		require.True(t, extractionError(repo.completeCode).Retryable)
+		require.Nil(t, repo.output)
+	})
 	t.Run("output DTO", func(t *testing.T) {
 		repo := &extractionRepoDouble{lease: extractionLeaseFixture()}
 		p := &extractionParserDouble{configured: true, parse: func(context.Context, []byte, string) (*types.ReadResult, error) {

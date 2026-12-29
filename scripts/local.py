@@ -105,7 +105,7 @@ def read_state(path=ENV_FILE):
     if (len(lines) != len(env) or set(env) - allowed or
             env.get("NC_LOCAL_PYTHON_ARTIFACT_BASE", PYTHON_MIRRORS["pypi"]) not in PYTHON_MIRRORS.values()):
         raise ValueError("stack.env 包含重复或无法识别的配置")
-    if env.get("NC_LOCAL_DAILY_JOBS", "0") not in ("0", "1"):
+    if env.get("NC_LOCAL_DAILY_JOBS", "0") not in ("0", "1", "all"):
         raise ValueError("每日岗位同步配置无效")
     if "NC_LOCAL_PUBLIC_ORIGIN" in env:
         public_origin(env["NC_LOCAL_PUBLIC_ORIGIN"])
@@ -175,7 +175,7 @@ def initialize(port, python_mirror, images=None, build=False, daily_jobs=None, o
     elif origin == "":
         env.pop("NC_LOCAL_PUBLIC_ORIGIN", None)
     if daily_jobs is not None:
-        updates["NC_LOCAL_DAILY_JOBS"] = "1" if daily_jobs else "0"
+        updates["NC_LOCAL_DAILY_JOBS"] = "all" if daily_jobs == "all" else ("1" if daily_jobs else "0")
     if port:
         updates["NC_LOCAL_PORT"] = str(port)
     if python_mirror:
@@ -203,9 +203,10 @@ def compose(env, *args, capture=False):
     command.extend(args)
     # The application's native .env and exported NC_LOCAL_* from another checkout do not supply this stack's keys.
     process_env = {k: v for k, v in os.environ.items() if not k.startswith("NC_LOCAL_")}
-    if env.get("NC_LOCAL_DAILY_JOBS") == "1":
+    daily_jobs = env.get("NC_LOCAL_DAILY_JOBS")
+    if daily_jobs in ("1", "all"):
         process_env.setdefault("JOB_SYNC_HOURS", "24")
-        process_env.setdefault("JOB_SYNC_SOURCES", "stapply-jd,riotgames,duolingo,hmgroup")
+        process_env.setdefault("JOB_SYNC_SOURCES", "all" if daily_jobs == "all" else "stapply-jd,riotgames,duolingo,hmgroup")
     return subprocess.run(command, cwd=ROOT, env=process_env, check=True, text=True,
                           stdout=subprocess.PIPE if capture else None).stdout
 
@@ -260,8 +261,11 @@ def arguments():
         command = sub.add_parser(action, help=label)
         command.add_argument("--port", type=port_number, help="Web 回环端口，首次默认 16200")
         command.add_argument("--python-mirror", choices=tuple(PYTHON_MIRRORS), help="选择并记住解析器依赖的下载源")
-        command.add_argument("--daily-jobs", action=argparse.BooleanOptionalAction, default=None,
-                             help="记住每日自动同步京东、拳头游戏、多邻国和 H&M 岗位的选择")
+        schedule = command.add_mutually_exclusive_group()
+        schedule.add_argument("--daily-jobs", action=argparse.BooleanOptionalAction, default=None,
+                              help="记住每日自动同步京东、拳头游戏、多邻国和 H&M 岗位的选择")
+        schedule.add_argument("--daily-jobs-all", dest="daily_jobs", action="store_const", const="all",
+                              help="记住每日同步全部公开来源的选择，下载量较大")
         site = command.add_mutually_exclusive_group()
         site.add_argument("--public-origin", type=public_origin, metavar="https://HOST", help="记住反向代理对外提供的 HTTPS 地址")
         site.add_argument("--local-origin", dest="public_origin", action="store_const", const="", help="切回回环地址")

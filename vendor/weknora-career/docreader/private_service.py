@@ -76,6 +76,7 @@ def validate(content, kind):
     try:
         archive = zipfile.ZipFile(io.BytesIO(content))
         names = set()
+        text_only = True
         total = 0
         if len(archive.infolist()) > 1024:
             raise Rejected("resource_limit")
@@ -88,6 +89,9 @@ def validate(content, kind):
             if mode not in (0, 0o100000, 0o040000):
                 raise Rejected("invalid_file")
             names.add(name)
+            if name.lower().startswith(("word/media/", "word/header", "word/footer", "word/footnotes",
+                                        "word/endnotes", "word/comments", "word/charts/")):
+                text_only = False
             total += entry.file_size
             if entry.file_size > 8 << 20 or total > 32 << 20:
                 raise Rejected("resource_limit")
@@ -103,7 +107,11 @@ def validate(content, kind):
                 def reject(*_args):
                     raise Rejected("invalid_file")
                 def start(element, attrs):
-                    nonlocal depth, nodes
+                    nonlocal depth, nodes, text_only
+                    if name == "word/document.xml" and element.split(":")[-1] in (
+                            "drawing", "pict", "object", "oMath", "altChunk", "hyperlink", "fldSimple",
+                            "instrText", "sdt", "del", "ins", "vMerge", "gridSpan"):
+                        text_only = False
                     depth += 1
                     nodes += 1
                     if depth > 128 or nodes > 100000:
@@ -137,6 +145,7 @@ def validate(content, kind):
                 parser.Parse(data, True)
         if not {"[Content_Types].xml", "_rels/.rels", "word/document.xml"}.issubset(names):
             raise Rejected("invalid_file")
+        return text_only
     except Rejected:
         raise
     except Exception:
@@ -155,6 +164,23 @@ def worker_limits():
         resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
 
 
+def docx_text(content):
+    """Use the same DOCX and Markdown libraries without importing unrelated converters."""
+    import mammoth
+    from markdownify import markdownify
+
+    try:
+        result = mammoth.convert_to_html(io.BytesIO(content), external_file_access=False)
+        if result.messages or "<img" in result.value:
+            return None
+        return markdownify(result.value, heading_style="ATX", table_infer_header=True, bullets="-").strip() or None
+    except (MemoryError, Rejected):
+        raise
+    except Exception:
+        # Keep the native fallback for files outside the lightweight path.
+        return None
+
+
 def worker(kind, local_pdf_ocr=False):
     # Child-only restrictions. No API key, proxy, cloud config or original
     # filename is inherited. stdout is one bounded result; stderr is discarded.
@@ -169,17 +195,21 @@ def worker(kind, local_pdf_ocr=False):
     try:
         import requests
         requests.sessions.Session.request = no_network
-        from docreader.parser import Parser
         if kind == "health":
+            from docreader.parser import Parser
             # Check the DOCX converter once even though PDF workers skip it.
             from markitdown import MarkItDown
             if local_pdf_ocr:
                 from docreader.private_ocr import model_params
                 model_params()
-            return {"ready": callable(MarkItDown) and not attempted}
+            return {"ready": callable(Parser) and callable(MarkItDown) and not attempted}
         content = sys.stdin.buffer.read(MAX_FILE + 1)
-        validate(content, kind)
-        if local_pdf_ocr and kind == "pdf":
+        text_only = validate(content, kind)
+        converted = docx_text(content) if kind == "docx" and text_only else None
+        if converted is not None:
+            from types import SimpleNamespace
+            result = SimpleNamespace(content=converted, metadata={}, source_blocks=[], images={})
+        elif local_pdf_ocr and kind == "pdf":
             from docreader.parser import PDFParser
             from docreader.private_ocr import TooManyScans, UnreadableScan, needs_font_ocr, transcribe_pages
             try:
@@ -191,6 +221,7 @@ def worker(kind, local_pdf_ocr=False):
             except UnreadableScan:
                 raise Rejected("ocr_unreadable") from None
         else:
+            from docreader.parser import Parser
             result = Parser().parse_file("source." + kind, kind, content, parser_engine="builtin")
         if attempted:
             raise Rejected("parser_failed")

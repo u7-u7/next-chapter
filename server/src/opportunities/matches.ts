@@ -19,7 +19,8 @@ const fields: Record<RecommendationFocus, string[]> = {
 }
 const aliases: Record<string, string[]> = {
   '前端': ['frontend', 'front-end'], '后端': ['backend', 'back-end', '服务端'], '软件开发': ['软件工程师', 'software engineer', '软件研发'],
-  '测试开发': ['测试工程师', '测开', 'SDET'], '自动化测试': ['测试自动化'], '运维': ['SRE'], '质量管理': ['品质管理', '质量工程师'],
+  '软件测试': ['QA Engineer', 'Quality Assurance Engineer', '软件质量保障'], '测试开发': ['测试工程师', '测开', 'SDET'],
+  '自动化测试': ['测试自动化', '自动化回归测试'], '运维': ['SRE'], '质量管理': ['品质管理', '质量工程师'],
   '产品经理': ['product manager'], '用户体验': ['user experience'], '电商': ['电子商务', 'e-commerce'],
   '市场营销': ['市场推广', 'marketing'], '人力资源': ['HR', 'human resources'], '销售': ['sales'], '客户成功': ['customer success'],
   '供应链': ['supply chain'], '护理': ['护士'], '教师': ['老师'], '财务': ['finance'], '会计': ['accounting'],
@@ -53,6 +54,7 @@ export function resumeSkills(text: string) {
 }
 
 const weakSignals = new Set(['Excel', '英语', '日语', 'ERP', 'SaaS', '项目管理'])
+const transferable = new Set([...weakSignals, 'SQL', 'Python', '自动化', '人工智能', 'CRM', 'PMP'])
 export function recommendationProfile(text: string, focus?: RecommendationFocus) {
   const normalized = text.normalize('NFKC').replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+/gi, '')
   const goal = normalized.match(/(?:求职意向|目标岗位|期望职位|意向岗位|应聘岗位|目标职位)[：: \t]*([^\r\n。]{1,60})/)?.[1] ?? ''
@@ -65,10 +67,19 @@ export function recommendationProfile(text: string, focus?: RecommendationFocus)
     name: name as RecommendationFocus, explicit: field.some(term => intent.has(term)),
     weight: field.reduce((total, term) => total + (weighted.get(term) ?? 0), 0),
   })).filter(item => item.weight).sort((a,b) => Number(b.explicit) - Number(a.explicit) || b.weight - a.weight)
-  const preferred = focus ? [focus] : directions.slice(0, 2).map(item => item.name)
+  const explicit = directions.filter(item => item.explicit)
+  const preferred = focus ? [focus] : (explicit.length ? explicit : directions).slice(0, 2).map(item => item.name)
   const related = new Set(preferred.flatMap(name => fields[name]))
-  const experience = experienceYears(normalized, 'resume')
-  return { weighted, preferred, related, intent, titles, focus, experience }
+  const directed = !!focus || explicit.length > 0
+  // Keep stated overall tenure, but don't carry a previous occupation's years
+  // into an unrelated career target.
+  const experience = experienceYears(directed ? normalized.split(/[。；;，,\n]/).filter(line => {
+    if (!/年|years?/i.test(line)) return false
+    if (/(?:工作年限|从业年限|总经验)\s*[:为]?/.test(line)) return true
+    const roles = [...terms(line).keys()].filter(term => !transferable.has(term))
+    return !roles.length || roles.some(term => related.has(term))
+  }).join('\n') : normalized, 'resume')
+  return { weighted, preferred, related, intent, titles, focus, experience, directed }
 }
 export type RecommendationProfile = ReturnType<typeof recommendationProfile>
 
@@ -93,6 +104,12 @@ export function explainMatch(profile: RecommendationProfile, job: Job, requireme
   const role = [...heading.keys(), ...terms(job.category).keys()].find(term => profile.related.has(term))
   const target = !profile.focus && [...heading.keys()].find(term => profile.intent.has(term))
   const titleMatch = !profile.focus && profile.titles.some(title => job.title.normalize('NFKC').toLowerCase().includes(title))
+  if (profile.directed && !target && !titleMatch && ![...heading.keys()].some(term => profile.related.has(term))) {
+    // A shared tool or an incidental mention in a JD cannot override a
+    // conflicting job title when the user has selected a direction.
+    if ([...heading.keys()].some(term => !transferable.has(term))) return
+    if (!role && !matches.some(term => profile.related.has(term) && !transferable.has(term))) return
+  }
   if (!role && !titleMatch && !matches.some(term => !weakSignals.has(term))) return
   // Weighted cosine accounts for narrow specialist JDs and broad keyword lists differently.
   let dot = 0, normJob = 0, normResume = 0
@@ -112,7 +129,7 @@ export function explainMatch(profile: RecommendationProfile, job: Job, requireme
   if (profile.focus && !role) points *= 0.45
   const gaps = [...required.keys()].filter(term => !profile.weighted.has(term)).slice(0, 4)
   if (gaps.length) checks.push('要求中提到，简历未识别 · ' + gaps.join('、'))
-  const years = experienceYears(job.experience, 'field')
+  const years = job.experience.trim() ? experienceYears(job.experience, 'field') : experienceYears(requirements, 'requirement')
   if (years && profile.experience) {
     const check = compareYears(years, profile.experience)
     if (check === 'below') { points -= 18; checks.push('岗位经验起点 ' + years.min + ' 年，简历识别到 ' + profile.experience.min + ' 年') }

@@ -9,6 +9,32 @@ from unittest.mock import patch
 from docreader.parser.docx_parser import Docx, DocxParser, LineData
 
 
+class PrivateDocxTest(unittest.TestCase):
+    def test_docx_paragraphs_headings_tables_and_native_fallback(self):
+        from docx import Document
+        from docreader.private_service import docx_text, validate
+
+        def extract(doc):
+            file = io.BytesIO()
+            doc.save(file)
+            data = file.getvalue()
+            return docx_text(data) if validate(data, "docx") else None
+
+        doc = Document()
+        doc.add_paragraph("工程师").add_run(" · QA")
+        doc.add_paragraph("3 年测试经验")
+        self.assertEqual(extract(doc), "工程师 · QA\n\n3 年测试经验")
+        doc.add_table(rows=1, cols=1).cell(0, 0).text = "表格里的经历"
+        self.assertIn("表格里的经历", extract(doc))
+        styled = Document()
+        styled.add_heading("工作经历", level=1)
+        self.assertEqual(extract(styled), "# 工作经历")
+        header = Document()
+        header.add_paragraph("正文")
+        header.sections[0].header.paragraphs[0].text = "页眉"
+        self.assertIsNone(extract(header))
+
+
 class PrivateOCRTest(unittest.TestCase):
     def test_mixed_native_bad_font_and_scan(self):
         """Keep page 1, OCR a broken ToUnicode on page 2 and an image-only page 3."""

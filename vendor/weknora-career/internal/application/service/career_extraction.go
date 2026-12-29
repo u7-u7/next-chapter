@@ -267,6 +267,9 @@ func decorateExtraction(run *types.CareerExtractionRun) {
 	}
 }
 func extractionError(code string) *types.CareerExtractionError {
+	if code == "lease_check_timeout" {
+		return &types.CareerExtractionError{Code: code, Retryable: true, SafeMessage: "Source authorization check timed out"}
+	}
 	messages := map[string]string{"parser_unavailable": "Private parser is temporarily unavailable", "invalid_file": "Source file cannot be processed", "resource_limit": "Extraction resource limit exceeded", "needs_ocr": "Source requires OCR; no OCR model was invoked", "ocr_unreadable": "Local OCR could not read every scanned page", "empty_document": "Source has no extractable text", "parser_failure": "Native source extraction failed", "queue_timeout": "Extraction did not start before its queue deadline", "execution_timeout": "Extraction exceeded its execution deadline", "access_revoked": "Source authorization changed", "cancelled": "Extraction was cancelled", "source_changed": "Source version is no longer available"}
 	message, ok := messages[code]
 	if !ok {
@@ -323,6 +326,8 @@ func (s *careerExtractionService) Handle(ctx context.Context, task *asynq.Task) 
 	defer cancel()
 	stop := make(chan struct{})
 	watchDone := make(chan struct{})
+	// Read only after watchDone closes. A failed check still cancels parsing.
+	leaseCheckTimedOut := false
 	go func() {
 		defer close(watchDone)
 		ticker := time.NewTicker(time.Second)
@@ -336,6 +341,7 @@ func (s *careerExtractionService) Handle(ctx context.Context, task *asynq.Task) 
 			case <-ticker.C:
 				check, done := context.WithTimeout(context.Background(), 2*time.Second)
 				valid, e := s.repo.CheckLease(check, lease.Run.ID, lease.Token, s.now())
+				leaseCheckTimedOut = e != nil && (errors.Is(e, context.DeadlineExceeded) || errors.Is(check.Err(), context.DeadlineExceeded))
 				done()
 				if e != nil || !valid {
 					cancel()
@@ -363,6 +369,8 @@ func (s *careerExtractionService) Handle(ctx context.Context, task *asynq.Task) 
 		case errors.Is(err, context.DeadlineExceeded) || !s.now().Before(deadline):
 			status = types.CareerExtractionTimedOut
 			code = "execution_timeout"
+		case leaseCheckTimedOut && ctx.Err() == nil && errors.Is(err, context.Canceled):
+			code = "lease_check_timeout"
 		case errors.Is(err, context.Canceled):
 			code = "parser_failure"
 		case errors.Is(err, errCareerExtractionSourceChanged):

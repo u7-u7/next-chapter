@@ -679,7 +679,7 @@ func (r *careerExtractionRepository) Complete(ctx context.Context, id, token, st
 }
 func extractionErrorCode(code string) bool {
 	switch code {
-	case "", "cancelled", "access_revoked", "source_changed", "queue_timeout", "execution_timeout", "resource_limit", "parser_failure", "parser_unavailable", "invalid_file", "needs_ocr", "ocr_unreadable", "empty_document":
+	case "", "cancelled", "access_revoked", "source_changed", "queue_timeout", "execution_timeout", "lease_check_timeout", "resource_limit", "parser_failure", "parser_unavailable", "invalid_file", "needs_ocr", "ocr_unreadable", "empty_document":
 		return true
 	}
 	return false
@@ -732,7 +732,7 @@ func (r *careerExtractionRepository) Reconcile(ctx context.Context, now time.Tim
 
 func extractionRetryable(code string) bool {
 	switch code {
-	case "parser_unavailable", "parser_failure", "queue_timeout", "execution_timeout", "cancelled":
+	case "parser_unavailable", "parser_failure", "queue_timeout", "execution_timeout", "lease_check_timeout", "cancelled":
 		return true
 	}
 	return false

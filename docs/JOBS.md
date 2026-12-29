@@ -80,7 +80,15 @@ python3 scripts/local.py jobs --status
 
 同步按来源分别提交。大文件在下载、校验和写入时可能几分钟没有新输出，可以在另一个终端看 `--status`。确认 16 个来源的 `status` 都是 `ready` 后，回到页面点「刷新岗位目录」。重复同步按来源和原始岗位 ID 更新，`upserted` 包含已有记录，不能直接当作新增量。
 
-默认手动更新。可选的 `python3 scripts/local.py up --daily-jobs` 每日更新京东、Riot Games、Duolingo 和 H&M 四个来源。要全量刷新仍可运行 `jobs --all`。更多配置见[岗位目录准备与同步](../README.md#岗位目录准备与同步)。
+默认手动更新。一次性全量更新运行 `python3 scripts/local.py jobs --all`，不会改变之后的更新方式。定时同步需要服务持续运行，下面三个启动选项互斥，选择会保存在本机。
+
+| 使用场景 | 命令 |
+| --- | --- |
+| 每天更新京东、Riot Games、Duolingo 和 H&M | `python3 scripts/local.py up --daily-jobs` |
+| 每天更新全部 16 个来源，下载量较大 | `python3 scripts/local.py up --daily-jobs-all` |
+| 停止自动更新，保留目录 | `python3 scripts/local.py up --no-daily-jobs` |
+
+开启每日同步后，失败或不完整的来源最早在上次尝试 6 小时后重试，成功的来源仍按 24 小时间隔更新。手动重试不必等待，但同一时间一个来源只能有一个任务。部分来源过期时，页面会列出需要刷新的来源和相应命令。如需回到不支持全部来源开关的旧版本，先用当前启动器关闭每日同步。
 
 ## 如何看懂数量
 
@@ -122,6 +130,7 @@ python3 scripts/local.py jobs --status
 | --- | --- |
 | `job_source_manifest` | 查看清单行数、大小和错误提示。此次用友大易文件为 47,461 行、104,337,371 字节，已针对该来源将上限调整为 60,000 行、128 MiB。旧容器先更新源码构建，再单独重试。 |
 | `job_source_address` | 检查本机和 Docker 的 DNS、代理设置。程序在连接前最多重查三次，间隔为 0.5 秒、2 秒和 6 秒。每次都要求所有返回地址为公网地址。网络恢复后可以单独重试该来源。 |
+| `job_source_timeout` | 已保留旧目录。大文件下载和本地解析分别计时，重跑时可复用与当前清单大小和摘要一致的完整缓存。 |
 | `job_source_integrity` | 文件和发布方清单的大小或 SHA-256 不一致。等待来源完成发布再重试，保留原有目录。 |
 | `busy` 或 `syncing` | 已有同步在进行，等当前任务结束后查状态。 |
 | `partial` 或 `failed` | 查看终端中该来源的提示。部分成功时会保留未出现的旧记录，失败时不会用本轮数据覆盖旧目录。只重试异常来源即可。 |

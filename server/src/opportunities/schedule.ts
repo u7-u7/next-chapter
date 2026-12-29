@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { syncOpportunitySources } from './sync.js'
+import { opportunitySources } from './sources.js'
 
 // Opt in at deployment time. No source is requested by a browser or by default.
 export function catalogSchedule(env: NodeJS.ProcessEnv) {
@@ -7,7 +8,8 @@ export function catalogSchedule(env: NodeJS.ProcessEnv) {
   if (hours === 0) return null
   const sources = [...new Set((env.JOB_SYNC_SOURCES ?? 'stapply-jd').split(',').map(id => id.trim()).filter(Boolean))]
   if (!Number.isInteger(hours) || hours < 1 || hours > 720 || !sources.length) throw new Error('请核对 JOB_SYNC_HOURS 和 JOB_SYNC_SOURCES。')
-  return { hours, sources }
+  if (sources.includes('all') && sources.length !== 1) throw new Error('全部来源不能与单独来源混用。')
+  return { hours, sources: sources[0] === 'all' ? opportunitySources.map(source => source.id) : sources }
 }
 
 export function startCatalogSync(app: FastifyInstance) {
@@ -20,9 +22,9 @@ export function startCatalogSync(app: FastifyInstance) {
   let pending: Promise<void> | undefined
   const tick = async () => {
     try {
-      const { opportunityDatabase } = await import('./store.js')
+      const { opportunityDatabase, syncIntervalSql } = await import('./store.js')
       const db = await opportunityDatabase()
-      const recent = await db.query<{ id: string }>("SELECT id FROM job_assistant.opportunity_sources WHERE last_attempt_at > now() - $1 * interval '1 hour'", [hours])
+      const recent = await db.query<{ id: string }>(`SELECT id FROM job_assistant.opportunity_sources WHERE last_attempt_at > now()-${syncIntervalSql('$1')}`, [hours])
       const due = sources.filter(id => !recent.rows.some(row => row.id === id))
       // Another instance may finish a source while this batch runs. Recheck when claiming each lease.
       if (due.length) await syncOpportunitySources(due, controller.signal, result => console.log('岗位自动同步', result.sourceId, result.status), hours)

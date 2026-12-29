@@ -49,6 +49,7 @@ python3 scripts/local.py jobs --status
 | 查看服务和网页健康状态 | `python3 scripts/local.py status` |
 | 查看失败服务的近期日志 | `python3 scripts/local.py logs rag`（也可填 web、reader、postgres、redis） |
 | 开启或关闭每日岗位同步（记住选择） | `python3 scripts/local.py up --daily-jobs` 或 `python3 scripts/local.py up --no-daily-jobs` |
+| 每日同步所有已登记的公开来源（下载量较大） | `python3 scripts/local.py up --daily-jobs-all` |
 | 使用已发布的当前提交镜像 | `python3 scripts/local.py up --images "ghcr.io/u7-u7/next-chapter:$(git rev-parse HEAD)"` |
 | 切回本地源码构建 | `python3 scripts/local.py up --build` |
 | 停止并保留数据 | `python3 scripts/local.py stop` |

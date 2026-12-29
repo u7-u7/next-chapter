@@ -23,6 +23,13 @@ test('a fetch/integrity failure persists safe failure and never commits or delet
   const result = await syncOpportunitySource({ ...source, fetch: async () => { throw new AppError(502, 'job_source_integrity', 'Controlled digest mismatch') } }, f.store, new AbortController().signal)
   assert.equal(result.status, 'failed'); assert.equal(result.code, 'job_source_integrity'); assert.deepEqual(f.calls, ['ensure', 'claim', 'fail'])
 })
+test('an expired snapshot deadline reports a safe timeout and keeps the old generation', async () => {
+  const f = fixture()
+  const result = await syncOpportunitySource({ ...source, fetch: async () => { throw new DOMException('internal', 'TimeoutError') } }, f.store, new AbortController().signal)
+  assert.equal(result.code, 'job_source_timeout')
+  assert.match(result.message ?? '', /超时/)
+  assert.deepEqual(f.calls, ['ensure', 'claim', 'fail'])
+})
 test('partial source data stays partial after atomic commit instead of claiming source completeness', async () => {
   const f = fixture(), result = await syncOpportunitySource(source, f.store, new AbortController().signal)
   assert.equal(result.status, 'partial'); assert.equal(result.counts?.generation, 1); assert.deepEqual(f.calls, ['ensure', 'claim', 'commit'])

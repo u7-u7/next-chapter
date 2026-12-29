@@ -7,6 +7,14 @@ import type { OpportunitySnapshot, OpportunitySourceDefinition } from './types.j
 import { recallPatterns, type RecommendationProfile } from './matches.js'
 import { laneSize, recommendationPage } from './recommendations.js'
 import { chinaLocation, chinaScopeSql } from './china.js'
+import { stapplyPolicies } from './source-policy.js'
+
+// Disk-backed sources have separate download and parse deadlines. Reserve two
+// more minutes to prepare the snapshot before locking its row for commit.
+const diskLeaseMinutes = new Map(Object.entries(stapplyPolicies).filter(([, policy]) => policy.diskFirst)
+  .map(([id, policy]) => ['stapply-' + id, 2 * Math.ceil(policy.timeoutMs / 60000) + 2] as const))
+export const syncIntervalSql = (hours: '$1' | '$3') =>
+  `(CASE WHEN status IN ('failed','partial') OR (status='syncing' AND lease_until<=now()) THEN least(${hours}::integer,6) ELSE ${hours}::integer END * interval '1 hour')`
 
 export interface Queryable {
   query<Row extends pg.QueryResultRow = pg.QueryResultRow>(sql: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount: number | null }>
@@ -329,10 +337,10 @@ export class OpportunityStore {
 
   async claimSource(id: string, minimumHours = 0): Promise<string | false> {
     const token = randomUUID()
-    const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET sync_token=$2,lease_until=now()+interval '10 minutes',status='syncing',last_attempt_at=now(),last_error=NULL,updated_at=now()
+    const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET sync_token=$2,lease_until=now()+$4::integer * interval '1 minute',status='syncing',last_attempt_at=now(),last_error=NULL,updated_at=now()
       WHERE id=$1 AND (lease_until IS NULL OR lease_until<=now())
-        AND ($3::integer=0 OR last_attempt_at IS NULL OR last_attempt_at<=now()-$3::integer * interval '1 hour')
-      RETURNING id`, [id, token, minimumHours])
+        AND ($3::integer=0 OR last_attempt_at IS NULL OR last_attempt_at<=now()-${syncIntervalSql('$3')})
+      RETURNING id`, [id, token, minimumHours, diskLeaseMinutes.get(id) ?? 10])
     if (result.rowCount) invalidatePublicMetadata(this.database)
     return result.rowCount ? token : false
   }
@@ -374,6 +382,7 @@ export class OpportunityStore {
   async failSource(id: string, token: string, code: string): Promise<void> {
     // Upstream responses may contain request URLs or credentials; persist only a fixed user-safe error.
     const reason = code === 'job_source_address' ? '来源地址解析异常，请检查 DNS 或代理设置。'
+      : code === 'job_source_timeout' ? '读取来源或处理快照超时，请稍后重试该来源。'
       : code === 'job_source_manifest' ? '来源清单不符合要求，请核对文件大小、行数和格式。'
       : '本次来源同步失败，请稍后重试。'
     const result = await this.database.query(`UPDATE job_assistant.opportunity_sources SET status='failed',last_error=$3,sync_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1 AND sync_token=$2`, [id, token, reason + '已保留上次成功收录的岗位。'])

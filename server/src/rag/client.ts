@@ -97,9 +97,11 @@ function extractionFailure(run: NativeObject): RagError {
     invalid_file: '文件无法解析，请重新导出 PDF 或 DOCX 后上传。',
     empty_document: '文件中没有可提取的文字，请上传文字版 PDF 或 DOCX。',
     resource_limit: '文件超过了解析处理限制，请减少页数或重新导出后上传。',
-    parser_unavailable: '文档解析服务暂不可用，请稍后重新上传。',
+    parser_unavailable: '文档解析服务暂不可用，原件已保留，请稍后重试处理。',
+    lease_check_timeout: '核对资料访问权限时超时，原件已保留，请稍后重试处理。',
+    parser_failure: '原件已保存，解析未完成。请重试处理，或校正为新版本。',
     queue_timeout: '解析任务未能及时开始，请稍后重新上传。',
-    execution_timeout: '文档解析超时，请稍后重试或重新上传。',
+    execution_timeout: '文档解析超时，原件已保留。请稍后点击「重试处理 / 索引」，无需重新上传。',
     cancelled: '文档解析已取消，请重新上传以继续处理。',
     access_revoked: '资料访问权限已变化，请重新登录并核对资料。',
     source_changed: '资料版本已变化，请刷新后重新选择。',
@@ -509,14 +511,29 @@ export class RagClient {
   private async parse(document: RagDocument, key: string = randomUUID()): Promise<string> {
     const path = `${collection(document.kind)}/${encodeURIComponent(document.id)}/versions/${encodeURIComponent(document.versionId)}/extractions`
     const run = await this.data(path, { json: { idempotency_key: key } })
-    const runId = text(run.id)
-    await this.waitExtraction(runId)
-    return runId
+    return this.waitExtraction(text(run.id), document)
   }
-  private async waitExtraction(runId: string): Promise<void> {
+  private async waitExtraction(runId: string, initial?: RagDocument): Promise<string> {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const current = await this.data(`/career/extractions/${encodeURIComponent(runId)}`)
-      if (current.status === 'succeeded') { await this.outputText(runId); return }
+      if (current.status === 'succeeded') { await this.outputText(runId); return runId }
+      // The worker has cancelled the original parse. Retry only this specific
+      // timeout through the authenticated endpoint, never by uploading again.
+      if (initial && current.status === 'failed' && current.attempt === 1 && current.id === runId &&
+          current.error && object(current.error).code === 'lease_check_timeout' && object(current.error).retryable === true &&
+          current.document_id === initial.id && current.document_kind === initial.kind && current.version_id === initial.versionId) {
+        const latest = object((await this.detail(initial.id, initial.kind)).document)
+        if (latest.current_version_id !== initial.versionId) throw new RagError('原件版本已变化，请刷新后重新选择。', 409, 'version_changed')
+        const retry = await this.data(`/career/extractions/${encodeURIComponent(runId)}/retry`, {
+          json: { idempotency_key: jobOperationKey(runId, 'lease-timeout-retry') },
+        })
+        const child = text(retry.id)
+        if (!child || child === runId || retry.parent_run_id !== runId || retry.attempt !== 2 ||
+            retry.document_id !== initial.id || retry.document_kind !== initial.kind || retry.version_id !== initial.versionId) {
+          throw new RagError('无法核对重试记录，请刷新后查看。', 502, 'invalid_rag_response')
+        }
+        return this.waitExtraction(child)
+      }
       if (failedExtractions.has(text(current.status))) throw extractionFailure(current)
       if (!activeExtractions.has(text(current.status))) throw new RagError('资料服务返回了无法核对的解析状态，请稍后重试。', 502, 'invalid_rag_response')
       await new Promise(resolve => setTimeout(resolve, 500))

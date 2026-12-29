@@ -128,7 +128,9 @@ npm run jobs:sync -- --status
 
 默认手动同步。国内岗位目录已扩展到 16 个公开来源，涵盖开放快照、腾讯招聘、Apple、Google、游戏、零售和制造业等渠道。[来源说明与限制](docs/SOURCES.md)列出了新增的 8 个来源及其核验结果。可重复传入 `--source` 选择多个来源。公开数据导入无需个人 Key，失败时保留上次的目录。
 
-想每天自动更新京东、Riot Games、Duolingo 和 H&M，可在首次或下次启动时运行 `python3 scripts/local.py up --daily-jobs`。启动器会记住选择。用 `--no-daily-jobs` 关闭。自定义部署可显式设置 `JOB_SYNC_HOURS=24 JOB_SYNC_SOURCES=stapply-jd,hmgroup`，环境变量优先，间隔为 1–720 小时，0 关闭。服务需保持运行。
+默认手动同步。运行 `python3 scripts/local.py up --daily-jobs` 可每天更新京东、Riot Games、Duolingo 和 H&M。需要每天更新全部 16 个来源时使用 `--daily-jobs-all`，下载量较大。启动器会记住选择，`--no-daily-jobs` 可关闭。服务需保持运行。
+
+自定义部署可显式设置 `JOB_SYNC_HOURS=24 JOB_SYNC_SOURCES=stapply-jd,hmgroup`，或使用 `JOB_SYNC_SOURCES=all`。环境变量优先。间隔为 1–720 小时，0 关闭。已开启定时同步时，失败或不完整的来源会在正常间隔和 6 小时两者中较短的间隔后再试。成功来源保持原间隔。
 
 ### 从推荐到提醒
 

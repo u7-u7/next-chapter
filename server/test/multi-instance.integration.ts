@@ -54,6 +54,12 @@ test('concurrent startup and task leases on an isolated PostgreSQL cluster', asy
       const retry = await catalog.claimSource('demo')
       assert.ok(retry, 'manual retry remains available')
       await catalog.failSource('demo', retry, 'offline')
+      await pool.query("UPDATE job_assistant.opportunity_sources SET last_attempt_at=now()-interval '7 hours' WHERE id='demo'")
+      const next = await Promise.all([catalog.claimSource('demo', 24), catalog.claimSource('demo', 24)])
+      assert.equal(next.filter(Boolean).length, 1, 'an overdue retry belongs to just one replica')
+      await catalog.failSource('demo', next.find(Boolean) as string, 'offline')
+      await pool.query("UPDATE job_assistant.opportunity_sources SET status='ready',last_attempt_at=now()-interval '7 hours' WHERE id='demo'")
+      assert.equal(await catalog.claimSource('demo', 24), false, 'successful sources retain the regular cadence')
     })
     await t.test('subscriptions, rescheduling, time zones and private push delivery across replicas', async t => {
       const { addDevice, dispatch } = await import('../src/notifications/push.js')

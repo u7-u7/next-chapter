@@ -39,12 +39,17 @@ function manifestSlice(manifest: unknown, slice: StapplySlice): { metadata: Slic
 
 export async function fetchStapplySlice(slice: StapplySlice, callerSignal: AbortSignal, options: SourceOptions = {}): Promise<OpportunitySnapshot> {
   const policy = stapplyPolicies[slice]
-  const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(policy.timeoutMs)]), http = options.http ?? sourceHttp
-  const manifest = await sourceJson<unknown>(stapplyManifestUrl, signal, http)
+  const deadline = () => AbortSignal.any([callerSignal, AbortSignal.timeout(policy.timeoutMs)])
+  const download = deadline(), http = options.http ?? sourceHttp
+  const manifest = await sourceJson<unknown>(stapplyManifestUrl, download, http)
   const { metadata, snapshotAt, stale } = manifestSlice(manifest, slice)
-  const companyName = slice === 'moka' ? await mokaCompanyNames(manifest, signal, http) : null
-  const body = policy.diskFirst
-    ? createReadStream(await verifiedSourceFile(slice, metadata, signal, http, options.cacheDirectory), { signal })
+  const companyName = slice === 'moka' ? await mokaCompanyNames(manifest, download, http) : null
+  const path = policy.diskFirst ? await verifiedSourceFile(slice, metadata, download, http, options.cacheDirectory) : undefined
+  // A slow download must not consume the time reserved for parsing a verified
+  // snapshot. The caller can still cancel either stage.
+  const signal = path ? deadline() : download
+  const body = path
+    ? createReadStream(path, { signal })
     : (await http(metadata.csv, { signal, maxBytes: policy.maxBytes, timeoutMs: policy.timeoutMs })).body
   const digest = createHash('sha256'), decoder = new TextDecoder('utf-8', { fatal: true })
   let bytes = 0, receivedCount = 0, invalid = 0, duplicates = 0, staleRows = 0
@@ -70,10 +75,10 @@ export async function fetchStapplySlice(slice: StapplySlice, callerSignal: Abort
         jobs.set(normalized.externalId, normalized)
       } catch { invalid++ }
     }
-  } catch (error) { parser.destroy(); body.destroy(); await transfer; throw error }
+  } catch (error) { parser.destroy(); body.destroy(); await transfer; signal.throwIfAborted(); throw error }
   const failure = await transfer
-  if (failure) throw failure
   signal.throwIfAborted()
+  if (failure) throw failure
   if (bytes !== metadata.size_bytes || digest.digest('hex') !== metadata.sha256) throw sourceFailure('job_source_integrity', '岗位快照大小或 SHA-256 与发布方清单不一致，本次内容不会应用。')
   const warnings: string[] = []
   if (slice === 'moka' && !companyName) warnings.push('发布方清单没有 Moka 企业名目录，保留原企业标识。')

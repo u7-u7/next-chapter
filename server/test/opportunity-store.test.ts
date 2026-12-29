@@ -376,5 +376,9 @@ test('catalog synchronization is opt-in and defaults to a single light source', 
   assert.equal(catalogSchedule({}), null)
   assert.throws(() => catalogSchedule({ JOB_SYNC_HOURS: '0.1' }))
   assert.deepEqual(catalogSchedule({ JOB_SYNC_HOURS: '24' }), { hours: 24, sources: ['stapply-jd'] })
+  const full = catalogSchedule({ JOB_SYNC_HOURS: '24', JOB_SYNC_SOURCES: 'all' })!
+  assert.equal(new Set(full.sources).size, 16)
+  assert.ok(full.sources.includes('stapply-beisen') && full.sources.includes('tencent'))
+  assert.throws(() => catalogSchedule({ JOB_SYNC_HOURS: '24', JOB_SYNC_SOURCES: 'all,stapply-jd' }))
   assert.deepEqual(catalogSchedule({ JOB_SYNC_HOURS: '3', JOB_SYNC_SOURCES: 'tencent, tencent, stapply-jd' }), { hours: 3, sources: ['tencent', 'stapply-jd'] })
 })

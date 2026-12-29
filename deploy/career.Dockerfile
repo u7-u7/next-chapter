@@ -22,6 +22,7 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go test ./internal/infrastructure/careersparse && \
+    go test -p 2 -tags career_native_index -run '^TestCareerExtractionWorker' ./internal/application/service && \
     go build -p 2 -tags career_native_index -trimpath -o /out/career-rag ./cmd/server && \
     mkdir -p /out/go-mod/github.com/yanyiwu && \
     cp -R /go/pkg/mod/github.com/yanyiwu/gojieba@v1.4.7 /out/go-mod/github.com/yanyiwu/ && \

@@ -64,6 +64,7 @@ const sourceIssues = computed(() => overview.value?.sources.some(source => ['idl
 const bookmark = computed(() => detail.value?.bookmark ?? null)
 const ready = computed(() => bookmark.value?.state === 'ready' && bookmark.value.importedRevision > 0)
 const materialsReady = computed(() => ready.value && detail.value?.documentStatus === 'ready')
+const materialQuery = computed(() => ({ job: bookmark.value?.documentId ?? undefined, resume: query.value.resumeId }))
 const frozenRevision = computed(() => bookmark.value && bookmark.value.importedRevision > 0 ? bookmark.value.importedRevision : 0)
 const expectedRevision = computed(() => frozenRevision.value || detail.value?.revision || 0)
 const canJoin = computed(() => !!detail.value && !ready.value && !joining.value && !detailReading.value && !joinNeedsRead.value && (detail.value.availability !== 'closed' || frozenRevision.value > 0))
@@ -218,11 +219,16 @@ async function joinOpportunity(action: 'join' | 'application' = 'join') {
   const job = detail.value
   if (!job || joining.value || detailReading.value || joinNeedsRead.value || (action === 'join' ? !canJoin.value : !ready.value || !!bookmark.value?.applicationId || !bookmark.value?.documentId)) return
   stopPoll(); const id = props.id, context = contextEpoch, revision = expectedRevision.value, controller = new AbortController(); joinController = controller
+  let checkDocument = false
   joining.value = true; joinError.value = ''; joinFeedback.value = ''
   try {
     const response = await api<OpportunityJoinResult>(`/api/opportunities/${encodeURIComponent(job.id)}/${action}`, { method: 'POST', body: JSON.stringify({ expectedRevision: revision }), signal: controller.signal })
     if (!alive || context !== contextEpoch || controller.signal.aborted || props.id !== id || detail.value?.id !== job.id) return
-    detail.value = { ...detail.value, bookmark: response.bookmark }
+    // A join receipt confirms storage, not that the private document is ready.
+    // Read its status once before offering the next steps, without replaying the join.
+    detail.value = { ...detail.value, bookmark: response.bookmark,
+      documentStatus: job.bookmark?.documentId === response.bookmark.documentId ? job.documentStatus : undefined }
+    checkDocument = action === 'join' && ready.value && !!response.bookmark.documentId
     if (action === 'application') {
       joinFeedback.value = response.created ? '待投递记录已建立。' : '已找到你之前的投递记录。'
     }
@@ -232,7 +238,12 @@ async function joinOpportunity(action: 'join' | 'application' = 'join') {
       joinNeedsRead.value = !(cause instanceof ApiError) || cause.status === 0 || cause.status === 409 || cause.status >= 500
       joinError.value = joinNeedsRead.value ? `${errorMessage(cause)} 加入结果需要重新读取核对，不会自动重发。` : errorMessage(cause)
     }
-  } finally { if (alive && context === contextEpoch) joining.value = false }
+  } finally {
+    if (alive && context === contextEpoch) {
+      joining.value = false
+      if (checkDocument) void loadDetail()
+    }
+  }
 }
 onMounted(() => { void loadMetadata() })
 onUnmounted(() => { clearTimeout(syncTimer); alive = false; contextEpoch++; metadataEpoch++; listEpoch++; detailEpoch++; stopPoll(); metadataController?.abort(); listController?.abort(); detailController?.abort(); joinController?.abort() })
@@ -428,9 +439,11 @@ onUnmounted(() => { clearTimeout(syncTimer); alive = false; contextEpoch++; meta
               <p v-if="detail.documentStatus && !materialsReady" class="notice">个人岗位仍在你的空间里。打开个人岗位，查看新版本的解析状态或修正原文。</p>
               <div class="ready-links">
                 <RouterLink v-if="bookmark?.documentId" :to="{ path: '/jobs', query: { document: bookmark.documentId } }">查看个人岗位 <ArrowRight :size="16"/></RouterLink>
-                <RouterLink v-if="materialsReady && bookmark?.documentId" :to="{ path: '/materials', query: { job: bookmark.documentId } }">对照经历和岗位要求 <ArrowRight :size="16"/></RouterLink>
-                <RouterLink v-if="materialsReady && bookmark?.documentId" :to="{ path: '/rewrite', query: { job: bookmark.documentId } }">按岗位优化简历 <ArrowRight :size="16"/></RouterLink>
-                <RouterLink v-if="materialsReady && bookmark?.documentId" :to="{ path: '/interview', query: { job: bookmark.documentId } }">按岗位练面试 <ArrowRight :size="16"/></RouterLink>
+                <template v-if="materialsReady && bookmark?.documentId">
+                  <RouterLink :to="{ path: '/materials', query: materialQuery }">对照经历和岗位要求 <ArrowRight :size="16"/></RouterLink>
+                  <RouterLink :to="{ path: '/rewrite', query: materialQuery }">按岗位优化简历 <ArrowRight :size="16"/></RouterLink>
+                  <RouterLink :to="{ path: '/interview', query: materialQuery }">按岗位练面试 <ArrowRight :size="16"/></RouterLink>
+                </template>
                 <RouterLink v-if="bookmark?.applicationId" :to="{ path: '/applications', query: { application: bookmark.applicationId } }">在管理表中跟进 <ArrowRight :size="16"/></RouterLink>
               </div>
               <p v-if="!bookmark?.documentId" class="notice">暂时无法读取个人岗位，请刷新核对。</p>

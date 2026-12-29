@@ -81,6 +81,19 @@ test('catalog and evidence use the same numeric rules and avoid converting dates
   assert.deepEqual(experienceYears('一年以上三年以下工作经验', 'requirement'), { min: 1, max: 3 })
 })
 
+test('an explicit career change excludes incidental tool matches and uses experience in the selected role', () => {
+  const profile = recommendationProfile('求职意向：软件测试工程师\n5年销售经验。\n3年软件测试经验。用 Python、SQL、Excel 维护回归测试。')
+  assert.deepEqual(profile.preferred, ['测试与运维'])
+  assert.equal(profile.experience?.min, 3)
+  assert.equal(recommendationProfile('求职意向：软件测试工程师\n5 年销售经验，3 年软件测试经验').experience?.min, 3)
+  const candidates = ['财务分析师', '企业销售经理', '招聘经理', '物流分析员', 'QA Engineer', '金融软件测试工程师']
+    .map((title, i) => ({ ...job, id: String(i), title, category: '', experience: '', description: '使用 Python 与 SQL',
+      requirements: '5 年以上测试经验' }))
+  const page = recommendationPage(candidates, profile, query, false, now)
+  assert.deepEqual(page.items.map(item => item.title).sort(), ['QA Engineer', '金融软件测试工程师'])
+  assert.ok(page.items.every(item => item.recommendation?.checks.some(check => check.includes('简历识别到 3 年'))))
+})
+
 test('multi-source grouping keeps the best posting, preserves saved receipts and pages after ranking', () => {
   const profile = recommendationProfile('熟悉电商用户运营')
   const candidates = [{ ...job, id: 'B', sourceId: 'two', availability: 'unknown' as const }, job, { ...job, id: 'C', company: '其他' }]

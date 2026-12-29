@@ -50,7 +50,8 @@ ENV HOME=/home/reader PATH=/app/docreader/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYT
 USER reader
 # Prove that the bundled weights can run without a download, under the worker's
 # normal restrictions. The test builds a synthetic PDF in memory.
-RUN --network=none python -m unittest docreader.tests.test_career_private_parser_safety.PrivateOCRTest
+RUN --network=none python -m unittest docreader.tests.test_career_private_parser_safety.PrivateOCRTest \
+    docreader.tests.test_career_private_parser_safety.PrivateDocxTest
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
     CMD python -c "import http.client,json,os; c=http.client.HTTPConnection('127.0.0.1', 15060, timeout=3); c.request('GET','/health',headers={'Authorization':'Bearer '+os.environ['CAREER_PRIVATE_DOCREADER_TOKEN']}); r=c.getresponse(); assert r.status==200 and json.load(r)=={'service':'career-private-docreader/v3' if os.environ.get('CAREER_PRIVATE_DOCREADER_OCR', 'false')=='true' else 'career-private-docreader/v2','ready':True}"
 ENTRYPOINT ["python", "-m", "docreader.private_service"]

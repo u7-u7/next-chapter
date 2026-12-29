@@ -23,10 +23,15 @@ function fixture() {
   const state = {
     status: 'failed', code: 'needs_ocr', content: 'Go and Redis backend experience.\nNormal English resume text.',
     published: false, publications: 0, searches: 0, dependencyFailure: '', currentVersion: versionId, runVersion: versionId,
+    retries: 0, retrySucceeds: false, retryable: true, wrongChild: false, uploads: 0,
   }
   const record = () => ({ id: documentId, kind: 'resume', title: 'SYNTHETIC resume', company: '', revision: 1, current_version_id: state.currentVersion, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' })
-  const run = () => ({ id: 'synthetic-run', status: state.status, error: state.code ? { code: state.code } : null })
-  const source = () => ({ policy_id: 'synthetic-policy', generation: 1, index_state: 'published', authority: 'authorized', search_blocked: false, source: { document_id: documentId, version_id: state.runVersion, extraction_run_id: 'synthetic-run' } })
+  const run = () => ({
+    id: state.retries ? 'synthetic-child' : 'synthetic-run', parent_run_id: state.retries ? 'synthetic-run' : null,
+    document_id: documentId, version_id: state.runVersion, document_kind: 'resume', attempt: state.retries + 1,
+    status: state.status, error: state.code ? { code: state.code, retryable: state.retryable } : null,
+  })
+  const source = () => ({ policy_id: 'synthetic-policy', generation: 1, index_state: 'published', authority: 'authorized', search_blocked: false, source: { document_id: documentId, version_id: state.runVersion, extraction_run_id: run().id } })
   const original = globalThis.fetch
   globalThis.fetch = async (input, options) => {
     const url = new URL(String(input))
@@ -34,13 +39,21 @@ function fixture() {
     let data: unknown
     const failed = state.dependencyFailure && path.endsWith(state.dependencyFailure)
     if (failed) return new Response(JSON.stringify({ success: false, error: { code: 'unavailable' } }), { status: 503 })
-    if (path === '/api/v1/career/resumes' && options?.method === 'POST') data = { document: record(), version: { id: state.currentVersion, source_kind: 'file' } }
+    if (path === '/api/v1/career/resumes' && options?.method === 'POST') {
+      state.uploads++
+      data = { document: record(), version: { id: state.currentVersion, source_kind: 'file' } }
+    }
     else if (path === '/api/v1/career/resumes') data = [record()]
     else if (path === `/api/v1/career/resumes/${documentId}`) data = { document: record(), versions: [{ id: state.currentVersion, source_kind: 'file', extraction_status: 'not_started' }] }
     else if (path.endsWith('/extractions') && options?.method === 'POST') data = run()
     else if (path.endsWith('/extractions')) data = state.status === 'none' || !path.includes(state.runVersion) ? [] : [run()]
-    else if (path === '/api/v1/career/extractions/synthetic-run') data = run()
-    else if (path === '/api/v1/career/extractions/synthetic-run/output') data = { markdown: state.content }
+    else if (path === '/api/v1/career/extractions/synthetic-run/retry' && options?.method === 'POST') {
+      state.retries++
+      if (state.retrySucceeds) { state.status = 'succeeded'; state.code = '' }
+      data = state.wrongChild ? { ...run(), version_id: 'other-version' } : run()
+    }
+    else if (path === '/api/v1/career/extractions/' + run().id) data = run()
+    else if (path === '/api/v1/career/extractions/' + run().id + '/output') data = { markdown: state.content }
     else if (path === '/api/v1/career/knowledge/sources' && options?.method === 'POST') { state.publications += 1; state.published = true; data = source() }
     else if (path === '/api/v1/career/knowledge/sources') data = state.published ? [source()] : []
     else if (path === '/api/v1/career/knowledge/search') { state.searches += 1; data = [] }
@@ -91,6 +104,35 @@ test('only durable active runs are processing; success must be indexed and termi
     assert.equal((await f.client().listDocuments('resume'))[0]?.status, 'ready')
     assert.equal((await f.client().readText(f.documentId, 'resume')).text, f.state.content, 'healthy English text does not require CJK characters')
   } finally { f.restore() }
+})
+
+test('only a retryable authorization check timeout starts one new extraction for the same file', async () => {
+  for (const code of ['lease_check_timeout', 'access_revoked', 'invalid_file', 'cancelled', 'parser_failure', 'execution_timeout']) {
+    const f = fixture()
+    try {
+      f.state.code = code; f.state.retrySucceeds = true
+      const doc = await f.client().uploadResume(new Blob(['DOCX']), 'sample', 'sample.docx')
+      const eligible = code === 'lease_check_timeout'
+      assert.equal(doc.status, eligible ? 'ready' : 'failed', code)
+      assert.equal(f.state.uploads, 1)
+      assert.equal(f.state.retries, Number(eligible))
+      assert.equal(f.state.publications, Number(eligible))
+    } finally { f.restore() }
+  }
+})
+
+test('repeated check timeouts, wrong retry versions and nonretryable errors never publish', async () => {
+  for (const scenario of ['again', 'wrongChild', 'notRetryable']) {
+    const f = fixture()
+    try {
+      f.state.code = 'lease_check_timeout'; f.state.wrongChild = scenario === 'wrongChild'
+      f.state.retryable = scenario !== 'notRetryable'
+      const doc = await f.client().uploadResume(new Blob(['DOCX']), 'sample', 'sample.docx')
+      assert.equal(doc.status, 'failed')
+      assert.equal(f.state.retries, Number(f.state.retryable))
+      assert.equal(f.state.publications, 0)
+    } finally { f.restore() }
+  }
 })
 
 test('upload success and refresh agree on ready only after usable extraction and publication', async () => {

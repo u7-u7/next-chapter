@@ -17,9 +17,12 @@ export async function syncOpportunitySource(source: OpportunitySourceDefinition,
     const complete = snapshot.complete && snapshot.jobs.length === snapshot.receivedCount && (snapshot.expectedCount === null || snapshot.expectedCount === snapshot.receivedCount)
     return { sourceId: source.id, status: complete ? 'ready' : 'partial', counts }
   } catch (error) {
-    const code = error instanceof AppError ? error.code : signal.aborted ? 'source_aborted' : 'job_source_sync_failed'
+    const code = signal.aborted ? 'source_aborted' : error instanceof AppError ? error.code
+      : error instanceof Error && error.name === 'TimeoutError' ? 'job_source_timeout' : 'job_source_sync_failed'
     await store.failSource(source.id, token, code)
-    return { sourceId: source.id, status: 'failed', code, message: error instanceof AppError ? error.message.slice(0, 300) : '来源读取或校验失败，已保留旧目录。' }
+    const message = code === 'job_source_timeout' ? '读取来源或处理快照超时，已保留旧目录。请稍后重试该来源。'
+      : error instanceof AppError ? error.message.slice(0, 300) : '来源读取或校验失败，已保留旧目录。'
+    return { sourceId: source.id, status: 'failed', code, message }
   }
 }
 export async function syncOpportunitySources(ids: string[], signal: AbortSignal, onResult?: (result: SourceSyncResult) => void, minimumHours = 0): Promise<SourceSyncResult[]> {

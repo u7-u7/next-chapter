@@ -33,16 +33,16 @@
     {
       "path": "docreader/private_service.py",
       "originalSha256": "d186c0a50a58f19269cf1e24717881444b4afbcc1bcc1a856f075484a8c62cd3",
-      "sha256": "16b92c5fdac151b847da38efafa6c1adc049167f79123d7b723a67c563b71714",
+      "sha256": "b8538fd9696f7050c0342f68d421980e8613cd1c8aa7e161b97dca591da407a5",
       "macOSPatch": "NEXT_CHAPTER_PATCHES/reader-macos.patch",
       "beforeOCR": "b4d436751b516e2fe86d6c4e76786f0242f5e51edca554c6a1af5a6018b465de",
-      "reason": "Local OCR fallback for damaged PDF text and scans. Allow extra wall time only for the empty startup probe and report timeouts separately."
+      "reason": "Retain the macOS limits and startup checks. Convert validated text DOCX with the locked Mammoth and Markdown tools, retaining the full parser for complex documents."
     },
     {
       "path": "docreader/tests/test_career_private_parser_safety.py",
       "originalSha256": "b932270d9343e07f9055b1f8730c3926cd58e0046fdce9e9c13193af2bb83f8b",
-      "sha256": "d64b4c23e7cb8018d4d35d2f6728dea95052918ee55007ca0269dbc957284463",
-      "reason": "Local OCR fallback for damaged PDF text and scans."
+      "sha256": "a925a28474dd3ccad78c4a1c660a1f1ee235d3ab0c8b5e169ca0f4b32ab6c4e8",
+      "reason": "Exercise local OCR and the DOCX paragraph, table, heading and header processing boundaries."
     },
     {
       "path": "internal/application/repository/career_native_index_search.go",
@@ -85,6 +85,36 @@
       "originalSha256": "26266f23873f0f8f58e21538f5405bae6bfec0994a6b800f7e63c2e79c871efa",
       "sha256": "fc93b5e193d584e642bbd03c4257e3d42dbc1a8c05e291ed3df83a68cc142fff",
       "reason": "Authorized sparse vector search and hybrid rank fusion."
+    },
+    {
+      "path": "internal/application/repository/career_extraction.go",
+      "originalSha256": "30a15b952d9829be83dd673acd43f65c1cb0af08f0545fe5c006637e244a561e",
+      "sha256": "d03a004b4ba3df448af342544fb3188d2a14a0dbd731fbf57b8078d1fc8a125d",
+      "reason": "Accept a distinct retryable failure for a timed-out source authorization check."
+    },
+    {
+      "path": "internal/application/service/career_extraction.go",
+      "originalSha256": "13d529ab8889740015fc3bbf51692114f9ea29df8f69fbe51a370afe47a76c26",
+      "sha256": "6ea2eb01843f7dec3936b3c7c7e1087b266cd112a9b615f4859e611b87924e5b",
+      "reason": "Keep cancelling on any failed lease check and distinguish deadline expiry from parser failures."
+    },
+    {
+      "path": "internal/application/service/career_extraction_test.go",
+      "originalSha256": "85838d25a9b299f21789fb92f4f57cfe4d6cd29130c8635a54eb882a242ca922",
+      "sha256": "10b874e649f7538b01ec1689ec66917b0e92fc850e0a40f17f7b0381b1f7a4ea",
+      "reason": "Cover lease check timeouts without publishing partial extraction results."
+    },
+    {
+      "path": "docreader/pyproject.toml",
+      "originalSha256": "aca5caddffca218952e2e7f3806f69506c81ea9c786d140226ec65afc84687ae",
+      "sha256": "100c0cb28e814633ab23067302a25ee40e5eadf9af9e1c3add7d983fb916c960",
+      "reason": "Declare the DOCX converter and Markdown table support used by private extraction."
+    },
+    {
+      "path": "docreader/uv.lock",
+      "originalSha256": "77da1d78ff65a5ecbc6f154e2457188e84885304a56ea9dfa37b14e95b7131f6",
+      "sha256": "f0c0d331e580fafcd1d90a80fc1afd34182332797d11cdf3be2abd9258c3fb5a",
+      "reason": "Update project references to the existing locked versions of mammoth and markdownify without changing package artifacts."
     }
   ],
   "omissions": [],
