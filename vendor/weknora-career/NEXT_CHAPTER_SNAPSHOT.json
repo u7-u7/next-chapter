@@ -33,16 +33,16 @@
     {
       "path": "docreader/private_service.py",
       "originalSha256": "d186c0a50a58f19269cf1e24717881444b4afbcc1bcc1a856f075484a8c62cd3",
-      "sha256": "b8538fd9696f7050c0342f68d421980e8613cd1c8aa7e161b97dca591da407a5",
+      "sha256": "5a667c8fb5118487b75bf72ff24c02061008de2924f64de17488606d66efd748",
       "macOSPatch": "NEXT_CHAPTER_PATCHES/reader-macos.patch",
       "beforeOCR": "b4d436751b516e2fe86d6c4e76786f0242f5e51edca554c6a1af5a6018b465de",
-      "reason": "Retain the macOS limits and startup checks. Convert validated text DOCX with the locked Mammoth and Markdown tools, retaining the full parser for complex documents."
+      "reason": "Retain the macOS limits and startup checks. Convert validated text DOCX with the locked Mammoth and Markdown tools, retaining the full parser for complex documents. Validate the embedded Noto fonts of exported Word documents by exact path, length and content digest without raising the general ZIP limits."
     },
     {
       "path": "docreader/tests/test_career_private_parser_safety.py",
       "originalSha256": "b932270d9343e07f9055b1f8730c3926cd58e0046fdce9e9c13193af2bb83f8b",
-      "sha256": "a925a28474dd3ccad78c4a1c660a1f1ee235d3ab0c8b5e169ca0f4b32ab6c4e8",
-      "reason": "Exercise local OCR and the DOCX paragraph, table, heading and header processing boundaries."
+      "sha256": "1cee4b6283cb44064dbe9843a384d43639eeb765a792580600eedf2ab38c5b00",
+      "reason": "Exercise local OCR and the DOCX paragraph, table, heading and header processing boundaries. Reject oversized DOCX entries with an incorrect part path or an unexpected embedded font."
     },
     {
       "path": "internal/application/repository/career_native_index_search.go",
@@ -115,6 +115,18 @@
       "originalSha256": "77da1d78ff65a5ecbc6f154e2457188e84885304a56ea9dfa37b14e95b7131f6",
       "sha256": "f0c0d331e580fafcd1d90a80fc1afd34182332797d11cdf3be2abd9258c3fb5a",
       "reason": "Update project references to the existing locked versions of mammoth and markdownify without changing package artifacts."
+    },
+    {
+      "path": "internal/infrastructure/careerparser/parser.go",
+      "originalSha256": "eec4c51d98d227b468c8f1d8c74ff1cea26aa015279f52d38492bbae22f4101c",
+      "sha256": "84d81d7c336614236dd6f06a53f2baf3b477aba39e81804f8440138a7b4f5eeb",
+      "reason": "Allow the two bundled full-size Chinese fonts from exported Word documents only after bounded streaming digest validation."
+    },
+    {
+      "path": "internal/infrastructure/careerparser/parser_test.go",
+      "originalSha256": "5b27e5d77a78ec3a6fa122e881a6c01d70249e2396a1f27d582c53db2a97c367",
+      "sha256": "c1f5fb0cced70281d5da0862b57ade488d5faa37a26907dca963e6b2089c793c",
+      "reason": "Reject oversized files masquerading as bundled fonts in the DOCX preflight."
     }
   ],
   "omissions": [],

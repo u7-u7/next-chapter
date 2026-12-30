@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util'
+import { AppError } from '../server/src/errors.js'
 const { values } = parseArgs({ options: { source: { type: 'string', multiple: true }, all: { type: 'boolean' }, status: { type: 'boolean' }, 'verify-only': { type: 'boolean' }, 'list-sources': { type: 'boolean' }, help: { type: 'boolean' } } })
 const { opportunitySources } = await import('../server/src/opportunities/sources.js')
 if (values.help || !values.all && !values.status && !values.source?.length && !values['list-sources']) {
@@ -22,7 +23,15 @@ if (values.help || !values.all && !values.status && !values.source?.length && !v
           const snapshot = await source.fetch(controller.signal)
           peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
           console.log(JSON.stringify({ phase: 'verified-no-database', sourceId: source.id, complete: snapshot.complete, expectedCount: snapshot.expectedCount, receivedCount: snapshot.receivedCount, jobs: snapshot.jobs.length, companies: new Set(snapshot.jobs.map(job => job.company)).size, active: snapshot.jobs.filter(job => job.availability === 'active').length, snapshotAt: snapshot.snapshotAt, warnings: snapshot.warnings, elapsedMs: Date.now() - started, peakRssBytes, heapUsedBytes: process.memoryUsage().heapUsed, processMaxRssBytes: process.resourceUsage().maxRSS * 1024 }))
-          if (!snapshot.complete) process.exitCode = 2
+          if (!snapshot.complete && !process.exitCode) process.exitCode = 2
+        } catch (error) {
+          // A failed check must not hide the remaining sources or disclose
+          // connection details in a stack trace. An explicit stop still wins.
+          const code = controller.signal.aborted ? 'source_aborted' : error instanceof AppError ? error.code
+            : error instanceof Error && error.name === 'TimeoutError' ? 'job_source_timeout' : 'job_source_sync_failed'
+          console.log(JSON.stringify({ phase: 'verified-no-database', sourceId: source.id, complete: false, code, elapsedMs: Date.now() - started }))
+          process.exitCode = 1
+          if (controller.signal.aborted) break
         } finally { clearInterval(sampling) }
       }
     } else {

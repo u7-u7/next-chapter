@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { AppError } from '../errors.js'
 import { jobSourceUrl, jobText, objectValue, sourceDate, stringValue, titleRecruitmentType } from './normalize.js'
 import { sourceHttp, sourceJson, type SourceHttp } from './source-http.js'
@@ -36,8 +37,26 @@ function greenhouseJob(id: GreenhouseBoard, row: Row, now: string): Job | null {
   }
 }
 
+const boardConnectionErrors = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ERR_STREAM_PREMATURE_CLOSE', 'job_source_interrupted', 'job_source_timeout'])
+
+async function readGreenhouse(id: GreenhouseBoard, signal: AbortSignal, http: SourceHttp) {
+  // Restart this single GET from byte zero. Reuse neither a partial body nor a
+  // previously resolved address, and never retry validation or protocol failures.
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      return objectValue(await sourceJson(greenhouseEndpoint(id), signal, http, 4 * 1024 * 1024))
+    } catch (error) {
+      signal.throwIfAborted()
+      const transient = error instanceof Error && (error.name === 'TimeoutError' || boardConnectionErrors.has((error as NodeJS.ErrnoException).code ?? ''))
+      if (!transient || attempt >= 2) throw error
+      await delay(attempt === 0 ? 500 : 2000, undefined, { signal })
+    }
+  }
+}
+
 export async function fetchGreenhouse(id: GreenhouseBoard, signal: AbortSignal, http: SourceHttp = sourceHttp) {
-  const data = objectValue(await sourceJson(greenhouseEndpoint(id), signal, http, 4 * 1024 * 1024))
+  const data = await readGreenhouse(id, signal, http)
   const total = objectValue(data?.meta)?.total, rows = data?.jobs
   if (!Number.isSafeInteger(total) || Number(total) < 0 || Number(total) > 2000 || !Array.isArray(rows) || rows.length > 2000) throw invalid()
   const jobs = new Map<string, Job>(), now = new Date().toISOString()

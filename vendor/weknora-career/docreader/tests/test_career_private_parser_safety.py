@@ -10,6 +10,18 @@ from docreader.parser.docx_parser import Docx, DocxParser, LineData
 
 
 class PrivateDocxTest(unittest.TestCase):
+    def test_large_parts_cannot_impersonate_bundled_fonts(self):
+        import zipfile
+        from docreader.private_service import Rejected, validate
+        for name in ("word/fonts/font1.odttf", "word/fonts/font2.odttf", "word/document.xml"):
+            with self.subTest(name=name):
+                target = io.BytesIO()
+                with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr(name, b"x" * 10595876)
+                with self.assertRaises(Rejected) as error:
+                    validate(target.getvalue(), "docx")
+                self.assertEqual(error.exception.code, "resource_limit")
+
     def test_docx_paragraphs_headings_tables_and_native_fallback(self):
         from docx import Document
         from docreader.private_service import docx_text, validate

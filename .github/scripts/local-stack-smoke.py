@@ -111,8 +111,30 @@ def assert_private_lists(session, documents, draft_id):
     assert [draft["id"] for draft in session.request("/api/template-drafts")["drafts"]] == [draft_id]
 
 
+def check_word_roundtrip():
+    session = Session()
+    session.register()
+    for template in ("plain-paper", "terracotta-editorial"):
+        marker = "wordroundtrip" + secrets.token_hex(4)
+        original = session.request("/api/resume/export", {
+            "title": "导出回传验收", "templateId": template, "format": "docx",
+            "content": "软件测试工程师\n\n## 工作经历\n\n三年软件测试经验，核对原文 " + marker,
+        }, binary=True)
+        doc = upload(session, original)
+        assert doc["status"] == "ready", template
+        path = document_path(doc)
+        versions = session.request(path + "/versions?kind=resume")["versions"]
+        assert len(versions) == 1
+        version = path + "/versions/" + versions[0]["id"]
+        assert marker in session.request(version + "/text?kind=resume")["text"]
+        assert session.request(version + "/download?kind=resume", binary=True) == original
+        assert session.request("/api/rag/search", {"query": marker, "mode": "keyword", "documentIds": [doc["id"]]})["hits"]
+    print("PASS: exported sans and serif DOCX re-upload, text, search and original bytes", flush=True)
+
+
 def run():
     check_public_assets()
+    check_word_roundtrip()
     session = Session()
     credentials, user = session.register()
     check_calendar(session)
